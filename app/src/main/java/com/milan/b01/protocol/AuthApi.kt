@@ -453,12 +453,35 @@ class AuthApi(
         beginTime: Long? = null,
         endTime: Long? = null,
     ): JSONObject {
-        val params = linkedMapOf("vin" to vin)
-        if (beginTime != null) params["begintime"] = beginTime.toString()
-        if (endTime != null) params["endtime"] = endTime.toString()
-        return oldGetJson(
-            ProtocolConfig.ENERGY_DETAIL_PATH, params, old, gateway, deviceId, vin, carType, "energy_detail",
-        )
+        // 服务端对参数组合与主机都敏感：先按"仅 vin + timespan"（官方 v1.22 抓包格式），
+        // 再退化成带时间范围的写法，每个组合都在两台候选主机上试一遍。
+        val hosts = listOf(ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.GLOBAL_HOST).distinct()
+        val variants = buildList {
+            add(linkedMapOf("vin" to vin))
+            if (beginTime != null && endTime != null) {
+                add(
+                    linkedMapOf(
+                        "vin" to vin,
+                        "begintime" to beginTime.toString(),
+                        "endtime" to endTime.toString(),
+                    ),
+                )
+            }
+        }
+        var last: Exception? = null
+        for (params in variants) {
+            for (host in hosts) {
+                try {
+                    return oldGetJson(
+                        host, ProtocolConfig.ENERGY_DETAIL_PATH, params,
+                        old, gateway, deviceId, vin, carType, "energy_detail",
+                    )
+                } catch (e: Exception) {
+                    last = e
+                }
+            }
+        }
+        throw last ?: ApiException("能耗接口请求失败", stage = "energy_detail")
     }
 
     /** 区间能耗构成（行车/空调/其他）。该接口的业务参数名是 `carvin`。 */
@@ -477,7 +500,8 @@ class AuthApi(
             "carvin" to vin,
         )
         return oldGetJson(
-            ProtocolConfig.LAST_WEEK_ENERGY_PATH, params, old, gateway, deviceId, vin, carType, "energy_composition",
+            ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.LAST_WEEK_ENERGY_PATH, params,
+            old, gateway, deviceId, vin, carType, "energy_composition",
         )
     }
 
@@ -489,6 +513,7 @@ class AuthApi(
         vin: String,
         carType: String,
     ): JSONObject = oldGetJson(
+        ProtocolConfig.DRIVING_RECORD_HOST,
         ProtocolConfig.WEEKLY_RANK_PATH,
         linkedMapOf("carvin" to vin),
         old, gateway, deviceId, vin, carType, "energy_rank",
@@ -496,6 +521,7 @@ class AuthApi(
 
     /** 旧链路签名 GET：签名参数即查询参数，请求头带旧 App 头 + 网关签名头。 */
     private fun oldGetJson(
+        host: String,
         path: String,
         params: Map<String, String>,
         old: OldAuth,
@@ -507,7 +533,7 @@ class AuthApi(
     ): JSONObject {
         val signed = oldSignedParams(old, deviceId, params)
         val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
-        val builder = (ProtocolConfig.DRIVING_RECORD_HOST + path).toHttpUrl().newBuilder()
+        val builder = (host + path).toHttpUrl().newBuilder()
         signed.forEach { (k, v) -> builder.addQueryParameter(k, v) }
         val request = Request.Builder()
             .url(builder.build())
@@ -566,7 +592,11 @@ class AuthApi(
     private fun execute(stage: String, request: Request): RawResponse = try {
         transport.execute(request)
     } catch (e: Exception) {
-        throw ApiException("网络请求失败，请检查网络后重试", stage = stage)
+        // 把真实异常类型带出来，方便在真机上定位（TLS / DNS / 超时区别很大）。
+        throw ApiException(
+            "网络请求失败：${e.javaClass.simpleName}${e.message?.let { " " + it.take(80) }.orEmpty()}",
+            stage = stage,
+        )
     }
 
     private fun parseJson(response: RawResponse, stage: String): JSONObject {

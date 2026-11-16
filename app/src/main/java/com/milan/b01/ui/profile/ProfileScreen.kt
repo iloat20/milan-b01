@@ -107,7 +107,12 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 StatusRefreshWorker.refreshNow(context)
             }
             Row("清空本地缓存", "车况快照与镜像", onClick = {
-                scope.launch { StatusCache(context).clear() }
+                scope.launch {
+                    StatusCache(context).clear()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        com.milan.b01.data.HistoryRepository(context).clear()
+                    }
+                }
             })
             Hint("历史与设置仅保存在本机，不上传任何服务器。")
         }

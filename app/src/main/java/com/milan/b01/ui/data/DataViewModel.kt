@@ -10,11 +10,13 @@ import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.VehicleRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 data class DataUiState(
     val loading: Boolean = false,
@@ -86,14 +88,16 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = DataUiState(loading = false, error = "尚未选择车辆")
                 return@launch
             }
-            val appSettings = settings.settings.first()
+            val appSettings = withContext(Dispatchers.IO) { settings.settings.first() }
             val days = _state.value.rangeDays
             runCatching {
-                val sessions = history.chargeSessions(vin, days, appSettings.batteryKwh)
-                val mileage = history.mileageDelta(vin, days)
-                val efficiency = history.efficiency(vin, days, appSettings.batteryKwh)
-                val trend = history.mileageTrend(vin, days)
-                LocalSnapshot(sessions, mileage, efficiency, trend)
+                withContext(Dispatchers.IO) {
+                    val sessions = history.chargeSessions(vin, days, appSettings.batteryKwh)
+                    val mileage = history.mileageDelta(vin, days)
+                    val efficiency = history.efficiency(vin, days, appSettings.batteryKwh)
+                    val trend = history.mileageTrend(vin, days)
+                    LocalSnapshot(sessions, mileage, efficiency, trend)
+                }
             }.onSuccess { (sessions, mileage, efficiency, trend) ->
                 _state.value = _state.value.copy(
                     vin = vin,
@@ -104,7 +108,9 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                     electricityPrice = appSettings.electricityPrice,
                 )
             }
-            val result = runCatching { repository.loadEnergy(vin, stored.selectedCarType) }
+            val result = runCatching {
+                withContext(Dispatchers.IO) { repository.loadEnergy(vin, stored.selectedCarType) }
+            }
             _state.value = result.fold(
                 onSuccess = { _state.value.copy(loading = false, report = it, error = null) },
                 onFailure = {

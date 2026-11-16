@@ -128,9 +128,19 @@ fun DataScreen(
 
         when {
             state.loading && report == null -> LoadingBlock()
-            state.error != null && report == null -> ErrorBlock(state.error.orEmpty(), viewModel::refresh)
-            report == null || report.isEmpty -> EmptyBlock()
-            else -> ReportContent(report, state)
+            report != null && !report.isEmpty -> ReportContent(report, state)
+            state.error != null -> ErrorBlock(state.error.orEmpty(), viewModel::refresh)
+            else -> EmptyBlock()
+        }
+
+        // 远端能耗失败但本地有数据时，只在末尾提示，不遮挡本地统计。
+        if (state.error != null && report != null && !report.isEmpty) {
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "远端能耗数据加载失败：${state.error}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color(0xFFE8C56A),
+            )
         }
     }
 }
@@ -165,8 +175,10 @@ private fun ExportButton(vin: String) {
             working = true
             scope.launch {
                 runCatching {
-                    val file = HistoryExporter.exportCsv(context, vin)
-                    val intent = HistoryExporter.shareIntent(context, file)
+                    val intent = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                        val file = HistoryExporter.exportCsv(context, vin)
+                        HistoryExporter.shareIntent(context, file)
+                    }
                     context.startActivity(Intent.createChooser(intent, "导出车况记录"))
                 }
                 working = false
