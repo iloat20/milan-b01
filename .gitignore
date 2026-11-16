@@ -18,3 +18,5 @@ spike/auth-probe/.probe-device.ids
 build.log
 build.err.log
 nohup.out
+spike-test.log
+spike-test.err.log
