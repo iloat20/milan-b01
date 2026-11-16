@@ -4,10 +4,13 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.StatusCache
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
+import androidx.glance.appwidget.updateAll
+import com.milan.b01.widget.StatusWidget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
@@ -34,6 +37,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private val session = SessionRepository(application)
     private val vehicles = VehicleRepository(session)
+    private val cache = StatusCache(application)
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -89,6 +93,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             val status = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
+            withContext(Dispatchers.IO) {
+                cache.write(status, target.nickname.ifBlank { "我的 B01" })
+                runCatching { StatusWidget().updateAll(getApplication()) }
+            }
             _state.value = _state.value.copy(
                 loading = false,
                 refreshing = false,

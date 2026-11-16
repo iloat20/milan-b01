@@ -71,7 +71,9 @@ class VehicleRepository(
                 opPassword = opPassword,
             )
         }.second
-        if (msgId.isBlank()) return "${command.label}：指令已下发（无回执号）"
+        if (msgId.isBlank()) {
+            return trunkVerification(vin, carType, command) ?: "${command.label}：指令已下发（无回执号）"
+        }
         repeat(CONTROL_POLL_ATTEMPTS) { index ->
             delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
             val result = runCatching {
@@ -89,7 +91,28 @@ class VehicleRepository(
                 return if (result.state.isBlank()) "${command.label}：已完成" else "${command.label}：${result.state}"
             }
         }
-        return "${command.label}：指令已下发，车辆尚未回执"
+        return trunkVerification(vin, carType, command) ?: "${command.label}：指令已下发，车辆尚未回执"
+    }
+
+    /**
+     * 后备箱类指令用遥测二次确认（对齐 leapauto ControlService.refreshTrunkStateUntilTarget）：
+     * 网关回执只代表"指令收下了"，必须以 bbcmBackDoorStatus 的实际变化为准。
+     * 其它指令返回 null，表示不需要额外确认。
+     */
+    private suspend fun trunkVerification(vin: String, carType: String, command: ControlCommand): String? {
+        val target = when (command.label) {
+            "开后备箱" -> TRUNK_OPEN
+            "关后备箱" -> TRUNK_CLOSED
+            else -> return null
+        }
+        repeat(TRUNK_TELEMETRY_MAX_ATTEMPTS) { index ->
+            delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
+            val observed = runCatching { loadStatus(vin, carType).signals["bbcmBackDoorStatus"] }
+                .getOrNull()
+                ?.trim()
+            if (observed == target) return "${command.label}：已完成（车辆状态已确认）"
+        }
+        return "${command.label}：指令已下发，车辆尚未回报后备箱状态"
     }
 
     private suspend fun region(creds: Credentials, vin: String, carType: String): String {
@@ -165,6 +188,9 @@ class VehicleRepository(
         const val CONTROL_FIRST_DELAY_MS = 500L
         const val CONTROL_POLL_INTERVAL_MS = 500L
         const val CONTROL_POLL_ATTEMPTS = 48
+        const val TRUNK_TELEMETRY_MAX_ATTEMPTS = 11
+        const val TRUNK_OPEN = "1"
+        const val TRUNK_CLOSED = "0"
     }
 
     private fun toJson(signals: Map<String, String>): JSONObject {

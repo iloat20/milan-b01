@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MILAN</string>
+    <string name="widget_description">B01 车况小组件</string>
 </resources>
