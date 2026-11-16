@@ -54,7 +54,7 @@ class VehicleRepository(
      * 下发控车指令，并尽力等待服务端结果（最多约 8 秒）。
      * 返回给界面展示的结果文案。
      */
-    suspend fun sendControl(vin: String, carType: String, command: ControlCommand, opPassword: String): String {
+    suspend fun sendControl(vin: String, carType: String, command: ControlCommand, opPassword: String = ""): String {
         val creds = credentials()
         val region = region(creds, vin, carType)
         val msgId = attempt(creds) {

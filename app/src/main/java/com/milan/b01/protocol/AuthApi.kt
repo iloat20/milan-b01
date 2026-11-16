@@ -347,20 +347,19 @@ class AuthApi(
         carType: String,
         appRegion: String,
         command: ControlCommand,
-        opPassword: String,
+        opPassword: String = "",
     ): String {
-        require(opPassword.isNotBlank()) { "操作密码不能为空" }
         val encToken = gateway.accessToken.ifBlank { old.token }
-        val signed = oldSignedParams(
-            old = old,
-            deviceId = deviceId,
-            params = linkedMapOf(
-                "cmdid" to command.id,
-                "state" to command.state,
-                "carvin" to vin,
-                "oppwd" to Crypto.encryptOperationPassword(opPassword, encToken),
-            ),
+        val params = linkedMapOf(
+            "cmdid" to command.id,
+            "state" to command.state,
+            "carvin" to vin,
         )
+        // 账号未设置操作密码时不下发 oppwd（服务端按无密码账号处理）。
+        if (opPassword.isNotBlank()) {
+            params["oppwd"] = Crypto.encryptOperationPassword(opPassword, encToken)
+        }
+        val signed = oldSignedParams(old = old, deviceId = deviceId, params = params)
         val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
         val form = signed.entries.joinToString("&") { (k, v) -> urlEncode(k) + "=" + urlEncode(v) }
         val urls = listOf(

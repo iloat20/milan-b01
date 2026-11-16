@@ -2,6 +2,7 @@ package com.milan.b01.ui.home
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,18 +49,23 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private val Muted = Color(0xFF8A8F98)
+private val Dim = Color(0xFF6C727C)
+private val TileBg = Color(0xFF1A1D21)
+private val Divider = Color(0xFF1E2126)
+private val ChargingGreen = Color(0xFF42D392)
+
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var pending by remember { mutableStateOf<ControlCommand?>(null) }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
+    LaunchedEffect(Unit) {
         viewModel.start()
         try {
-            awaitNever()
+            kotlinx.coroutines.awaitCancellation()
         } finally {
             viewModel.stop()
         }
@@ -71,74 +75,54 @@ fun HomeScreen(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 28.dp),
+            .padding(horizontal = 20.dp, vertical = 24.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    state.vehicle?.nickname?.ifBlank { "我的 B01" } ?: "我的 B01",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    state.vehicle?.vin?.takeLast(6)?.let { "VIN …$it" } ?: "正在读取车辆",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8A8F98),
-                )
-            }
-            TextButton(onClick = viewModel::refresh, enabled = !state.refreshing) {
-                Text(if (state.refreshing) "刷新中" else "刷新")
-            }
-        }
+        Header(
+            title = state.vehicle?.nickname?.ifBlank { DEFAULT_TITLE } ?: DEFAULT_TITLE,
+            vin = state.vehicle?.vin,
+            refreshing = state.refreshing,
+            onRefresh = viewModel::refresh,
+        )
 
-        Spacer(Modifier.height(20.dp))
-
-        state.status?.let { status ->
-            BatteryHero(status)
-            Spacer(Modifier.height(16.dp))
-            ControlPanel(controlling = state.controlling, onSelect = { pending = it })
-            Spacer(Modifier.height(16.dp))
-            StatusGrid(status)
-            Spacer(Modifier.height(16.dp))
-            SignalDebug(status)
-        }
-
-        if (state.loading) {
-            Spacer(Modifier.height(60.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        }
-
-        state.error?.let {
-            Spacer(Modifier.height(16.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
-        }
+        Spacer(Modifier.height(18.dp))
 
         state.controlMessage?.let { message ->
-            Spacer(Modifier.height(16.dp))
             LaunchedEffect(message) {
                 kotlinx.coroutines.delay(4_000)
                 viewModel.dismissControlMessage()
             }
-            Text(
-                message,
-                color = if (message.contains("失败") || message.contains("错误") || message.contains("密码")) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    Color(0xFF9CC7FF)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            MessageBanner(message)
+            Spacer(Modifier.height(12.dp))
         }
 
-        pending?.let { command ->
-            OpPasswordDialog(
-                command = command,
-                onDismiss = { pending = null },
-                onConfirm = { password ->
-                    pending = null
-                    viewModel.control(command, password)
-                },
+        state.status?.let { status ->
+            BatteryHero(status)
+            Spacer(Modifier.height(14.dp))
+            QuickLockRow(
+                locked = status.locked,
+                running = state.runningCommand,
+                onControl = viewModel::control,
             )
+            Spacer(Modifier.height(14.dp))
+            ControlSection("空调", ControlCommands.Groups.AC, state.runningCommand, viewModel::control)
+            Spacer(Modifier.height(14.dp))
+            ControlSection("车身", ControlCommands.Groups.BODY, state.runningCommand, viewModel::control)
+            Spacer(Modifier.height(14.dp))
+            ControlSection("充电", ControlCommands.Groups.CHARGE, state.runningCommand, viewModel::control)
+            Spacer(Modifier.height(14.dp))
+            StatusGrid(status)
+            Spacer(Modifier.height(14.dp))
+            SignalDebug(status)
+        }
+
+        if (state.loading) {
+            Spacer(Modifier.height(48.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        }
+
+        state.error?.let {
+            Spacer(Modifier.height(14.dp))
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
 
         if (state.updatedAtMs > 0) {
@@ -146,9 +130,50 @@ fun HomeScreen(
             Text(
                 "更新于 " + SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(state.updatedAtMs)),
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFF8A8F98),
+                color = Dim,
             )
         }
+        Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun Header(
+    title: String,
+    vin: String?,
+    refreshing: Boolean,
+    onRefresh: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                vin?.takeLast(6)?.let { "VIN …$it" } ?: "正在读取车辆",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+        TextButton(onClick = onRefresh, enabled = !refreshing) {
+            Text(if (refreshing) "刷新中" else "刷新")
+        }
+    }
+}
+
+@Composable
+private fun MessageBanner(message: String) {
+    val failed = message.contains("失败") || message.contains("错误") || message.contains("密码")
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (failed) Color(0xFF2A1518) else Color(0xFF12241C))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            message,
+            style = MaterialTheme.typography.bodySmall,
+            color = if (failed) Color(0xFFFF9AA2) else Color(0xFF7BE3AE),
+        )
     }
 }
 
@@ -160,18 +185,18 @@ private fun BatteryHero(status: VehicleStatus) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(24.dp))
             .background(MilanSurface)
-            .padding(24.dp),
+            .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
             modifier = Modifier
-                .fillMaxWidth(0.55f)
+                .fillMaxWidth(0.5f)
                 .aspectRatio(1f),
             contentAlignment = Alignment.Center,
         ) {
             val track = Color(0xFF23262B)
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 18.dp.toPx()
+                val stroke = 16.dp.toPx()
                 val inset = stroke / 2
                 val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawArc(
@@ -179,56 +204,135 @@ private fun BatteryHero(status: VehicleStatus) {
                     startAngle = 135f,
                     sweepAngle = 270f,
                     useCenter = false,
-                    topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                    topLeft = Offset(inset, inset),
                     size = arcSize,
-                    style = Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                    style = Stroke(width = stroke, cap = StrokeCap.Round),
                 )
                 if (soc != null) {
                     drawArc(
-                        color = if (status.isCharging) Color(0xFF42D392) else MilanPrimary,
+                        color = if (status.isCharging) ChargingGreen else MilanPrimary,
                         startAngle = 135f,
                         sweepAngle = (270f * (soc.coerceIn(0.0, 100.0) / 100.0)).toFloat(),
                         useCenter = false,
-                        topLeft = androidx.compose.ui.geometry.Offset(inset, inset),
+                        topLeft = Offset(inset, inset),
                         size = arcSize,
-                        style = Stroke(width = stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round),
+                        style = Stroke(width = stroke, cap = StrokeCap.Round),
                     )
                 }
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     soc?.let { "${it.toInt()}%" } ?: "--",
-                    fontSize = 40.sp,
+                    fontSize = 38.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
                     status.rangeKm?.let { "续航 ${it.toInt()} km" } ?: "续航 --",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = Color(0xFF8A8F98),
+                    color = Muted,
                 )
             }
         }
-        if (status.isCharging) {
-            Spacer(Modifier.height(12.dp))
-            Text(
-                status.chargeRemainMinutes?.let { "充电中 · 约 ${it.toInt()} 分钟充满" } ?: "充电中",
-                color = Color(0xFF42D392),
-                style = MaterialTheme.typography.bodyMedium,
-            )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when {
+                status.isCharging && status.chargeRemainMinutes != null ->
+                    "充电中 · 约 ${status.chargeRemainMinutes!!.toInt()} 分钟充满"
+                status.isCharging -> "充电中"
+                else -> "未在充电"
+            },
+            color = if (status.isCharging) ChargingGreen else Dim,
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            MiniStat("总里程", status.odometerKm?.let { "${it.toInt()} km" } ?: "--")
+            MiniStat("车内温度", status.insideTempC?.let { "${it.toInt()}°C" } ?: "--")
+            MiniStat("档位", gearText(status.gear))
         }
     }
 }
 
-/** 常用控车入口；点击后要求输入操作密码。 */
 @Composable
-private fun ControlPanel(
-    controlling: Boolean,
-    onSelect: (ControlCommand) -> Unit,
+private fun MiniStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Spacer(Modifier.height(2.dp))
+        Text(label, style = MaterialTheme.typography.bodySmall, color = Dim)
+    }
+}
+
+/** 门锁是最常用的两条指令，单独做成大按钮。 */
+@Composable
+private fun QuickLockRow(
+    locked: Boolean?,
+    running: String?,
+    onControl: (ControlCommand) -> Unit,
 ) {
-    val labels = listOf(
-        "上锁", "解锁", "鸣笛寻车",
-        "开空调", "关空调", "车窗全关",
-    )
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        val lock = ControlCommands.byLabel("上锁")
+        val unlock = ControlCommands.byLabel("解锁")
+        BigAction(
+            label = "上锁",
+            hint = when (locked) {
+                true -> "当前已上锁"
+                false -> "当前未上锁"
+                null -> "锁定车辆"
+            },
+            emphasized = locked == true,
+            enabled = lock != null && running == null,
+            busy = running == "上锁",
+            modifier = Modifier.weight(1f),
+            onClick = { lock?.let(onControl) },
+        )
+        BigAction(
+            label = "解锁",
+            hint = if (locked == false) "车辆已解锁" else "点击解锁车辆",
+            emphasized = locked == false,
+            enabled = unlock != null && running == null,
+            busy = running == "解锁",
+            modifier = Modifier.weight(1f),
+            onClick = { unlock?.let(onControl) },
+        )
+    }
+}
+
+@Composable
+private fun BigAction(
+    label: String,
+    hint: String,
+    emphasized: Boolean,
+    enabled: Boolean,
+    busy: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (emphasized) MilanPrimary.copy(alpha = 0.16f) else TileBg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+    ) {
+        Text(
+            if (busy) "下发中…" else label,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (emphasized) MilanPrimary else Color(0xFFEDEFF2),
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(hint, style = MaterialTheme.typography.bodySmall, color = Dim)
+    }
+}
+
+@Composable
+private fun ControlSection(
+    title: String,
+    commands: List<ControlCommand>,
+    running: String?,
+    onControl: (ControlCommand) -> Unit,
+) {
+    if (commands.isEmpty()) return
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -236,33 +340,20 @@ private fun ControlPanel(
             .background(MilanSurface)
             .padding(16.dp),
     ) {
-        Text(
-            if (controlling) "指令下发中…" else "远程控制",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF8A8F98),
-        )
-        Spacer(Modifier.height(12.dp))
-        labels.chunked(3).forEach { row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                row.forEach { label ->
-                    val command = ControlCommands.byLabel(label)
-                    Button(
-                        onClick = { command?.let(onSelect) },
-                        enabled = command != null && !controlling,
+        Text(title, style = MaterialTheme.typography.bodySmall, color = Muted)
+        Spacer(Modifier.height(10.dp))
+        commands.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                row.forEach { command ->
+                    TileAction(
+                        label = command.label,
+                        busy = running == command.label,
+                        enabled = running == null,
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1E2126),
-                            contentColor = Color(0xFFEDEFF2),
-                        ),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
-                    ) {
-                        Text(label, fontSize = 13.sp)
-                    }
+                        onClick = { onControl(command) },
+                    )
                 }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
             Spacer(Modifier.height(10.dp))
         }
@@ -270,39 +361,27 @@ private fun ControlPanel(
 }
 
 @Composable
-private fun OpPasswordDialog(
-    command: ControlCommand,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
+private fun TileAction(
+    label: String,
+    busy: Boolean,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    var password by remember { mutableStateOf("") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(command.label) },
-        text = {
-            Column {
-                Text(
-                    "该指令会真实作用于车辆，请确认已在车旁或允许车辆自行动作。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFF8A8F98),
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = password,
-                    onValueChange = { password = it },
-                    label = { Text("操作密码") },
-                    singleLine = true,
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(password) },
-                enabled = password.isNotBlank(),
-            ) { Text("确认执行") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(TileBg)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            if (busy) "下发中…" else label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) Color(0xFFEDEFF2) else Dim,
+        )
+    }
 }
 
 @Composable
@@ -313,9 +392,7 @@ private fun StatusGrid(status: VehicleStatus) {
             false -> "未上锁"
             null -> "--"
         },
-        "档位" to (status.gear ?: "--"),
-        "总里程" to (status.odometerKm?.let { "${it.toInt()} km" } ?: "--"),
-        "车内温度" to (status.insideTempC?.let { "${it.toInt()}°C" } ?: "--"),
+        "档位" to gearText(status.gear),
         "车速" to (status.speedKmh?.let { "${it.toInt()} km/h" } ?: "--"),
         "胎压" to tyreText(status),
         "位置" to (if (status.latitude != null && status.longitude != null) {
@@ -335,7 +412,7 @@ private fun StatusGrid(status: VehicleStatus) {
                     .padding(horizontal = 20.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(label, color = Color(0xFF8A8F98), style = MaterialTheme.typography.bodyMedium)
+                Text(label, color = Muted, style = MaterialTheme.typography.bodyMedium)
                 Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             }
             if (index != rows.lastIndex) {
@@ -344,11 +421,48 @@ private fun StatusGrid(status: VehicleStatus) {
                         .fillMaxWidth()
                         .padding(horizontal = 20.dp)
                         .height(1.dp)
-                        .background(Color(0xFF1E2126)),
+                        .background(Divider),
                 )
             }
         }
     }
+}
+
+@Composable
+private fun SignalDebug(status: VehicleStatus) {
+    if (status.signals.isEmpty()) return
+    var expanded by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF141619))
+            .clickable { expanded = !expanded }
+            .padding(16.dp),
+    ) {
+        Text(
+            "原始信号 ${status.signals.size} 项 · ${if (expanded) "点击收起" else "点击展开"}",
+            style = MaterialTheme.typography.bodySmall,
+            color = Dim,
+        )
+        if (expanded) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                status.signals.entries.joinToString("\n") { "${it.key} = ${it.value}" },
+                style = MaterialTheme.typography.bodySmall,
+                color = Dim,
+            )
+        }
+    }
+}
+
+private fun gearText(gear: String?): String = when (gear?.trim()?.uppercase()) {
+    null, "" -> "--"
+    "0", "P", "PARK", "驻车" -> "P 挡"
+    "1", "R" -> "R 挡"
+    "2", "N" -> "N 挡"
+    "3", "D" -> "D 挡"
+    else -> gear
 }
 
 private fun tyreText(status: VehicleStatus): String {
@@ -357,26 +471,4 @@ private fun tyreText(status: VehicleStatus): String {
     return pressures.joinToString(" / ") { it?.let { p -> String.format(Locale.US, "%.1f", p) } ?: "--" } + " bar"
 }
 
-@Composable
-private fun SignalDebug(status: VehicleStatus) {
-    if (status.signals.isEmpty()) return
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF141619))
-            .padding(16.dp),
-    ) {
-        Text("原始信号 ${status.signals.size} 项", style = MaterialTheme.typography.bodySmall, color = Color(0xFF6C727C))
-        Spacer(Modifier.height(6.dp))
-        Text(
-            status.signals.entries.joinToString("\n") { "${it.key} = ${it.value}" },
-            style = MaterialTheme.typography.bodySmall,
-            color = Color(0xFF6C727C),
-        )
-    }
-}
-
-private suspend fun awaitNever() {
-    kotlinx.coroutines.awaitCancellation()
-}
+private const val DEFAULT_TITLE = "我的 B01"

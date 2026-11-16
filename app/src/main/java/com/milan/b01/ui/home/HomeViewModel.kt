@@ -26,7 +26,7 @@ data class HomeUiState(
     val status: VehicleStatus? = null,
     val error: String? = null,
     val updatedAtMs: Long = 0L,
-    val controlling: Boolean = false,
+    val runningCommand: String? = null,
     val controlMessage: String? = null,
 )
 
@@ -59,19 +59,19 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     fun refresh() = viewModelScope.launch { load(initial = false) }
 
     /** 下发一条控车指令；成功后立刻刷新一次车况。 */
-    fun control(command: ControlCommand, opPassword: String) {
+    fun control(command: ControlCommand) {
         val target = _state.value.vehicle ?: return
-        if (_state.value.controlling) return
-        _state.value = _state.value.copy(controlling = true, controlMessage = null)
+        if (_state.value.runningCommand != null) return
+        _state.value = _state.value.copy(runningCommand = command.label, controlMessage = null)
         viewModelScope.launch {
             val message = try {
                 withContext(Dispatchers.IO) {
-                    vehicles.sendControl(target.vin, target.carType, command, opPassword)
+                    vehicles.sendControl(target.vin, target.carType, command)
                 }
             } catch (e: Exception) {
                 e.message ?: "${command.label}失败"
             }
-            _state.value = _state.value.copy(controlling = false, controlMessage = message)
+            _state.value = _state.value.copy(runningCommand = null, controlMessage = message)
             load(initial = false)
         }
     }

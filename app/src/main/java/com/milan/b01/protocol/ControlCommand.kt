@@ -38,5 +38,14 @@ object ControlCommands {
         ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪"),
     )
 
+    /** 界面分组，顺序即展示顺序。 */
+    object Groups {
+        val LOCK: List<ControlCommand> = listOf(byLabel("上锁"), byLabel("解锁"), byLabel("鸣笛寻车")).filterNotNull()
+        val AC: List<ControlCommand> = listOf("开空调", "关空调", "极速降温", "极速升温").mapNotNull { byLabel(it) }
+        val BODY: List<ControlCommand> =
+            listOf("开后备箱", "关后备箱", "车窗全关", "车窗通风").mapNotNull { byLabel(it) }
+        val CHARGE: List<ControlCommand> = listOf("开始充电", "停止充电", "解锁充电枪").mapNotNull { byLabel(it) }
+    }
+
     fun byLabel(label: String): ControlCommand? = ALL.firstOrNull { it.label == label }
 }
