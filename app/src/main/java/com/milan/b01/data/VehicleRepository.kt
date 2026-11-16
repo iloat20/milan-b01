@@ -51,8 +51,10 @@ class VehicleRepository(
     }
 
     /**
-     * 下发控车指令，并尽力等待服务端结果（最多约 8 秒）。
-     * 返回给界面展示的结果文案。
+     * 下发控车指令并等待服务端执行确认。
+     *
+     * 轮询节奏对齐 leapauto ControlResultPollingPolicy：
+     * 首次等待 500ms，之后每 500ms 一次，最长约 24s。
      */
     suspend fun sendControl(vin: String, carType: String, command: ControlCommand, opPassword: String = ""): String {
         val creds = credentials()
@@ -69,10 +71,10 @@ class VehicleRepository(
                 opPassword = opPassword,
             )
         }.second
-        if (msgId.isBlank()) return "${command.label}指令已下发"
-        repeat(CONTROL_POLL_ATTEMPTS) {
-            delay(CONTROL_POLL_INTERVAL_MS)
-            val status = runCatching {
+        if (msgId.isBlank()) return "${command.label}：指令已下发（无回执号）"
+        repeat(CONTROL_POLL_ATTEMPTS) { index ->
+            delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
+            val result = runCatching {
                 api.queryControlResult(
                     old = creds.old,
                     gateway = creds.gateway,
@@ -83,9 +85,11 @@ class VehicleRepository(
                     msgId = msgId,
                 )
             }.getOrNull()
-            if (status != null && status !in setOf("0", "1", "2", "3")) return "${command.label}：$status"
+            if (result?.confirmed == true) {
+                return if (result.state.isBlank()) "${command.label}：已完成" else "${command.label}：${result.state}"
+            }
         }
-        return "${command.label}指令已下发，车辆响应稍后可在车况中确认"
+        return "${command.label}：指令已下发，车辆尚未回执"
     }
 
     private suspend fun region(creds: Credentials, vin: String, carType: String): String {
@@ -158,8 +162,9 @@ class VehicleRepository(
     }
 
     private companion object {
-        const val CONTROL_POLL_ATTEMPTS = 5
-        const val CONTROL_POLL_INTERVAL_MS = 1_600L
+        const val CONTROL_FIRST_DELAY_MS = 500L
+        const val CONTROL_POLL_INTERVAL_MS = 500L
+        const val CONTROL_POLL_ATTEMPTS = 48
     }
 
     private fun toJson(signals: Map<String, String>): JSONObject {

@@ -50,3 +50,6 @@ class GeetestChallengeRequiredException(val challenge: GeetestChallenge) :
     Exception("登录需要完成极验安全验证")
 
 class DeviceFingerprintException(message: String) : Exception(message)
+
+/** 控车结果查询的解析结果：confirmed=服务端 result==0（车辆已执行）。 */
+data class RemoteControlResult(val confirmed: Boolean, val state: String)

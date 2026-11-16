@@ -390,7 +390,13 @@ class AuthApi(
         throw (last as? ApiException ?: ApiException("控车请求发送失败，请检查网络", stage = "control"))
     }
 
-    /** 查询控车结果；未完成时返回 null。 */
+    /**
+     * 查询控车结果。
+     *
+     * 判定依据来自 leapauto：响应顶层 `result == "0"` 表示车辆已执行；
+     * 执行后的具体状态文案取顶层 `state`，回退 `status`。
+     * 未确认时 confirmed=false，调用方继续轮询。
+     */
     fun queryControlResult(
         old: OldAuth,
         gateway: GatewayAuth,
@@ -399,7 +405,7 @@ class AuthApi(
         carType: String,
         appRegion: String,
         msgId: String,
-    ): String? {
+    ): RemoteControlResult? {
         if (msgId.isBlank()) return null
         val signed = oldSignedParams(old, deviceId, mapOf("msgID" to msgId))
         val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
@@ -407,6 +413,7 @@ class AuthApi(
             ProtocolConfig.OLD_BUSINESS_HOST + ProtocolConfig.CONTROL_QUERY_PATH,
             appRegion.trimEnd('/') + ProtocolConfig.CONTROL_QUERY_PATH,
         ).distinct()
+        var last: Exception? = null
         for (url in urls) {
             try {
                 val builder = url.toHttpUrl().newBuilder()
@@ -417,11 +424,18 @@ class AuthApi(
                     .apply { headers.forEach { (k, v) -> header(k, v) } }
                     .build()
                 val json = parseJson(execute("control_query", request), "control_query")
-                return statusText(json)
-            } catch (_: Exception) {
-                // 换下一个候选地址
+                val data = json.optJSONObject("data")
+                val resultCode = json.optString("result").ifEmpty { data?.optString("result").orEmpty() }
+                val state = json.optString("state")
+                    .ifEmpty { json.optString("status") }
+                    .ifEmpty { data?.optString("state").orEmpty() }
+                    .ifEmpty { data?.optString("status").orEmpty() }
+                return RemoteControlResult(confirmed = resultCode == "0", state = state)
+            } catch (e: Exception) {
+                last = e
             }
         }
+        last?.let { throw it }
         return null
     }
 
@@ -460,14 +474,6 @@ class AuthApi(
         return map
     }
 
-    private fun statusText(json: JSONObject): String? {
-        val data = json.optJSONObject("data")
-        val candidate = data?.optString("status").orEmpty()
-            .ifEmpty { data?.optString("result").orEmpty() }
-            .ifEmpty { json.optString("status") }
-            .ifEmpty { json.optString("msg") }
-        return candidate.takeIf { it.isNotBlank() }
-    }
 
     private fun extractMsgId(json: JSONObject): String {
         findObject(json) { it.has("msgID") || it.has("msgId") || it.has("eventId") }?.let { node ->
