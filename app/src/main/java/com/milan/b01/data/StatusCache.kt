@@ -22,6 +22,7 @@ data class StatusSnapshot(
     val rangeKm: Int? = null,
     val charging: Boolean = false,
     val locked: Boolean? = null,
+    val acOn: Boolean? = null,
     val updatedAtMs: Long = 0L,
     val error: String? = null,
 )
@@ -37,6 +38,7 @@ class StatusCache(private val context: Context) {
             rangeKm = prefs[KEY_RANGE]?.takeIf { it >= 0 },
             charging = prefs[KEY_CHARGING] ?: false,
             locked = prefs[KEY_LOCKED],
+            acOn = prefs[KEY_AC],
             updatedAtMs = prefs[KEY_UPDATED] ?: 0L,
             error = prefs[KEY_ERROR],
         )
@@ -50,6 +52,7 @@ class StatusCache(private val context: Context) {
             prefs[KEY_RANGE] = status.rangeKm?.toInt() ?: -1
             prefs[KEY_CHARGING] = status.isCharging
             status.locked?.let { prefs[KEY_LOCKED] = it }
+            status.signals["acSwitch"]?.let { prefs[KEY_AC] = it == "1" }
             prefs[KEY_UPDATED] = status.capturedAtMs
             prefs.remove(KEY_ERROR)
         }
@@ -62,9 +65,16 @@ class StatusCache(private val context: Context) {
                 rangeKm = status.rangeKm?.toInt(),
                 charging = status.isCharging,
                 locked = status.locked,
+                acOn = status.signals["acSwitch"]?.let { it == "1" },
                 updatedAtMs = status.capturedAtMs,
             ),
         )
+    }
+
+    /** 清空本地快照（设置里的"清空本地缓存"）。 */
+    suspend fun clear() {
+        context.statusStore.edit { it.clear() }
+        context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit().clear().apply()
     }
 
     suspend fun writeError(message: String) {
@@ -83,6 +93,7 @@ class StatusCache(private val context: Context) {
         val KEY_RANGE = intPreferencesKey("range")
         val KEY_CHARGING = booleanPreferencesKey("charging")
         val KEY_LOCKED = booleanPreferencesKey("locked")
+        val KEY_AC = booleanPreferencesKey("ac_on")
         val KEY_UPDATED = longPreferencesKey("updated_at")
         val KEY_ERROR = stringPreferencesKey("error")
     }
@@ -104,6 +115,7 @@ object StatusMirror {
             .putInt(KEY_SOC, snapshot.soc ?: -1)
             .putInt(KEY_RANGE, snapshot.rangeKm ?: -1)
             .putBoolean(KEY_CHARGING, snapshot.charging)
+            .putBoolean(KEY_AC, snapshot.acOn ?: false)
             .putLong(KEY_UPDATED, snapshot.updatedAtMs)
             .remove(KEY_ERROR)
             .apply()
@@ -124,6 +136,7 @@ object StatusMirror {
             soc = prefs.getInt(KEY_SOC, -1).takeIf { it >= 0 },
             rangeKm = prefs.getInt(KEY_RANGE, -1).takeIf { it >= 0 },
             charging = prefs.getBoolean(KEY_CHARGING, false),
+            acOn = if (prefs.contains(KEY_AC)) prefs.getBoolean(KEY_AC, false) else null,
             updatedAtMs = prefs.getLong(KEY_UPDATED, 0L),
             error = prefs.getString(KEY_ERROR, null),
         )
@@ -133,6 +146,7 @@ object StatusMirror {
     private const val KEY_SOC = "soc"
     private const val KEY_RANGE = "range"
     private const val KEY_CHARGING = "charging"
+    private const val KEY_AC = "ac_on"
     private const val KEY_UPDATED = "updated_at"
     private const val KEY_ERROR = "error"
 }
