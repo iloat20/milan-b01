@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">MILAN</string>
     <string name="widget_description">B01 车况小组件</string>
+    <string name="control_widget_description">MILAN 快捷控制：上锁、解锁、空调</string>
+    <string name="control_widget_label">MILAN 快捷控制</string>
 </resources>
