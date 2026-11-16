@@ -439,6 +439,84 @@ class AuthApi(
         return null
     }
 
+    /**
+     * 里程能耗明细：累计能耗、总里程与能耗趋势。
+     *
+     * 业务参数用 `vin`（服务端按此名校验，换成 carvin 会被拒）。
+     */
+    fun energyDetail(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        beginTime: Long? = null,
+        endTime: Long? = null,
+    ): JSONObject {
+        val params = linkedMapOf("vin" to vin)
+        if (beginTime != null) params["begintime"] = beginTime.toString()
+        if (endTime != null) params["endtime"] = endTime.toString()
+        return oldGetJson(
+            ProtocolConfig.ENERGY_DETAIL_PATH, params, old, gateway, deviceId, vin, carType, "energy_detail",
+        )
+    }
+
+    /** 区间能耗构成（行车/空调/其他）。该接口的业务参数名是 `carvin`。 */
+    fun lastWeekEnergy(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        beginTime: Long,
+        endTime: Long,
+    ): JSONObject {
+        val params = linkedMapOf(
+            "begintime" to beginTime.toString(),
+            "endtime" to endTime.toString(),
+            "carvin" to vin,
+        )
+        return oldGetJson(
+            ProtocolConfig.LAST_WEEK_ENERGY_PATH, params, old, gateway, deviceId, vin, carType, "energy_composition",
+        )
+    }
+
+    /** 近 N 周百公里能耗排行。同为 `carvin` 业务参数。 */
+    fun weeklyRank(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+    ): JSONObject = oldGetJson(
+        ProtocolConfig.WEEKLY_RANK_PATH,
+        linkedMapOf("carvin" to vin),
+        old, gateway, deviceId, vin, carType, "energy_rank",
+    )
+
+    /** 旧链路签名 GET：签名参数即查询参数，请求头带旧 App 头 + 网关签名头。 */
+    private fun oldGetJson(
+        path: String,
+        params: Map<String, String>,
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        stage: String,
+    ): JSONObject {
+        val signed = oldSignedParams(old, deviceId, params)
+        val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
+        val builder = (ProtocolConfig.DRIVING_RECORD_HOST + path).toHttpUrl().newBuilder()
+        signed.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+        val request = Request.Builder()
+            .url(builder.build())
+            .get()
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        return parseJson(execute(stage, request), stage)
+    }
+
     private fun controlHeaders(
         old: OldAuth,
         gateway: GatewayAuth,

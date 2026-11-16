@@ -53,13 +53,27 @@ class StatusCache(private val context: Context) {
             prefs[KEY_UPDATED] = status.capturedAtMs
             prefs.remove(KEY_ERROR)
         }
+        StatusMirror.write(
+            context,
+            StatusSnapshot(
+                vin = status.vin,
+                name = name,
+                soc = status.soc?.toInt(),
+                rangeKm = status.rangeKm?.toInt(),
+                charging = status.isCharging,
+                locked = status.locked,
+                updatedAtMs = status.capturedAtMs,
+            ),
+        )
     }
 
     suspend fun writeError(message: String) {
+        val now = System.currentTimeMillis()
         context.statusStore.edit { prefs ->
             prefs[KEY_ERROR] = message
-            prefs[KEY_UPDATED] = System.currentTimeMillis()
+            prefs[KEY_UPDATED] = now
         }
+        StatusMirror.writeError(context, message, now)
     }
 
     private companion object {
@@ -72,4 +86,53 @@ class StatusCache(private val context: Context) {
         val KEY_UPDATED = longPreferencesKey("updated_at")
         val KEY_ERROR = stringPreferencesKey("error")
     }
+}
+
+/**
+ * 磁贴读取用的同步镜像。
+ *
+ * Quick Settings 的 TileService 只能同步取数，DataStore 是异步的，
+ * 因此写缓存时顺手写一份 SharedPreferences。
+ */
+object StatusMirror {
+
+    private const val PREFS = "milan_tile_prefs"
+
+    fun write(context: Context, snapshot: StatusSnapshot) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_NAME, snapshot.name)
+            .putInt(KEY_SOC, snapshot.soc ?: -1)
+            .putInt(KEY_RANGE, snapshot.rangeKm ?: -1)
+            .putBoolean(KEY_CHARGING, snapshot.charging)
+            .putLong(KEY_UPDATED, snapshot.updatedAtMs)
+            .remove(KEY_ERROR)
+            .apply()
+    }
+
+    fun writeError(context: Context, message: String, atMs: Long) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_ERROR, message)
+            .putLong(KEY_UPDATED, atMs)
+            .apply()
+    }
+
+    fun peek(context: Context): StatusSnapshot? {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!prefs.contains(KEY_UPDATED)) return null
+        return StatusSnapshot(
+            name = prefs.getString(KEY_NAME, null).orEmpty().ifEmpty { "我的 B01" },
+            soc = prefs.getInt(KEY_SOC, -1).takeIf { it >= 0 },
+            rangeKm = prefs.getInt(KEY_RANGE, -1).takeIf { it >= 0 },
+            charging = prefs.getBoolean(KEY_CHARGING, false),
+            updatedAtMs = prefs.getLong(KEY_UPDATED, 0L),
+            error = prefs.getString(KEY_ERROR, null),
+        )
+    }
+
+    private const val KEY_NAME = "name"
+    private const val KEY_SOC = "soc"
+    private const val KEY_RANGE = "range"
+    private const val KEY_CHARGING = "charging"
+    private const val KEY_UPDATED = "updated_at"
+    private const val KEY_ERROR = "error"
 }

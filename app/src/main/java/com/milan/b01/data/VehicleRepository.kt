@@ -51,6 +51,27 @@ class VehicleRepository(
     }
 
     /**
+     * 能耗与里程报表。
+     *
+     * 明细接口是主体；构成与排行属于增强项，单独失败不影响整体展示。
+     * 三个接口都在旧业务网关 appgateway，不走 appRegion。
+     */
+    suspend fun loadEnergy(vin: String, carType: String, nowMs: Long = System.currentTimeMillis()): EnergyReport {
+        val creds = refreshIfNeeded(credentials())
+        val (fresh, detail) = attempt(creds) {
+            api.energyDetail(creds.old, creds.gateway, creds.stored.deviceId, vin, carType)
+        }
+        val weekAgo = nowMs - 7L * 24 * 60 * 60 * 1000
+        val composition = runCatching {
+            api.lastWeekEnergy(fresh.old, fresh.gateway, fresh.stored.deviceId, vin, carType, weekAgo, nowMs)
+        }.getOrNull()
+        val rank = runCatching {
+            api.weeklyRank(fresh.old, fresh.gateway, fresh.stored.deviceId, vin, carType)
+        }.getOrNull()
+        return EnergyParser.parse(detail, composition, rank, nowMs)
+    }
+
+    /**
      * 下发控车指令并等待服务端执行确认。
      *
      * 轮询节奏对齐 leapauto ControlResultPollingPolicy：

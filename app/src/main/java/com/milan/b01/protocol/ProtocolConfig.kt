@@ -24,6 +24,12 @@ object ProtocolConfig {
     const val CONTROL_QUERY_PATH = "/app/app-control-service/v3/api/appremotectl/query"
     const val OLD_BUSINESS_HOST = "https://appgateway.leapmotor.com"
 
+    /** 能耗与里程报表；由旧业务网关 appgateway 提供（不在 appRegion 上）。 */
+    const val DRIVING_RECORD_HOST = "https://appgateway.leapmotor.com"
+    const val ENERGY_DETAIL_PATH = "/carownerservice/v3/api/drivingrecord/mileage/energy/detail"
+    const val LAST_WEEK_ENERGY_PATH = "/carownerservice/v3/api/drivingrecord/getLastweekEC"
+    const val WEEKLY_RANK_PATH = "/carownerservice/v3/api/drivingrecord/getLastNweeks100kmECAndRank"
+
     /** 车况查询；主机由 getCarRoute 返回的 appRegion 决定。 */
     const val STATUS_PATH = "/app/app-signal-service/signal/info/query"
 

@@ -12,6 +12,7 @@ import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.VehicleRepository
 import androidx.glance.appwidget.updateAll
+import com.milan.b01.tile.StatusTileService
 import com.milan.b01.widget.StatusWidget
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.TimeUnit
@@ -38,15 +39,18 @@ class StatusRefreshWorker(
             if (target == null) {
                 cache.writeError("账号下没有可用的车辆")
                 StatusWidget().updateAll(applicationContext)
+                StatusTileService.refresh(applicationContext)
                 return Result.success()
             }
             val status = repository.loadStatus(target.vin, target.carType)
             cache.write(status, target.nickname.ifBlank { "我的 B01" })
             StatusWidget().updateAll(applicationContext)
+            StatusTileService.refresh(applicationContext)
             Result.success()
         } catch (e: Exception) {
             cache.writeError(e.message ?: "后台刷新失败")
             StatusWidget().updateAll(applicationContext)
+            StatusTileService.refresh(applicationContext)
             if (runAttemptCount < 2) Result.retry() else Result.success()
         }
     }

@@ -10,6 +10,7 @@ import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import androidx.glance.appwidget.updateAll
+import com.milan.b01.tile.StatusTileService
 import com.milan.b01.widget.StatusWidget
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
@@ -96,6 +97,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             withContext(Dispatchers.IO) {
                 cache.write(status, target.nickname.ifBlank { "我的 B01" })
                 runCatching { StatusWidget().updateAll(getApplication()) }
+                StatusTileService.refresh(getApplication())
             }
             _state.value = _state.value.copy(
                 loading = false,
