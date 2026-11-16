@@ -62,6 +62,12 @@ class HistoryRepository(context: Context) {
         return energy / mileage * 100.0
     }
 
+    /** 导出用：最近 [days] 天的原始采样。 */
+    suspend fun exportSamples(vin: String, days: Int): List<StatusSample> {
+        val since = System.currentTimeMillis() - days * DAY_MS
+        return dao.since(vin, since)
+    }
+
     suspend fun clear() {
         dao.clear()
     }

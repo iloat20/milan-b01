@@ -22,11 +22,19 @@ data class DataUiState(
     val localMileageKm: Double? = null,
     val localEfficiency: Double? = null,
     val electricityPrice: Double = 0.6,
+    val vin: String = "",
+    val rangeDays: Int = 7,
     val error: String? = null,
 ) {
     val weekSessions: List<ChargeSession>
         get() {
             val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            return sessions.filter { it.startMs >= since }
+        }
+
+    val rangeSessions: List<ChargeSession>
+        get() {
+            val since = System.currentTimeMillis() - rangeDays * 24L * 60 * 60 * 1000
             return sessions.filter { it.startMs >= since }
         }
 
@@ -53,6 +61,13 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
         refresh()
     }
 
+    /** 切换本地统计窗口（7 / 30 天）。 */
+    fun setRange(days: Int) {
+        if (days == _state.value.rangeDays) return
+        _state.value = _state.value.copy(rangeDays = days)
+        refresh()
+    }
+
     fun refresh() {
         viewModelScope.launch {
             _state.value = _state.value.copy(loading = true, error = null)
@@ -63,13 +78,15 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             val appSettings = settings.settings.first()
+            val days = _state.value.rangeDays
             runCatching {
-                val sessions = history.chargeSessions(vin, LOCAL_DAYS, appSettings.batteryKwh)
-                val mileage = history.mileageDelta(vin, 7)
-                val efficiency = history.efficiency(vin, 7, appSettings.batteryKwh)
+                val sessions = history.chargeSessions(vin, days, appSettings.batteryKwh)
+                val mileage = history.mileageDelta(vin, days)
+                val efficiency = history.efficiency(vin, days, appSettings.batteryKwh)
                 Triple(sessions, mileage, efficiency)
             }.onSuccess { (sessions, mileage, efficiency) ->
                 _state.value = _state.value.copy(
+                    vin = vin,
                     sessions = sessions,
                     localMileageKm = mileage,
                     localEfficiency = efficiency,
@@ -87,9 +104,5 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 },
             )
         }
-    }
-
-    private companion object {
-        const val LOCAL_DAYS = 30
     }
 }

@@ -40,7 +40,12 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.data.ChargeSession
+import android.content.Intent
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalContext
 import com.milan.b01.data.EnergyPoint
+import com.milan.b01.data.HistoryExporter
+import kotlinx.coroutines.launch
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.EnergySlice
 import com.milan.b01.ui.theme.MilanPrimary
@@ -95,10 +100,21 @@ fun DataScreen(
             }
         }
 
+        if (state.sessions.isNotEmpty() || state.report != null) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                RangeChip("7 天", selected = state.rangeDays == 7) { viewModel.setRange(7) }
+                Spacer(Modifier.size(8.dp))
+                RangeChip("30 天", selected = state.rangeDays == 30) { viewModel.setRange(30) }
+                Spacer(Modifier.weight(1f))
+                ExportButton(vin = state.vin)
+            }
+        }
+
         Spacer(Modifier.height(18.dp))
 
         // 本地充电记录先渲染，即便能耗接口失败也能看到历史。
-        if (state.sessions.isNotEmpty()) {
+        if (state.rangeSessions.isNotEmpty()) {
             ChargeSection(state)
             Spacer(Modifier.height(14.dp))
         }
@@ -112,23 +128,65 @@ fun DataScreen(
     }
 }
 
+
+@Composable
+private fun RangeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) Accent.copy(alpha = 0.18f) else Color(0xFF1A1D21))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) Accent else Muted,
+        )
+    }
+}
+
+/** 导出本地采样为 CSV 并走系统分享。 */
+@Composable
+private fun ExportButton(vin: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var working by remember { mutableStateOf(false) }
+    TextButton(
+        enabled = !working && vin.isNotBlank(),
+        onClick = {
+            working = true
+            scope.launch {
+                runCatching {
+                    val file = HistoryExporter.exportCsv(context, vin)
+                    val intent = HistoryExporter.shareIntent(context, file)
+                    context.startActivity(Intent.createChooser(intent, "导出车况记录"))
+                }
+                working = false
+            }
+        },
+    ) {
+        Text(if (working) "导出中…" else "导出 CSV", color = Muted)
+    }
+}
+
 @Composable
 private fun ChargeSection(state: DataUiState) {
-    val week = state.weekSessions
+    val week = state.rangeSessions
     SectionCard(
         title = "充电记录",
-        subtitle = if (week.isEmpty()) null else "近 7 天 ${week.size} 次",
+        subtitle = if (week.isEmpty()) null else "近 ${state.rangeDays} 天 ${week.size} 次",
     ) {
         if (week.isNotEmpty()) {
             Row(modifier = Modifier.fillMaxWidth()) {
                 HeroStat(
-                    label = "本周充电",
-                    value = "${formatNumber(state.weekEnergyKwh)} kWh",
+                    label = "充电总量",
+                    value = "${formatNumber(week.sumOf { it.energyKwh })} kWh",
                     modifier = Modifier.weight(1f),
                 )
                 HeroStat(
                     label = "估算电费",
-                    value = "¥${formatMoney(state.localCost)}",
+                    value = "¥${formatMoney(week.sumOf { it.energyKwh } * state.electricityPrice)}",
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -221,7 +279,7 @@ private fun ReportContent(report: EnergyReport, state: DataUiState) {
         if (report.recentMileageKm != null) FactRow("近 7 天行驶", formatKm(report.recentMileageKm))
         FactRow("累计能耗", report.cumulativeEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—")
         if (report.rankLabel != null) FactRow("能耗排名", report.rankLabel)
-        state.localMileageKm?.let { FactRow("本地记录里程（近 7 天）", formatKm(it)) }
+        state.localMileageKm?.let { FactRow("本地记录里程（近 ${state.rangeDays} 天）", formatKm(it)) }
         state.localEfficiency?.let { FactRow("本地估算电耗", "${formatNumber(it)} kWh/100km") }
     }
     if (report.rawFields.isNotEmpty()) {
