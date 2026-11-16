@@ -17,6 +17,10 @@ object ProtocolConfig {
     const val GATEWAY_LOGIN_PATH = "/base/base-user/account/v1/login"
     const val GATEWAY_REFRESH_PATH = "/base/base-user/token/v1/refresh"
     const val VEHICLE_LIST_PATH = "/app/app-global-service/v1/vehicle/list"
+    const val ROUTE_PATH = "/app/app-global-service/v1/vehicle/getCarRoute"
+
+    /** 车况查询；主机由 getCarRoute 返回的 appRegion 决定。 */
+    const val STATUS_PATH = "/app/app-signal-service/signal/info/query"
 
     /** 极验验证码默认 captchaId，仅在 risk_type 中解析不到 32 位 id 时使用。 */
     const val SMS_CAPTCHA_ID = "278c775b5dcb8dda2a2f196f60a28a34"

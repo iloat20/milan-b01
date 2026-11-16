@@ -27,6 +27,9 @@ data class StoredSession(
     val gatewayRefreshToken: String,
     val signKeyBase64: String,
     val gatewayExpiresAtMs: Long,
+    val selectedVin: String = "",
+    val selectedCarType: String = "",
+    val selectedNickname: String = "",
 ) {
     fun toOldAuth(): OldAuth = OldAuth(
         accountId = accountId,
@@ -59,6 +62,9 @@ class SessionRepository(private val context: Context) {
         val gatewayRefresh = stringPreferencesKey("gateway_refresh_token")
         val signKey = stringPreferencesKey("sign_key")
         val gatewayExpiresAt = stringPreferencesKey("gateway_expires_at")
+        val selectedVin = stringPreferencesKey("selected_vin")
+        val selectedCarType = stringPreferencesKey("selected_car_type")
+        val selectedNickname = stringPreferencesKey("selected_nickname")
     }
 
     val session: Flow<StoredSession?> = context.sessionDataStore.data.map { prefs ->
@@ -77,6 +83,9 @@ class SessionRepository(private val context: Context) {
             gatewayRefreshToken = prefs[Keys.gatewayRefresh].orEmpty(),
             signKeyBase64 = prefs[Keys.signKey].orEmpty(),
             gatewayExpiresAtMs = prefs[Keys.gatewayExpiresAt].orEmpty().toLongOrNull() ?: 0L,
+            selectedVin = prefs[Keys.selectedVin].orEmpty(),
+            selectedCarType = prefs[Keys.selectedCarType].orEmpty(),
+            selectedNickname = prefs[Keys.selectedNickname].orEmpty(),
         )
     }
 
@@ -104,6 +113,24 @@ class SessionRepository(private val context: Context) {
         }
     }
 
+    suspend fun selectVehicle(vin: String, carType: String, nickname: String) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[Keys.selectedVin] = vin
+            prefs[Keys.selectedCarType] = carType
+            prefs[Keys.selectedNickname] = nickname
+        }
+    }
+
+    /** 网关续期后写回新 accessToken/refreshToken/signKey。 */
+    suspend fun updateGateway(gateway: GatewayAuth) {
+        context.sessionDataStore.edit { prefs ->
+            prefs[Keys.accessToken] = gateway.accessToken
+            prefs[Keys.gatewayRefresh] = gateway.refreshToken
+            prefs[Keys.signKey] = Base64.getEncoder().encodeToString(gateway.signKey)
+            prefs[Keys.gatewayExpiresAt] = gateway.expiresAtMs.toString()
+        }
+    }
+
     suspend fun clear() {
         context.sessionDataStore.edit { prefs ->
             prefs.remove(Keys.phone)
@@ -116,6 +143,9 @@ class SessionRepository(private val context: Context) {
             prefs.remove(Keys.gatewayRefresh)
             prefs.remove(Keys.signKey)
             prefs.remove(Keys.gatewayExpiresAt)
+            prefs.remove(Keys.selectedVin)
+            prefs.remove(Keys.selectedCarType)
+            prefs.remove(Keys.selectedNickname)
         }
     }
 }

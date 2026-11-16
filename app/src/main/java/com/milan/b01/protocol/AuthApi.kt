@@ -260,6 +260,81 @@ class AuthApi(
         return merged.keys.sorted().joinToString("") { merged[it]!! }
     }
 
+
+    // ------------------------------------------------------------ 车辆与车况
+
+    data class RouteInfo(val appRegion: String, val appCenter: String)
+
+    /** 车辆所属区域路由；车况接口跑在 appRegion 这个主机下。 */
+    fun getCarRoute(old: OldAuth, gateway: GatewayAuth, deviceId: String, vin: String, carType: String): RouteInfo {
+        val params = mapOf("vin" to vin)
+        val headers = gatewayHeaders(params, deviceId, old.accountId, gateway.accessToken, gateway.signKey, vin, carType)
+        val url = (ProtocolConfig.GLOBAL_HOST + ProtocolConfig.ROUTE_PATH).toHttpUrl().newBuilder()
+            .addQueryParameter("vin", vin)
+            .build()
+        val request = Request.Builder()
+            .url(url)
+            .get()
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        val json = parseJson(execute("route", request), "route")
+        if (businessResult(json) !in setOf(null, "0", "200")) throw businessError("获取车辆路由", json, "route")
+        val data = json.optJSONObject("data")
+        val region = data?.optString("appRegion").orEmpty()
+        if (region.isBlank()) throw ApiException("车辆路由响应缺少 appRegion", stage = "route")
+        return RouteInfo(region.trimEnd('/'), data?.optString("appCenter").orEmpty())
+    }
+
+    /** 车况查询：返回命名字段后的信号表。 */
+    fun querySignals(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        appRegion: String,
+    ): Map<String, String> {
+        val params = mapOf("vin" to vin)
+        val headers = gatewayHeaders(params, deviceId, old.accountId, gateway.accessToken, gateway.signKey, vin, carType)
+        val body = JSONObject().apply { put("vin", vin) }
+        val request = Request.Builder()
+            .url(appRegion.trimEnd('/') + ProtocolConfig.STATUS_PATH)
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .apply { headers.forEach { (k, v) -> header(k, v) } }
+            .build()
+        val json = parseJson(execute("vehicle_status", request), "vehicle_status")
+        if (businessResult(json) !in setOf(null, "0", "200")) {
+            throw businessError("获取车况", json, "vehicle_status")
+        }
+        val signalMap = findSignalMap(json)
+            ?: throw ApiException("车况接口未返回 signalMap", stage = "vehicle_status")
+        return signalMap
+    }
+
+    /** 车况原始响应里 signalMap 的位置随车型变化，按结构嗅探。 */
+    private fun findSignalMap(value: Any?): Map<String, String>? {
+        val direct = when (value) {
+            is JSONObject -> value.optJSONObject("signalMap") ?: value.optJSONObject("data")?.optJSONObject("signalMap")
+            else -> null
+        }
+        direct?.let { return it.toSignalMap() }
+        val numeric = findObject(value) { candidate ->
+            val keys = candidate.keys().asSequence().toList()
+            keys.isNotEmpty() && keys.count { it.all(Char::isDigit) } * 2 >= keys.size
+        }
+        return numeric?.toSignalMap()
+    }
+
+    private fun JSONObject.toSignalMap(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        val keys = keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            out[key] = opt(key)?.toString() ?: "null"
+        }
+        return out
+    }
+
     // ------------------------------------------------------------ 工具
 
     private fun execute(stage: String, request: Request): RawResponse = try {

@@ -1,0 +1,97 @@
+package com.milan.b01.ui.home
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleRepository
+import com.milan.b01.data.VehicleStatus
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+data class HomeUiState(
+    val loading: Boolean = true,
+    val refreshing: Boolean = false,
+    val vehicle: Vehicle? = null,
+    val status: VehicleStatus? = null,
+    val error: String? = null,
+    val updatedAtMs: Long = 0L,
+)
+
+class HomeViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val session = SessionRepository(application)
+    private val vehicles = VehicleRepository(session)
+
+    private val _state = MutableStateFlow(HomeUiState())
+    val state: StateFlow<HomeUiState> = _state.asStateFlow()
+
+    private var pollJob: Job? = null
+
+    fun start() {
+        if (pollJob?.isActive == true) return
+        pollJob = viewModelScope.launch {
+            load(initial = true)
+            while (isActive) {
+                delay(POLL_INTERVAL_MS)
+                load(initial = false)
+            }
+        }
+    }
+
+    fun stop() {
+        pollJob?.cancel()
+        pollJob = null
+    }
+
+    fun refresh() = viewModelScope.launch { load(initial = false) }
+
+    private suspend fun load(initial: Boolean) {
+        if (!initial) _state.value = _state.value.copy(refreshing = true)
+        try {
+            val target = resolveVehicle()
+            if (target == null) {
+                _state.value = _state.value.copy(loading = false, refreshing = false, error = "账号下没有可用的车辆")
+                return
+            }
+            val status = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
+            _state.value = HomeUiState(
+                loading = false,
+                refreshing = false,
+                vehicle = target,
+                status = status,
+                error = null,
+                updatedAtMs = status.capturedAtMs,
+            )
+        } catch (e: Exception) {
+            _state.value = _state.value.copy(
+                loading = false,
+                refreshing = false,
+                error = e.message ?: "读取车况失败",
+            )
+        }
+    }
+
+    private suspend fun resolveVehicle(): Vehicle? {
+        _state.value.vehicle?.let { return it }
+        val stored = session.session.first()
+        val list = withContext(Dispatchers.IO) { vehicles.listVehicles() }
+        val picked = list.firstOrNull { it.vin == stored?.selectedVin } ?: list.firstOrNull() ?: return null
+        session.selectVehicle(picked.vin, picked.carType, picked.nickname)
+        _state.value = _state.value.copy(vehicle = picked)
+        return picked
+    }
+
+    private companion object {
+        const val POLL_INTERVAL_MS = 30_000L
+    }
+}
