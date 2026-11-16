@@ -45,7 +45,7 @@ import com.milan.b01.work.StatusRefreshWorker
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** 我的：账户 / 车辆参数 / 安全 / 数据 / 关于。 */
+/** 我的：账户 / 车辆参数 / 数据 / 关于。 */
 @Composable
 fun ProfileScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -88,17 +88,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 onClick = { editing = EditTarget.Price },
             )
             Hint("用于费用估算；实际账单以充电桩为准。")
-        }
-
-        Spacer(Modifier.height(14.dp))
-        Group(title = "安全") {
-            SwitchRow(
-                label = "生物识别",
-                description = "解锁与敏感操作前验证指纹/面容",
-                checked = settings.biometricEnabled,
-                onCheckedChange = { scope.launch { settingsRepository.setBiometricEnabled(it) } },
-            )
-            Hint("本机不保存官方账号密码；控车密码仅在需要时临时输入。")
         }
 
         Spacer(Modifier.height(14.dp))

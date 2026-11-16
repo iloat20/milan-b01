@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.ui.login.LoginScreen
-import com.milan.b01.ui.security.BiometricGate
 import com.milan.b01.ui.theme.MilanBackground
 
 private enum class SessionGate { Loading, SignedOut, SignedIn }
@@ -28,12 +27,7 @@ fun MilanRoot() {
 
     Box(Modifier.fillMaxSize().background(MilanBackground)) {
         when (gate) {
-            SessionGate.SignedIn -> {
-                val settings by produceState(true, context) {
-                    com.milan.b01.data.SettingsRepository(context).settings.collect { value = it.biometricEnabled }
-                }
-                BiometricGate(enabled = settings) { MilanShell() }
-            }
+            SessionGate.SignedIn -> MilanShell()
             SessionGate.SignedOut -> LoginScreen()
             SessionGate.Loading -> Unit
         }
