@@ -1,6 +1,12 @@
 package com.milan.b01.ui.home
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -12,6 +18,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -96,6 +103,7 @@ fun HomeScreen(
         }
 
         state.status?.let { status ->
+            StaleHint(state.updatedAtMs)
             BatteryHero(status)
             Spacer(Modifier.height(14.dp))
             QuickLockRow(
@@ -115,14 +123,13 @@ fun HomeScreen(
             SignalDebug(status)
         }
 
-        if (state.loading) {
-            Spacer(Modifier.height(48.dp))
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        if (state.loading && state.status == null) {
+            SkeletonHome()
         }
 
         state.error?.let {
             Spacer(Modifier.height(14.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            OfflineCard(it, onRetry = viewModel::refresh, retrying = state.refreshing)
         }
 
         if (state.updatedAtMs > 0) {
@@ -134,6 +141,89 @@ fun HomeScreen(
             )
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+
+/** 数据超过 5 分钟未更新时的提醒（后台刷新可能被系统推迟）。 */
+@Composable
+private fun StaleHint(updatedAtMs: Long) {
+    if (updatedAtMs <= 0) return
+    val ageMs = System.currentTimeMillis() - updatedAtMs
+    if (ageMs < STALE_AFTER_MS) return
+    val text = when {
+        ageMs >= 60 * 60_000L -> "数据已超过 1 小时未更新"
+        else -> "数据已超过 5 分钟未更新"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF22200F))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium, color = Color(0xFFE8C56A))
+    }
+    Spacer(Modifier.height(10.dp))
+}
+
+/** 首屏骨架屏：保持特斯拉式形制，避免一片加载转圈。 */
+@Composable
+private fun SkeletonHome() {
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val alpha by transition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 0.55f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(900, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "alpha",
+    )
+    Column {
+        SkeletonBlock(height = 190.dp, alpha = alpha)
+        Spacer(Modifier.height(14.dp))
+        Row {
+            SkeletonBlock(height = 56.dp, alpha = alpha, modifier = Modifier.weight(1f))
+            Spacer(Modifier.size(12.dp))
+            SkeletonBlock(height = 56.dp, alpha = alpha, modifier = Modifier.weight(1f))
+        }
+        Spacer(Modifier.height(14.dp))
+        SkeletonBlock(height = 132.dp, alpha = alpha)
+        Spacer(Modifier.height(14.dp))
+        SkeletonBlock(height = 132.dp, alpha = alpha)
+    }
+}
+
+@Composable
+private fun SkeletonBlock(height: androidx.compose.ui.unit.Dp, alpha: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MilanSurface.copy(alpha = alpha)),
+    )
+}
+
+/** 断网/接口失败时的兜底卡片。 */
+@Composable
+private fun OfflineCard(message: String, onRetry: () -> Unit, retrying: Boolean) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(Color(0xFF221418))
+            .padding(18.dp),
+    ) {
+        Text("暂时无法连接车辆", style = MaterialTheme.typography.titleSmall, color = Color(0xFFFF9AA2))
+        Spacer(Modifier.height(6.dp))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD79AA2))
+        Spacer(Modifier.height(10.dp))
+        TextButton(onClick = onRetry, enabled = !retrying) {
+            Text(if (retrying) "重试中…" else "重试")
+        }
     }
 }
 
@@ -472,3 +562,6 @@ private fun tyreText(status: VehicleStatus): String {
 }
 
 private const val DEFAULT_TITLE = "我的 B01"
+
+/** 车况超过这个时长未更新就给出过期提示。 */
+private const val STALE_AFTER_MS = 5 * 60_000L
