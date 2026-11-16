@@ -8,6 +8,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.VehicleRepository
@@ -48,6 +49,7 @@ class StatusRefreshWorker(
             }
             val status = repository.loadStatus(target.vin, target.carType)
             cache.write(status, target.nickname.ifBlank { "我的 B01" })
+            runCatching { HistoryRepository(applicationContext).record(status) }
             StatusWidget().updateAll(applicationContext)
             StatusTileService.refresh(applicationContext)
                 AcTileService.refresh(applicationContext)

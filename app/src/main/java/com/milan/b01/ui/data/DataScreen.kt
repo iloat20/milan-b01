@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.milan.b01.data.ChargeSession
 import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.EnergySlice
@@ -96,17 +97,111 @@ fun DataScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        // 本地充电记录先渲染，即便能耗接口失败也能看到历史。
+        if (state.sessions.isNotEmpty()) {
+            ChargeSection(state)
+            Spacer(Modifier.height(14.dp))
+        }
+
         when {
             state.loading && report == null -> LoadingBlock()
             state.error != null && report == null -> ErrorBlock(state.error.orEmpty(), viewModel::refresh)
             report == null || report.isEmpty -> EmptyBlock()
-            else -> ReportContent(report)
+            else -> ReportContent(report, state)
         }
     }
 }
 
 @Composable
-private fun ReportContent(report: EnergyReport) {
+private fun ChargeSection(state: DataUiState) {
+    val week = state.weekSessions
+    SectionCard(
+        title = "充电记录",
+        subtitle = if (week.isEmpty()) null else "近 7 天 ${week.size} 次",
+    ) {
+        if (week.isNotEmpty()) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                HeroStat(
+                    label = "本周充电",
+                    value = "${formatNumber(state.weekEnergyKwh)} kWh",
+                    modifier = Modifier.weight(1f),
+                )
+                HeroStat(
+                    label = "估算电费",
+                    value = "¥${formatMoney(state.localCost)}",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+        val recent = state.sessions.take(6)
+        recent.forEachIndexed { index, session ->
+            if (index > 0) Divider()
+            ChargeRow(session)
+        }
+        if (state.sessions.size > recent.size) {
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "仅显示最近 ${recent.size} 次，共 ${state.sessions.size} 次",
+                style = MaterialTheme.typography.labelSmall,
+                color = Faint,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChargeRow(session: ChargeSession) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                "${formatNumber(session.startSoc, 0)}% → ${formatNumber(session.endSoc, 0)}%",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "${dayText(session.startMs)} · ${durationText(session.durationMs)}",
+                style = MaterialTheme.typography.labelSmall,
+                color = Faint,
+            )
+        }
+        Text(
+            "${formatNumber(session.energyKwh)} kWh",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Accent,
+        )
+    }
+}
+
+@Composable
+private fun Divider() {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(Color(0xFF23262B)),
+    )
+}
+
+private fun dayText(ms: Long): String =
+    SimpleDateFormat("M月d日 HH:mm", Locale.CHINA).format(Date(ms))
+
+private fun durationText(ms: Long): String {
+    val minutes = (ms / 60_000L).toInt()
+    if (minutes < 60) return "${minutes} 分钟"
+    val hours = minutes / 60
+    val rest = minutes % 60
+    return if (rest == 0) "${hours} 小时" else "${hours} 小时 ${rest} 分"
+}
+
+private fun formatMoney(value: Double): String = String.format(Locale.CHINA, "%.1f", value)
+
+@Composable
+private fun ReportContent(report: EnergyReport, state: DataUiState) {
     EnergyHero(report)
     if (report.weekTrend.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
@@ -126,6 +221,8 @@ private fun ReportContent(report: EnergyReport) {
         if (report.recentMileageKm != null) FactRow("近 7 天行驶", formatKm(report.recentMileageKm))
         FactRow("累计能耗", report.cumulativeEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—")
         if (report.rankLabel != null) FactRow("能耗排名", report.rankLabel)
+        state.localMileageKm?.let { FactRow("本地记录里程（近 7 天）", formatKm(it)) }
+        state.localEfficiency?.let { FactRow("本地估算电耗", "${formatNumber(it)} kWh/100km") }
     }
     if (report.rawFields.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
@@ -399,8 +496,9 @@ private fun EmptyBlock() {
     }
 }
 
-private fun formatNumber(value: Double): String {
+private fun formatNumber(value: Double, digits: Int? = null): String {
     if (!value.isFinite()) return "—"
+    if (digits != null) return String.format(Locale.US, "%.${digits}f", value)
     return if (value >= 100 || value == value.toLong().toDouble()) {
         String.format(Locale.US, "%.0f", value)
     } else {

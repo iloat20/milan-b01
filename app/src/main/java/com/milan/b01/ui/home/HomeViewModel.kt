@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleRepository
@@ -41,6 +42,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val session = SessionRepository(application)
     private val vehicles = VehicleRepository(session)
     private val cache = StatusCache(application)
+    private val history = HistoryRepository(application)
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
@@ -98,6 +100,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
             val status = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
             withContext(Dispatchers.IO) {
                 cache.write(status, target.nickname.ifBlank { "我的 B01" })
+                history.record(status)
                 runCatching { StatusWidget().updateAll(getApplication()) }
                 StatusTileService.refresh(getApplication())
                 AcTileService.refresh(getApplication())

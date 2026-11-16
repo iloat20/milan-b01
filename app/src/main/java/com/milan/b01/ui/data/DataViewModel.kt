@@ -3,8 +3,11 @@ package com.milan.b01.ui.data
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.milan.b01.data.ChargeSession
 import com.milan.b01.data.EnergyReport
+import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.VehicleRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,14 +18,31 @@ import kotlinx.coroutines.launch
 data class DataUiState(
     val loading: Boolean = false,
     val report: EnergyReport? = null,
+    val sessions: List<ChargeSession> = emptyList(),
+    val localMileageKm: Double? = null,
+    val localEfficiency: Double? = null,
+    val electricityPrice: Double = 0.6,
     val error: String? = null,
-)
+) {
+    val weekSessions: List<ChargeSession>
+        get() {
+            val since = System.currentTimeMillis() - 7L * 24 * 60 * 60 * 1000
+            return sessions.filter { it.startMs >= since }
+        }
 
-/** 数据页：能耗与里程报表。 */
+    val weekEnergyKwh: Double get() = weekSessions.sumOf { it.energyKwh }
+
+    /** 按用户设置的电价估算成本。 */
+    val localCost: Double get() = weekEnergyKwh * electricityPrice
+}
+
+/** 数据页：能耗、里程与本地充电记录。 */
 class DataViewModel(application: Application) : AndroidViewModel(application) {
 
     private val session = SessionRepository(application)
     private val repository = VehicleRepository(session)
+    private val settings = SettingsRepository(application)
+    private val history = HistoryRepository(application)
     private val _state = MutableStateFlow(DataUiState(loading = true))
     val state: StateFlow<DataUiState> = _state.asStateFlow()
     private var started = false
@@ -42,17 +62,34 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 _state.value = DataUiState(loading = false, error = "尚未选择车辆")
                 return@launch
             }
+            val appSettings = settings.settings.first()
+            runCatching {
+                val sessions = history.chargeSessions(vin, LOCAL_DAYS, appSettings.batteryKwh)
+                val mileage = history.mileageDelta(vin, 7)
+                val efficiency = history.efficiency(vin, 7, appSettings.batteryKwh)
+                Triple(sessions, mileage, efficiency)
+            }.onSuccess { (sessions, mileage, efficiency) ->
+                _state.value = _state.value.copy(
+                    sessions = sessions,
+                    localMileageKm = mileage,
+                    localEfficiency = efficiency,
+                    electricityPrice = appSettings.electricityPrice,
+                )
+            }
             val result = runCatching { repository.loadEnergy(vin, stored.selectedCarType) }
             _state.value = result.fold(
-                onSuccess = { DataUiState(loading = false, report = it) },
+                onSuccess = { _state.value.copy(loading = false, report = it, error = null) },
                 onFailure = {
-                    DataUiState(
+                    _state.value.copy(
                         loading = false,
-                        report = _state.value.report,
                         error = it.message ?: "能耗数据加载失败",
                     )
                 },
             )
         }
+    }
+
+    private companion object {
+        const val LOCAL_DAYS = 30
     }
 }
