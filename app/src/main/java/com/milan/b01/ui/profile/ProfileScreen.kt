@@ -43,7 +43,7 @@ import com.milan.b01.work.StatusRefreshWorker
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-/** 我的：账户 / 车辆参数 / 数据 / 关于。 */
+/** 我的：账户 / 车辆参数 / 刷新与后台 / 数据 / 关于。 */
 @Composable
 fun ProfileScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
@@ -86,6 +86,57 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 onClick = { editing = EditTarget.Price },
             )
             Hint("用于费用估算；实际账单以充电桩为准。")
+        }
+
+        Spacer(Modifier.height(14.dp))
+        Group(title = "刷新与后台") {
+            Row(
+                "首页刷新",
+                "${settings.pollSeconds} 秒",
+                onClick = {
+                    scope.launch {
+                        settingsRepository.setPollSeconds(
+                            nextOption(AppSettings.POLL_OPTIONS, settings.pollSeconds),
+                        )
+                    }
+                },
+            )
+            Row(
+                "后台刷新",
+                if (settings.backgroundEnabled) "已开启" else "已关闭",
+                onClick = {
+                    scope.launch {
+                        settingsRepository.setBackgroundEnabled(!settings.backgroundEnabled)
+                        StatusRefreshWorker.applySchedule(context)
+                    }
+                },
+            )
+            if (settings.backgroundEnabled) {
+                Row(
+                    "后台间隔",
+                    "${settings.backgroundMinutes} 分钟",
+                    onClick = {
+                        scope.launch {
+                            settingsRepository.setBackgroundMinutes(
+                                nextOption(AppSettings.BACKGROUND_OPTIONS, settings.backgroundMinutes),
+                            )
+                            StatusRefreshWorker.applySchedule(context)
+                        }
+                    },
+                )
+            }
+            Row(
+                "数据保留",
+                "${settings.retentionDays} 天",
+                onClick = {
+                    scope.launch {
+                        settingsRepository.setRetentionDays(
+                            nextOption(AppSettings.RETENTION_OPTIONS, settings.retentionDays),
+                        )
+                    }
+                },
+            )
+            Hint("后台刷新由系统调度，深度睡眠时可能延后；小组件点刷新可立即同步。")
         }
 
         Spacer(Modifier.height(14.dp))
@@ -196,6 +247,13 @@ private fun EditDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
         containerColor = MilanSurface,
     )
+}
+
+/** 在一组候选值里循环取下一个，用于"点一下切换一档"的设置行。 */
+private fun nextOption(options: List<Int>, current: Int): Int {
+    if (options.isEmpty()) return current
+    val index = options.indexOf(current)
+    return options[(index + 1) % options.size]
 }
 
 @Composable

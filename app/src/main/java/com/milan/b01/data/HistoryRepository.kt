@@ -8,7 +8,7 @@ import kotlin.math.abs
  *
  * 采样由前台轮询与后台刷新共同写入，写入前按充电状态做疏密控制，避免无意义膨胀。
  */
-class HistoryRepository(context: Context) {
+class HistoryRepository(private val context: Context) {
 
     private val dao = MilanDatabase.get(context).samples()
 
@@ -33,7 +33,9 @@ class HistoryRepository(context: Context) {
                 odometerKm = status.odometerKm,
             ),
         )
-        dao.deleteOlderThan(status.capturedAtMs - RETENTION_MS)
+        val retentionDays = runCatching { SettingsRepository(context).snapshot().retentionDays }
+            .getOrDefault(AppSettings.DEFAULT_RETENTION_DAYS)
+        dao.deleteOlderThan(status.capturedAtMs - retentionDays * DAY_MS)
     }
 
     /** 最近 [days] 天的充电会话，按开始时间倒序。 */
@@ -95,7 +97,6 @@ class HistoryRepository(context: Context) {
 
     private companion object {
         const val DAY_MS = 86_400_000L
-        const val RETENTION_MS = 60 * DAY_MS
         const val CHARGING_INTERVAL_MS = 5 * 60_000L
         const val IDLE_INTERVAL_MS = 30 * 60_000L
         const val MIN_INTERVAL_MS = 60_000L

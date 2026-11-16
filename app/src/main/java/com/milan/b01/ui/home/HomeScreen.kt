@@ -352,37 +352,44 @@ private fun MiniStat(label: String, value: String) {
     }
 }
 
-/** 门锁是最常用的两条指令，单独做成大按钮。 */
+/**
+ * 门锁只保留一个开关式按钮：已上锁点击即解锁，未上锁点击即上锁。
+ * 右侧留一个寻车按钮，其余指令在下方分组里。
+ */
 @Composable
 private fun QuickLockRow(
     locked: Boolean?,
     running: String?,
     onControl: (ControlCommand) -> Unit,
 ) {
+    val lockCommand = ControlCommands.byLabel("上锁")
+    val unlockCommand = ControlCommands.byLabel("解锁")
+    val findCommand = ControlCommands.byLabel("鸣笛寻车")
+    val isLocked = locked == true
+    val next = if (isLocked) unlockCommand else lockCommand
+
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        val lock = ControlCommands.byLabel("上锁")
-        val unlock = ControlCommands.byLabel("解锁")
         BigAction(
-            label = "上锁",
+            label = if (isLocked) "解锁" else "上锁",
             hint = when (locked) {
                 true -> "当前已上锁"
                 false -> "当前未上锁"
                 null -> "锁定车辆"
             },
-            emphasized = locked == true,
-            enabled = lock != null && running == null,
-            busy = running == "上锁",
-            modifier = Modifier.weight(1f),
-            onClick = { lock?.let(onControl) },
+            emphasized = isLocked,
+            enabled = next != null && running == null,
+            busy = next != null && running == next.label,
+            modifier = Modifier.weight(2f),
+            onClick = { next?.let(onControl) },
         )
         BigAction(
-            label = "解锁",
-            hint = if (locked == false) "车辆已解锁" else "点击解锁车辆",
-            emphasized = locked == false,
-            enabled = unlock != null && running == null,
-            busy = running == "解锁",
+            label = "寻车",
+            hint = "鸣笛闪灯",
+            emphasized = false,
+            enabled = findCommand != null && running == null,
+            busy = running == "鸣笛寻车",
             modifier = Modifier.weight(1f),
-            onClick = { unlock?.let(onControl) },
+            onClick = { findCommand?.let(onControl) },
         )
     }
 }

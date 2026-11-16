@@ -116,6 +116,7 @@ object StatusMirror {
             .putInt(KEY_RANGE, snapshot.rangeKm ?: -1)
             .putBoolean(KEY_CHARGING, snapshot.charging)
             .putBoolean(KEY_AC, snapshot.acOn ?: false)
+            .putBoolean(KEY_LOCKED, snapshot.locked == true)
             .putLong(KEY_UPDATED, snapshot.updatedAtMs)
             .remove(KEY_ERROR)
             .apply()
@@ -137,6 +138,7 @@ object StatusMirror {
             rangeKm = prefs.getInt(KEY_RANGE, -1).takeIf { it >= 0 },
             charging = prefs.getBoolean(KEY_CHARGING, false),
             acOn = if (prefs.contains(KEY_AC)) prefs.getBoolean(KEY_AC, false) else null,
+            locked = if (prefs.contains(KEY_LOCKED)) prefs.getBoolean(KEY_LOCKED, false) else null,
             updatedAtMs = prefs.getLong(KEY_UPDATED, 0L),
             error = prefs.getString(KEY_ERROR, null),
         )
@@ -146,6 +148,7 @@ object StatusMirror {
     private const val KEY_SOC = "soc"
     private const val KEY_RANGE = "range"
     private const val KEY_CHARGING = "charging"
+    private const val KEY_LOCKED = "locked"
     private const val KEY_AC = "ac_on"
     private const val KEY_UPDATED = "updated_at"
     private const val KEY_ERROR = "error"

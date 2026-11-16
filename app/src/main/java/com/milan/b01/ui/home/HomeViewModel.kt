@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.Vehicle
@@ -54,7 +55,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         pollJob = viewModelScope.launch {
             load(initial = true)
             while (isActive) {
-                delay(POLL_INTERVAL_MS)
+                delay(pollIntervalMs())
                 load(initial = false)
             }
         }
@@ -133,7 +134,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         return picked
     }
 
-    private companion object {
-        const val POLL_INTERVAL_MS = 30_000L
+    /** 首页轮询间隔跟随"我的 → 首页刷新"设置，改动后下一轮生效。 */
+    private suspend fun pollIntervalMs(): Long {
+        val seconds = runCatching { SettingsRepository(getApplication()).snapshot().pollSeconds }
+            .getOrDefault(com.milan.b01.data.AppSettings.DEFAULT_POLL_SECONDS)
+        return seconds.coerceIn(5, 600) * 1000L
     }
 }

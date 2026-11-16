@@ -10,6 +10,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.VehicleRepository
 import androidx.glance.appwidget.updateAll
@@ -17,7 +18,10 @@ import com.milan.b01.tile.AcTileService
 import com.milan.b01.tile.LockTileService
 import com.milan.b01.tile.StatusTileService
 import com.milan.b01.widget.StatusWidget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -71,14 +75,26 @@ class StatusRefreshWorker(
         const val INTERVAL_MINUTES = 15L
 
         /** 15 分钟一次的后台刷新（WorkManager 最小周期）。 */
-        fun schedulePeriodic(context: Context) {
-            val request = PeriodicWorkRequestBuilder<StatusRefreshWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
-                .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-                PERIODIC_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
-                request,
-            )
+        fun schedulePeriodic(context: Context) = applySchedule(context)
+
+        /** 按设置重新应用后台刷新计划；关闭时取消调度。 */
+        fun applySchedule(context: Context) {
+            CoroutineScope(Dispatchers.Default).launch {
+                val settings = SettingsRepository(context).snapshot()
+                val workManager = WorkManager.getInstance(context)
+                if (!settings.backgroundEnabled) {
+                    workManager.cancelUniqueWork(PERIODIC_NAME)
+                    return@launch
+                }
+                val minutes = settings.backgroundMinutes.coerceIn(15, 60).toLong()
+                val request = PeriodicWorkRequestBuilder<StatusRefreshWorker>(minutes, TimeUnit.MINUTES)
+                    .build()
+                workManager.enqueueUniquePeriodicWork(
+                    PERIODIC_NAME,
+                    ExistingPeriodicWorkPolicy.CANCEL_AND_REENQUEUE,
+                    request,
+                )
+            }
         }
 
         /** 立即刷新一次（小组件按钮、应用内下拉刷新后调用）。 */
