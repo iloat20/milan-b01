@@ -1,0 +1,52 @@
+package com.milan.b01.protocol
+
+/** 手机号短信登录得到的旧链路凭据（旧 token）。 */
+data class OldAuth(
+    val accountId: String,
+    val token: String,
+    val refreshToken: String,
+    val tokenExpired: String,
+    val tokenObtainedAtMs: Long,
+)
+
+/** 新网关凭据：accessToken + 由 r2/r3 异或推导出的签名密钥。 */
+data class GatewayAuth(
+    val accountId: String,
+    val accessToken: String,
+    val refreshToken: String,
+    val signKey: ByteArray,
+    val expiresAtMs: Long,
+) {
+    override fun equals(other: Any?): Boolean = this === other
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+data class GatewaySession(val old: OldAuth, val gateway: GatewayAuth)
+
+/** 登录被风控要求极验验证时抛出的挑战参数。 */
+data class GeetestChallenge(
+    val captchaId: String,
+    val riskType: String,
+    val requestId: String,
+    val phone: String,
+    val smsCode: String,
+)
+
+data class GeetestResult(
+    val captchaOutput: String,
+    val genTime: String,
+    val lotNumber: String,
+    val passToken: String,
+    val requestId: String,
+)
+
+class ApiException(
+    message: String,
+    val httpStatus: Int? = null,
+    val stage: String = "api",
+) : Exception(message)
+
+class GeetestChallengeRequiredException(val challenge: GeetestChallenge) :
+    Exception("登录需要完成极验安全验证")
+
+class DeviceFingerprintException(message: String) : Exception(message)

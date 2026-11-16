@@ -6,8 +6,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
+import com.milan.b01.ui.login.LoginScreen
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
 
@@ -18,7 +18,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             MilanTheme {
                 Surface(modifier = Modifier.fillMaxSize(), color = MilanBackground) {
-                    Text("MILAN")
+                    LoginScreen()
                 }
             }
         }
