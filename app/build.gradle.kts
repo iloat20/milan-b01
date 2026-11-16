@@ -63,6 +63,8 @@ android {
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        // 数美 SDK 依赖 DexClassLoader 按 nativeLibraryDir 路径加载 so，必须安装时解压。
+        jniLibs.useLegacyPackaging = true
     }
 
     testOptions {
