@@ -62,6 +62,27 @@ class HistoryRepository(context: Context) {
         return energy / mileage * 100.0
     }
 
+    /** 每日行驶里程（按当天里程表最大-最小估算）。 */
+    suspend fun mileageTrend(vin: String, days: Int): List<EnergyPoint> {
+        val since = System.currentTimeMillis() - days * DAY_MS
+        val samples = dao.since(vin, since)
+        if (samples.size < 2) return emptyList()
+        val byDay = samples.groupBy { sample ->
+            java.time.Instant.ofEpochMilli(sample.atMs)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate()
+        }
+        return byDay.toSortedMap().mapNotNull { (day, list) ->
+            val odometers = list.mapNotNull { it.odometerKm }
+            if (odometers.size < 2) return@mapNotNull null
+            val km = odometers.max() - odometers.min()
+            EnergyPoint(
+                label = String.format(java.util.Locale.US, "%d/%d", day.monthValue, day.dayOfMonth),
+                value = if (km >= 0) km else 0.0,
+            )
+        }.takeLast(days)
+    }
+
     /** 导出用：最近 [days] 天的原始采样。 */
     suspend fun exportSamples(vin: String, days: Int): List<StatusSample> {
         val since = System.currentTimeMillis() - days * DAY_MS

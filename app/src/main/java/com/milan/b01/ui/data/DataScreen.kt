@@ -113,6 +113,13 @@ fun DataScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        if (state.mileageTrend.isNotEmpty()) {
+            SectionCard(title = "每日里程", subtitle = "近 ${state.mileageTrend.size} 天（本地采样）") {
+                TrendChart(state.mileageTrend, unit = "km")
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
         // 本地充电记录先渲染，即便能耗接口失败也能看到历史。
         if (state.rangeSessions.isNotEmpty()) {
             ChargeSection(state)

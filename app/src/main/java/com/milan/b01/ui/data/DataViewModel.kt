@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.milan.b01.data.ChargeSession
+import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
@@ -21,6 +22,7 @@ data class DataUiState(
     val sessions: List<ChargeSession> = emptyList(),
     val localMileageKm: Double? = null,
     val localEfficiency: Double? = null,
+    val mileageTrend: List<EnergyPoint> = emptyList(),
     val electricityPrice: Double = 0.6,
     val vin: String = "",
     val rangeDays: Int = 7,
@@ -43,6 +45,13 @@ data class DataUiState(
     /** 按用户设置的电价估算成本。 */
     val localCost: Double get() = weekEnergyKwh * electricityPrice
 }
+
+private data class LocalSnapshot(
+    val sessions: List<ChargeSession>,
+    val mileage: Double?,
+    val efficiency: Double?,
+    val trend: List<EnergyPoint>,
+)
 
 /** 数据页：能耗、里程与本地充电记录。 */
 class DataViewModel(application: Application) : AndroidViewModel(application) {
@@ -83,13 +92,15 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                 val sessions = history.chargeSessions(vin, days, appSettings.batteryKwh)
                 val mileage = history.mileageDelta(vin, days)
                 val efficiency = history.efficiency(vin, days, appSettings.batteryKwh)
-                Triple(sessions, mileage, efficiency)
-            }.onSuccess { (sessions, mileage, efficiency) ->
+                val trend = history.mileageTrend(vin, days)
+                LocalSnapshot(sessions, mileage, efficiency, trend)
+            }.onSuccess { (sessions, mileage, efficiency, trend) ->
                 _state.value = _state.value.copy(
                     vin = vin,
                     sessions = sessions,
                     localMileageKm = mileage,
                     localEfficiency = efficiency,
+                    mileageTrend = trend,
                     electricityPrice = appSettings.electricityPrice,
                 )
             }
