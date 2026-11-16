@@ -15,12 +15,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -34,6 +42,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.protocol.ControlCommand
+import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanSurface
 import java.text.SimpleDateFormat
@@ -46,6 +56,7 @@ fun HomeScreen(
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    var pending by remember { mutableStateOf<ControlCommand?>(null) }
 
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.start()
@@ -85,6 +96,8 @@ fun HomeScreen(
         state.status?.let { status ->
             BatteryHero(status)
             Spacer(Modifier.height(16.dp))
+            ControlPanel(controlling = state.controlling, onSelect = { pending = it })
+            Spacer(Modifier.height(16.dp))
             StatusGrid(status)
             Spacer(Modifier.height(16.dp))
             SignalDebug(status)
@@ -98,6 +111,34 @@ fun HomeScreen(
         state.error?.let {
             Spacer(Modifier.height(16.dp))
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+        }
+
+        state.controlMessage?.let { message ->
+            Spacer(Modifier.height(16.dp))
+            LaunchedEffect(message) {
+                kotlinx.coroutines.delay(4_000)
+                viewModel.dismissControlMessage()
+            }
+            Text(
+                message,
+                color = if (message.contains("失败") || message.contains("错误") || message.contains("密码")) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    Color(0xFF9CC7FF)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+
+        pending?.let { command ->
+            OpPasswordDialog(
+                command = command,
+                onDismiss = { pending = null },
+                onConfirm = { password ->
+                    pending = null
+                    viewModel.control(command, password)
+                },
+            )
         }
 
         if (state.updatedAtMs > 0) {
@@ -176,6 +217,92 @@ private fun BatteryHero(status: VehicleStatus) {
             )
         }
     }
+}
+
+/** 常用控车入口；点击后要求输入操作密码。 */
+@Composable
+private fun ControlPanel(
+    controlling: Boolean,
+    onSelect: (ControlCommand) -> Unit,
+) {
+    val labels = listOf(
+        "上锁", "解锁", "鸣笛寻车",
+        "开空调", "关空调", "车窗全关",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MilanSurface)
+            .padding(16.dp),
+    ) {
+        Text(
+            if (controlling) "指令下发中…" else "远程控制",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color(0xFF8A8F98),
+        )
+        Spacer(Modifier.height(12.dp))
+        labels.chunked(3).forEach { row ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                row.forEach { label ->
+                    val command = ControlCommands.byLabel(label)
+                    Button(
+                        onClick = { command?.let(onSelect) },
+                        enabled = command != null && !controlling,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF1E2126),
+                            contentColor = Color(0xFFEDEFF2),
+                        ),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+                    ) {
+                        Text(label, fontSize = 13.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+    }
+}
+
+@Composable
+private fun OpPasswordDialog(
+    command: ControlCommand,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var password by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(command.label) },
+        text = {
+            Column {
+                Text(
+                    "该指令会真实作用于车辆，请确认已在车旁或允许车辆自行动作。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF8A8F98),
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("操作密码") },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(password) },
+                enabled = password.isNotBlank(),
+            ) { Text("确认执行") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 @Composable

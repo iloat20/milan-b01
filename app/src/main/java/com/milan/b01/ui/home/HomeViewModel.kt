@@ -7,6 +7,7 @@ import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.protocol.ControlCommand
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
@@ -25,6 +26,8 @@ data class HomeUiState(
     val status: VehicleStatus? = null,
     val error: String? = null,
     val updatedAtMs: Long = 0L,
+    val controlling: Boolean = false,
+    val controlMessage: String? = null,
 )
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
@@ -55,6 +58,28 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refresh() = viewModelScope.launch { load(initial = false) }
 
+    /** 下发一条控车指令；成功后立刻刷新一次车况。 */
+    fun control(command: ControlCommand, opPassword: String) {
+        val target = _state.value.vehicle ?: return
+        if (_state.value.controlling) return
+        _state.value = _state.value.copy(controlling = true, controlMessage = null)
+        viewModelScope.launch {
+            val message = try {
+                withContext(Dispatchers.IO) {
+                    vehicles.sendControl(target.vin, target.carType, command, opPassword)
+                }
+            } catch (e: Exception) {
+                e.message ?: "${command.label}失败"
+            }
+            _state.value = _state.value.copy(controlling = false, controlMessage = message)
+            load(initial = false)
+        }
+    }
+
+    fun dismissControlMessage() {
+        _state.value = _state.value.copy(controlMessage = null)
+    }
+
     private suspend fun load(initial: Boolean) {
         if (!initial) _state.value = _state.value.copy(refreshing = true)
         try {
@@ -64,7 +89,7 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                 return
             }
             val status = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
-            _state.value = HomeUiState(
+            _state.value = _state.value.copy(
                 loading = false,
                 refreshing = false,
                 vehicle = target,

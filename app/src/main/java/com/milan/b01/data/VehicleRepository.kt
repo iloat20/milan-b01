@@ -1,9 +1,11 @@
 package com.milan.b01.data
 
 import com.milan.b01.protocol.ApiException
+import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.AuthApi
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
@@ -20,6 +22,9 @@ class VehicleRepository(
 ) {
 
     private data class Credentials(val stored: StoredSession, val old: OldAuth, val gateway: GatewayAuth)
+
+    /** appRegion 在会话内复用，避免每次车况都多打一次路由请求。 */
+    private var cachedRegion: String = ""
 
     private suspend fun credentials(): Credentials {
         val stored = session.session.first() ?: throw ApiException("登录已失效，请重新登录", stage = "session")
@@ -38,11 +43,58 @@ class VehicleRepository(
     /** 车况快照。 */
     suspend fun loadStatus(vin: String, carType: String): VehicleStatus {
         val creds = credentials()
-        val route = attempt(creds) { api.getCarRoute(creds.old, creds.gateway, creds.stored.deviceId, vin, carType) }.second
+        val region = region(creds, vin, carType)
         val signals = attempt(creds) {
-            api.querySignals(creds.old, creds.gateway, creds.stored.deviceId, vin, carType, route.appRegion)
+            api.querySignals(creds.old, creds.gateway, creds.stored.deviceId, vin, carType, region)
         }.second
         return StatusMapper.map(vin, System.currentTimeMillis(), SignalTable.decode(toJson(signals)))
+    }
+
+    /**
+     * 下发控车指令，并尽力等待服务端结果（最多约 8 秒）。
+     * 返回给界面展示的结果文案。
+     */
+    suspend fun sendControl(vin: String, carType: String, command: ControlCommand, opPassword: String): String {
+        val creds = credentials()
+        val region = region(creds, vin, carType)
+        val msgId = attempt(creds) {
+            api.sendControl(
+                old = creds.old,
+                gateway = creds.gateway,
+                deviceId = creds.stored.deviceId,
+                vin = vin,
+                carType = carType,
+                appRegion = region,
+                command = command,
+                opPassword = opPassword,
+            )
+        }.second
+        if (msgId.isBlank()) return "${command.label}指令已下发"
+        repeat(CONTROL_POLL_ATTEMPTS) {
+            delay(CONTROL_POLL_INTERVAL_MS)
+            val status = runCatching {
+                api.queryControlResult(
+                    old = creds.old,
+                    gateway = creds.gateway,
+                    deviceId = creds.stored.deviceId,
+                    vin = vin,
+                    carType = carType,
+                    appRegion = region,
+                    msgId = msgId,
+                )
+            }.getOrNull()
+            if (status != null && status !in setOf("0", "1", "2", "3")) return "${command.label}：$status"
+        }
+        return "${command.label}指令已下发，车辆响应稍后可在车况中确认"
+    }
+
+    private suspend fun region(creds: Credentials, vin: String, carType: String): String {
+        cachedRegion.takeIf { it.isNotBlank() }?.let { return it }
+        val resolved = attempt(creds) {
+            api.getCarRoute(creds.old, creds.gateway, creds.stored.deviceId, vin, carType)
+        }.second
+        cachedRegion = resolved.appRegion
+        return cachedRegion
     }
 
     private suspend fun <T> attempt(creds: Credentials, block: () -> T): Pair<Credentials, T> {
@@ -103,6 +155,11 @@ class VehicleRepository(
         }
         walk(root)
         return out
+    }
+
+    private companion object {
+        const val CONTROL_POLL_ATTEMPTS = 5
+        const val CONTROL_POLL_INTERVAL_MS = 1_600L
     }
 
     private fun toJson(signals: Map<String, String>): JSONObject {

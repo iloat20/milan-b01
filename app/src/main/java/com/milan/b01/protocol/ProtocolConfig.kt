@@ -19,6 +19,11 @@ object ProtocolConfig {
     const val VEHICLE_LIST_PATH = "/app/app-global-service/v1/vehicle/list"
     const val ROUTE_PATH = "/app/app-global-service/v1/vehicle/getCarRoute"
 
+    /** 控车指令下发与结果查询；主机优先用 appRegion，回退旧业务网关。 */
+    const val CONTROL_PATH = "/app/app-control-service/v3/api/appremotectl"
+    const val CONTROL_QUERY_PATH = "/app/app-control-service/v3/api/appremotectl/query"
+    const val OLD_BUSINESS_HOST = "https://appgateway.leapmotor.com"
+
     /** 车况查询；主机由 getCarRoute 返回的 appRegion 决定。 */
     const val STATUS_PATH = "/app/app-signal-service/signal/info/query"
 

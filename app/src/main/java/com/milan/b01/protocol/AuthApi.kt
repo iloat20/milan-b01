@@ -335,6 +335,149 @@ class AuthApi(
         return out
     }
 
+
+    // ------------------------------------------------------------ 控车
+
+    /** 下发控车指令，返回服务端 msgID（可能为空字符串）。 */
+    fun sendControl(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        appRegion: String,
+        command: ControlCommand,
+        opPassword: String,
+    ): String {
+        require(opPassword.isNotBlank()) { "操作密码不能为空" }
+        val encToken = gateway.accessToken.ifBlank { old.token }
+        val signed = oldSignedParams(
+            old = old,
+            deviceId = deviceId,
+            params = linkedMapOf(
+                "cmdid" to command.id,
+                "state" to command.state,
+                "carvin" to vin,
+                "oppwd" to Crypto.encryptOperationPassword(opPassword, encToken),
+            ),
+        )
+        val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
+        val form = signed.entries.joinToString("&") { (k, v) -> urlEncode(k) + "=" + urlEncode(v) }
+        val urls = listOf(
+            ProtocolConfig.OLD_BUSINESS_HOST + ProtocolConfig.CONTROL_PATH,
+            appRegion.trimEnd('/') + ProtocolConfig.CONTROL_PATH,
+        ).distinct()
+        var last: Exception? = null
+        for (url in urls) {
+            try {
+                val request = Request.Builder()
+                    .url(url)
+                    .post(form.toRequestBody("application/x-www-form-urlencoded; charset=utf-8".toMediaType()))
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .build()
+                val json = parseJson(execute("control", request), "control")
+                val code = businessResult(json)
+                if (code != null && code !in setOf("0", "200")) {
+                    throw ApiException(
+                        "${command.label}失败($code): ${json.optString("msg").ifEmpty { json.optString("message") }}",
+                        stage = "control",
+                    )
+                }
+                return extractMsgId(json)
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw (last as? ApiException ?: ApiException("控车请求发送失败，请检查网络", stage = "control"))
+    }
+
+    /** 查询控车结果；未完成时返回 null。 */
+    fun queryControlResult(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        appRegion: String,
+        msgId: String,
+    ): String? {
+        if (msgId.isBlank()) return null
+        val signed = oldSignedParams(old, deviceId, mapOf("msgID" to msgId))
+        val headers = controlHeaders(old, gateway, deviceId, vin, carType, signed)
+        val urls = listOf(
+            ProtocolConfig.OLD_BUSINESS_HOST + ProtocolConfig.CONTROL_QUERY_PATH,
+            appRegion.trimEnd('/') + ProtocolConfig.CONTROL_QUERY_PATH,
+        ).distinct()
+        for (url in urls) {
+            try {
+                val builder = url.toHttpUrl().newBuilder()
+                signed.forEach { (k, v) -> builder.addQueryParameter(k, v) }
+                val request = Request.Builder()
+                    .url(builder.build())
+                    .get()
+                    .apply { headers.forEach { (k, v) -> header(k, v) } }
+                    .build()
+                val json = parseJson(execute("control_query", request), "control_query")
+                return statusText(json)
+            } catch (_: Exception) {
+                // 换下一个候选地址
+            }
+        }
+        return null
+    }
+
+    private fun controlHeaders(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        signed: Map<String, String>,
+    ): Map<String, String> {
+        val headers = LinkedHashMap<String, String>()
+        headers.putAll(ProtocolConfig.appUserHeaders(deviceId, old.token))
+        headers.putAll(gatewayHeaders(signed, deviceId, old.accountId, gateway.accessToken, gateway.signKey, vin, carType))
+        return headers
+    }
+
+    /**
+     * 旧链路签名参数：timespan/nonce/deviceID/token + 业务参数参与 md5Short 签名，
+     * 签名后剔除 token 并追加 signStr。
+     */
+    private fun oldSignedParams(
+        old: OldAuth,
+        deviceId: String,
+        params: Map<String, String>,
+    ): Map<String, String> {
+        val map = LinkedHashMap<String, String>()
+        map["timespan"] = System.currentTimeMillis().toString()
+        map["nonce"] = Crypto.randomNonce()
+        map["deviceID"] = deviceId
+        map["token"] = old.token
+        map.putAll(params)
+        val signStr = Crypto.md5Short(map.keys.sorted().joinToString("") { map[it].orEmpty() })
+        map.remove("token")
+        map["signStr"] = signStr
+        return map
+    }
+
+    private fun statusText(json: JSONObject): String? {
+        val data = json.optJSONObject("data")
+        val candidate = data?.optString("status").orEmpty()
+            .ifEmpty { data?.optString("result").orEmpty() }
+            .ifEmpty { json.optString("status") }
+            .ifEmpty { json.optString("msg") }
+        return candidate.takeIf { it.isNotBlank() }
+    }
+
+    private fun extractMsgId(json: JSONObject): String {
+        findObject(json) { it.has("msgID") || it.has("msgId") || it.has("eventId") }?.let { node ->
+            return node.optString("msgID").ifEmpty { node.optString("msgId") }.ifEmpty { node.optString("eventId") }
+        }
+        val data = json.opt("data")
+        return if (data is String) data else ""
+    }
+
     // ------------------------------------------------------------ 工具
 
     private fun execute(stage: String, request: Request): RawResponse = try {
