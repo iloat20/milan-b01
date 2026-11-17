@@ -53,6 +53,11 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         _state.value = _state.value.copy(challenge = null)
     }
 
+    /** 极验 WebView 报错时把信息透出到界面上，方便定位是网络还是服务端问题。 */
+    fun reportCaptchaError(message: String) {
+        _state.value = _state.value.copy(error = "安全验证失败：$message")
+    }
+
     fun sendSms() {
         val current = _state.value
         if (!current.phone.matches(Regex("^1\\d{10}$"))) {

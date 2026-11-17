@@ -38,7 +38,21 @@ data class GeetestResult(
     val lotNumber: String,
     val passToken: String,
     val requestId: String,
-)
+) {
+    companion object {
+        /** 解析极验 `getValidate()` 的 JSON（captcha_output/gen_time/lot_number/pass_token）。 */
+        fun fromValidateJson(json: String, requestId: String): GeetestResult {
+            val obj = org.json.JSONObject(json)
+            return GeetestResult(
+                captchaOutput = obj.optString("captcha_output"),
+                genTime = obj.optString("gen_time"),
+                lotNumber = obj.optString("lot_number"),
+                passToken = obj.optString("pass_token"),
+                requestId = requestId,
+            )
+        }
+    }
+}
 
 class ApiException(
     message: String,

@@ -88,12 +88,14 @@ fun LoginScreen(
             Spacer(Modifier.height(8.dp))
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
         }
-        state.challenge?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "服务端要求极验安全验证（captchaId=${it.captchaId}），该环节尚未接入。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
+    }
+
+    state.challenge?.let { challenge ->
+        GeetestCaptchaDialog(
+            challenge = challenge,
+            onSuccess = { result -> viewModel.login(result) },
+            onDismiss = { viewModel.dismissChallenge() },
+            onError = { message -> viewModel.reportCaptchaError(message) },
+        )
     }
 }
