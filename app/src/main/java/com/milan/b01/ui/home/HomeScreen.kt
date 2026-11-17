@@ -112,6 +112,11 @@ fun HomeScreen(
         state.status?.let { status ->
             StaleHint(state.updatedAtMs)
             BatteryHero(status)
+            val panels = openPanels(status)
+            if (panels.isNotEmpty()) {
+                Spacer(Modifier.height(12.dp))
+                PanelRow(panels)
+            }
             Spacer(Modifier.height(14.dp))
             QuickLockRow(
                 locked = status.locked,
@@ -338,7 +343,7 @@ private fun BatteryHero(status: VehicleStatus) {
         Text(
             when {
                 status.isCharging && status.chargeRemainMinutes != null ->
-                    "充电中 · 约 ${status.chargeRemainMinutes!!.toInt()} 分钟充满"
+                    "充电中 · ${remainText(status.chargeRemainMinutes!!)}充满（预计 ${etaText(status.chargeRemainMinutes!!)}）"
                 status.isCharging -> "充电中"
                 else -> "未在充电"
             },
@@ -350,6 +355,56 @@ private fun BatteryHero(status: VehicleStatus) {
             MiniStat("总里程", status.odometerKm?.let { "${it.toInt()} km" } ?: "--")
             MiniStat("车内温度", status.insideTempC?.let { "${it.toInt()}°C" } ?: "--")
             MiniStat("档位", gearText(status.gear))
+        }
+    }
+}
+
+/** 剩余时间人类可读化：超过 60 分钟按小时 + 分钟展示。 */
+private fun remainText(minutes: Double): String {
+    val total = minutes.toInt().coerceAtLeast(0)
+    if (total < 60) return "约 $total 分钟"
+    val hours = total / 60
+    val rest = total % 60
+    return if (rest == 0) "约 $hours 小时" else "约 $hours 小时 $rest 分钟"
+}
+
+/** 预计充满的时刻。 */
+private fun etaText(minutes: Double): String {
+    val at = System.currentTimeMillis() + (minutes * 60_000L).toLong()
+    return java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(at))
+}
+
+/** 从原始信号里挑出"未关好"的部件，避免拿错误的值做猜测。 */
+private fun openPanels(status: VehicleStatus): List<String> {
+    val signals = status.signals
+    fun isOpen(vararg keys: String): Boolean = keys.any { signals[it] == "1" || signals[it] == "true" }
+    return buildList {
+        if (isOpen("lbcmDriverDoorStatus", "rbcmDriverDoorStatus", "lbcmLeftRearDoorStatus", "rbcmRightRearDoorStatus")) {
+            add("车门未关")
+        }
+        if (isOpen("bbcmBackDoorStatus")) add("后备箱未关")
+        if (isOpen("hoodStatus")) add("前舱未关")
+        if (isOpen("driverWindowStatus", "rightFrontWindowStatus", "leftRearWindowStatus", "rightRearWindowStatus")) {
+            add("车窗未关")
+        }
+    }
+}
+
+@Composable
+private fun PanelRow(panels: List<String>) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        panels.forEach { label ->
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF22200F))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            ) {
+                Text(label, style = MaterialTheme.typography.labelSmall, color = Color(0xFFE8C56A))
+            }
         }
     }
 }
