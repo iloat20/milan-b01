@@ -18,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -74,6 +75,7 @@ private val SliceColors = listOf(
  *
  * 布局参照特斯拉 App：一个大数字做视觉锚点，下面是趋势与构成，不做仪表盘堆砌。
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DataScreen(
     modifier: Modifier = Modifier,
@@ -83,8 +85,13 @@ fun DataScreen(
     LaunchedEffect(Unit) { viewModel.start() }
     val report = state.report
 
+    PullToRefreshBox(
+        isRefreshing = state.loading,
+        onRefresh = viewModel::refresh,
+        modifier = modifier.fillMaxSize(),
+    ) {
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp)
@@ -154,6 +161,7 @@ fun DataScreen(
                 color = Color(0xFFE8C56A),
             )
         }
+    }
     }
 }
 
