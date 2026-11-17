@@ -91,6 +91,20 @@ class HistoryRepository(private val context: Context) {
         return dao.since(vin, since)
     }
 
+    /**
+     * 最近 [days] 天的电量曲线（时间正序）。点数过多时按步长抽样，保留首尾。
+     */
+    suspend fun socSeries(vin: String, days: Int, maxPoints: Int = 60): List<EnergyPoint> {
+        val since = System.currentTimeMillis() - days * DAY_MS
+        val samples = dao.since(vin, since)
+        if (samples.size < 2) return emptyList()
+        val step = (samples.size / maxPoints.coerceAtLeast(2)).coerceAtLeast(1)
+        val formatter = java.text.SimpleDateFormat("MM/dd HH:mm", java.util.Locale.getDefault())
+        return samples
+            .filterIndexed { index, _ -> index % step == 0 || index == samples.lastIndex }
+            .map { EnergyPoint(formatter.format(java.util.Date(it.atMs)), it.soc) }
+    }
+
     suspend fun clear() {
         dao.clear()
     }

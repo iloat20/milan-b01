@@ -25,6 +25,7 @@ data class DataUiState(
     val localMileageKm: Double? = null,
     val localEfficiency: Double? = null,
     val mileageTrend: List<EnergyPoint> = emptyList(),
+    val socCurve: List<EnergyPoint> = emptyList(),
     val electricityPrice: Double = 0.6,
     val vin: String = "",
     val rangeDays: Int = 7,
@@ -53,6 +54,7 @@ private data class LocalSnapshot(
     val mileage: Double?,
     val efficiency: Double?,
     val trend: List<EnergyPoint>,
+    val curve: List<EnergyPoint>,
 )
 
 /** 数据页：能耗、里程与本地充电记录。 */
@@ -96,15 +98,17 @@ class DataViewModel(application: Application) : AndroidViewModel(application) {
                     val mileage = history.mileageDelta(vin, days)
                     val efficiency = history.efficiency(vin, days, appSettings.batteryKwh)
                     val trend = history.mileageTrend(vin, days)
-                    LocalSnapshot(sessions, mileage, efficiency, trend)
+                    val curve = history.socSeries(vin, days)
+                    LocalSnapshot(sessions, mileage, efficiency, trend, curve)
                 }
-            }.onSuccess { (sessions, mileage, efficiency, trend) ->
+            }.onSuccess { (sessions, mileage, efficiency, trend, curve) ->
                 _state.value = _state.value.copy(
                     vin = vin,
                     sessions = sessions,
                     localMileageKm = mileage,
                     localEfficiency = efficiency,
                     mileageTrend = trend,
+                    socCurve = curve,
                     electricityPrice = appSettings.electricityPrice,
                 )
             }

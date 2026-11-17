@@ -33,7 +33,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -116,6 +121,13 @@ fun DataScreen(
         if (state.mileageTrend.isNotEmpty()) {
             SectionCard(title = "每日里程", subtitle = "近 ${state.mileageTrend.size} 天（本地采样）") {
                 TrendChart(state.mileageTrend, unit = "km")
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        if (state.socCurve.size > 1) {
+            SectionCard(title = "电量曲线", subtitle = "近 ${state.rangeDays} 天（本地采样）") {
+                SocCurve(state.socCurve)
             }
             Spacer(Modifier.height(14.dp))
         }
@@ -318,7 +330,7 @@ private fun EnergyHero(report: EnergyReport) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(MilanSurface)
             .padding(22.dp),
     ) {
@@ -327,8 +339,11 @@ private fun EnergyHero(report: EnergyReport) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 report.averageConsumption?.let { formatNumber(it) } ?: "—",
-                fontSize = 54.sp,
-                fontWeight = FontWeight.Medium,
+                style = MaterialTheme.typography.displayMedium.copy(
+                    fontSize = 54.sp,
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = Color.White,
             )
             Spacer(Modifier.size(8.dp))
@@ -386,6 +401,70 @@ private fun SectionCard(
         }
         Spacer(Modifier.height(14.dp))
         content()
+    }
+}
+
+/** 电量随时间的折线：面积渐变填充 + 两点标签，特斯拉式的主色曲线。 */
+@Composable
+private fun androidx.compose.foundation.layout.ColumnScope.SocCurve(points: List<EnergyPoint>) {
+    val lowest = remember(points) { points.minOf { it.value } }
+    val highest = remember(points) { points.maxOf { it.value }.coerceAtLeast(lowest + 1.0) }
+    val accent = Color(0xFF4C8DFF)
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(120.dp),
+    ) {
+        val count = points.size
+        val stepX = if (count > 1) size.width / (count - 1) else size.width
+        val top = 8f
+        val bottom = size.height - 8f
+        fun yOf(value: Double): Float =
+            bottom - ((value - lowest) / (highest - lowest)).toFloat() * (bottom - top)
+
+        val line = Path()
+        points.forEachIndexed { index, point ->
+            val x = index * stepX
+            val y = yOf(point.value)
+            if (index == 0) line.moveTo(x, y) else line.lineTo(x, y)
+        }
+        val area = Path().apply {
+            addPath(line)
+            lineTo((count - 1) * stepX, size.height)
+            lineTo(0f, size.height)
+            close()
+        }
+        drawPath(
+            path = area,
+            brush = Brush.verticalGradient(
+                colors = listOf(accent.copy(alpha = 0.30f), accent.copy(alpha = 0.02f)),
+                startY = top,
+                endY = size.height,
+            ),
+        )
+        drawPath(
+            path = line,
+            color = accent,
+            style = Stroke(width = 2.5f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
+    }
+    Spacer(Modifier.height(6.dp))
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(
+            points.first().label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF6C727C),
+        )
+        Text(
+            "${lowest.toInt()}% → ${highest.toInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF8A8F98),
+        )
+        Text(
+            points.last().label,
+            style = MaterialTheme.typography.labelSmall,
+            color = Color(0xFF6C727C),
+        )
     }
 }
 
@@ -498,7 +577,7 @@ private fun RawFields(report: EnergyReport) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF121417))
             .clickable { expanded = !expanded }
             .padding(16.dp),

@@ -49,7 +49,7 @@ class StatusTileService : TileService() {
         val tile = qsTile ?: return
         val snapshot = StatusMirror.peek(this)
         tile.label = "MILAN"
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_launcher_foreground)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_battery)
         tile.state = when {
             snapshot == null -> Tile.STATE_UNAVAILABLE
             snapshot.error != null -> Tile.STATE_INACTIVE

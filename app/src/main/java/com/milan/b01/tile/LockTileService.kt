@@ -45,7 +45,7 @@ class LockTileService : TileService() {
         val tile = qsTile ?: return
         val snapshot = StatusMirror.peek(this)
         tile.label = "门锁"
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_launcher_foreground)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_lock)
         val locked = snapshot?.locked
         tile.state = when (locked) {
             true -> Tile.STATE_ACTIVE

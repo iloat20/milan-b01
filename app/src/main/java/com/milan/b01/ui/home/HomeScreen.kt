@@ -213,7 +213,7 @@ private fun OfflineCard(message: String, onRetry: () -> Unit, retrying: Boolean)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(Color(0xFF221418))
             .padding(18.dp),
     ) {
@@ -313,8 +313,11 @@ private fun BatteryHero(status: VehicleStatus) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     soc?.let { "${it.toInt()}%" } ?: "--",
-                    fontSize = 38.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFeatureSettings = "tnum",
+                    ),
                 )
                 Text(
                     status.rangeKm?.let { "续航 ${it.toInt()} km" } ?: "续航 --",
@@ -346,7 +349,11 @@ private fun BatteryHero(status: VehicleStatus) {
 @Composable
 private fun MiniStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
+        )
         Spacer(Modifier.height(2.dp))
         Text(label, style = MaterialTheme.typography.bodySmall, color = Dim)
     }
@@ -510,7 +517,11 @@ private fun StatusGrid(status: VehicleStatus) {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(label, color = Muted, style = MaterialTheme.typography.bodyMedium)
-                Text(value, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+            fontWeight = FontWeight.Medium,
+        )
             }
             if (index != rows.lastIndex) {
                 Box(

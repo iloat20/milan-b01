@@ -39,7 +39,7 @@ class AcTileService : TileService() {
         val tile = qsTile ?: return
         val snapshot = StatusMirror.peek(this)
         tile.label = "空调"
-        tile.icon = Icon.createWithResource(this, R.drawable.ic_launcher_foreground)
+        tile.icon = Icon.createWithResource(this, R.drawable.ic_tile_ac)
         val acOn = snapshot?.acOn == true
         tile.state = if (acOn) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
