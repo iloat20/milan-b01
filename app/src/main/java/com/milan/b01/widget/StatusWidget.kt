@@ -5,9 +5,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.DpSize
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.LocalContext
+import androidx.glance.LocalSize
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
@@ -49,6 +52,10 @@ private val Warn = ColorProvider(Color(0xFFFF9AA2))
 /** 4×2 小组件内容区可用宽度（250dp 减去左右 16dp 内边距）。 */
 private val TRACK_WIDTH = 210.dp
 
+/** 支持 2×2 与 4×2 两种尺寸，按实际宽度切换紧凑布局。 */
+private val COMPACT_SIZE = DpSize(110.dp, 110.dp)
+private val WIDE_SIZE = DpSize(250.dp, 110.dp)
+
 /**
  * 4×2 车况小组件：电量环条 + 续航 + 状态，右上角可直接刷新。
  *
@@ -56,12 +63,16 @@ private val TRACK_WIDTH = 210.dp
  */
 class StatusWidget : GlanceAppWidget() {
 
+    override val sizeMode: SizeMode = SizeMode.Responsive(setOf(COMPACT_SIZE, WIDE_SIZE))
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent { Content() }
     }
 
     @Composable
     private fun Content() {
+        val size = LocalSize.current
+        val compact = size.width < 180.dp
         val context = LocalContext.current
         val snapshot = StatusMirror.peek(context)
         val soc = (snapshot?.soc ?: 0).coerceIn(0, 100)
@@ -107,11 +118,13 @@ class StatusWidget : GlanceAppWidget() {
                     }
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        snapshot?.rangeKm?.let { "$it km" } ?: "-- km",
-                        style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Strong),
-                    )
-                    Spacer(GlanceModifier.height(3.dp))
+                    if (!compact) {
+                        Text(
+                            snapshot?.rangeKm?.let { "$it km" } ?: "-- km",
+                            style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Medium, color = Strong),
+                        )
+                        Spacer(GlanceModifier.height(3.dp))
+                    }
                     Text(
                         statusText,
                         style = TextStyle(fontSize = 11.sp, color = statusColor),
@@ -123,7 +136,7 @@ class StatusWidget : GlanceAppWidget() {
 
             Row(
                 modifier = GlanceModifier
-                    .width(TRACK_WIDTH)
+                    .width(trackWidth(size.width))
                     .height(8.dp)
                     .background(Track)
                     .cornerRadius(4.dp),
@@ -131,7 +144,7 @@ class StatusWidget : GlanceAppWidget() {
             ) {
                 Box(
                     modifier = GlanceModifier
-                        .width(barWidth(soc))
+                        .width(barWidth(soc, size.width))
                         .height(8.dp)
                         .background(fill)
                         .cornerRadius(4.dp),
@@ -145,7 +158,11 @@ class StatusWidget : GlanceAppWidget() {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    snapshot?.error ?: snapshot?.let { "更新于 " + timeText(it.updatedAtMs) } ?: "尚未同步",
+                    if (compact) {
+                        snapshot?.error?.let { "同步失败" } ?: timeText(snapshot?.updatedAtMs ?: 0)
+                    } else {
+                        snapshot?.error ?: snapshot?.let { "更新于 " + timeText(it.updatedAtMs) } ?: "尚未同步"
+                    },
                     style = TextStyle(
                         fontSize = 10.sp,
                         color = if (snapshot?.error != null) Warn else Dim,
@@ -168,9 +185,16 @@ class StatusWidget : GlanceAppWidget() {
         }
     }
 
-    /** Glance 不支持按比例填充，按 4×2 组件的可用宽度换算条宽。 */
-    private fun barWidth(soc: Int): androidx.compose.ui.unit.Dp =
-        (TRACK_WIDTH.value * soc.coerceIn(0, 100) / 100f).coerceAtLeast(4f).dp
+    /** Glance 不支持按比例填充，按组件实际宽度换算条宽。 */
+    private fun trackWidth(widgetWidth: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+        val available = (widgetWidth.value - 32f).coerceAtMost(TRACK_WIDTH.value)
+        return available.coerceAtLeast(60f).dp
+    }
+
+    private fun barWidth(soc: Int, widgetWidth: androidx.compose.ui.unit.Dp): androidx.compose.ui.unit.Dp {
+        val track = trackWidth(widgetWidth).value
+        return (track * soc.coerceIn(0, 100) / 100f).coerceAtLeast(4f).dp
+    }
 
     private fun timeText(atMs: Long): String =
         if (atMs <= 0) "--:--" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(atMs))
