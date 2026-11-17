@@ -22,3 +22,5 @@ spike-test.log
 spike-test.err.log
 .probe-device.ids
 .probe-session.json
+release.log
+release.err.log
