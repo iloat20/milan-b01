@@ -1,18 +1,21 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-26 12:52（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.90-release.apk`）
+最后验证：2026-11-26 12:54（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.90-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
 | 版本 | `0.3.90` / `versionCode 93` |
-| Git | `b1a5d72`（clean） |
+| 当前 HEAD | `5ba715c`（工作区有未提交改动） |
+| 发布清单 | `docs/releases/0.3.90.md`（APK 构建来源、Git、hash） |
 | 变体 | release，ABI `arm64-v8a` |
 | 单测 | **407 个，407 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 331（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
 | APK | `dist/MILAN-B01-0.3.90-release.apk`，3,145,382 bytes，SHA-256 `0fec3823c542dcc1787ef356777fafa60c94b0e0a1ad04e82815b50141933afc` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
+
+> “当前 HEAD”只表示本机仓库状态；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
 
 ## 0.3.90 已验证的行为
 

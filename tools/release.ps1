@@ -94,7 +94,7 @@ try {
 # $Version 发布清单
 
 - 版本：``$Version`` / versionCode ``$($facts.VersionCode)``
-- Git：``$gitLabel``
+- Git（APK 构建来源）：``$gitLabel``
 - 构建时间：$buildTime
 - 校验时间：$($facts.VerifiedAt)
 - 单测：$($tests.Passed) 通过 / $($tests.Failures) 失败 / $($tests.Errors) 错误 / $($tests.Skipped) 跳过（``:core`` $($tests.Core.Total) + ``:app`` $($tests.App.Total)）

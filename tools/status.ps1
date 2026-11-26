@@ -214,6 +214,8 @@ try {
     $apkLine = "``$($apk.Path)``，$('{0:N0}' -f $apk.Size) bytes，SHA-256 ``$($apk.Sha256)``"
     $signLine = "V2 证书 SHA-256 ``$($apk.CertSha256)``"
     $abiLine = "``$($apk.Abi)``"
+    $manifestRel = "docs/releases/$($version.Name).md"
+    $manifestLine = if (Test-Path $manifestRel) { "``$manifestRel``（APK 构建来源、Git、hash）" } else { '—' }
 
     $block = @"
 <!-- status:auto:begin -->
@@ -222,7 +224,8 @@ try {
 | 项 | 当前值 |
 |---|---|
 | 版本 | ``$($version.Name)`` / ``versionCode $($version.Code)`` |
-| Git | $gitLine |
+| 当前 HEAD | $gitLine |
+| 发布清单 | $manifestLine |
 | 变体 | release，ABI $abiLine |
 | 单测 | $testsLine |
 | lint | $lintLine |
