@@ -1,15 +1,16 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-26 12:40（`pwsh tools/status.ps1`）
+最后验证：2026-11-26 12:51（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.90-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
 | 版本 | `0.3.90` / `versionCode 93` |
-| 变体 | release，仅 `arm64-v8a` |
-| 单测 | **407 个全通过**：`:core` 76（纯 JVM）+ `:app` 331（Robolectric） |
+| Git | `94a3112`（工作区有未提交改动） |
+| 变体 | release，ABI `arm64-v8a` |
+| 单测 | **407 个，407 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 331（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `app/build/outputs/apk/release/app-release.apk`，3,145,382 bytes |
+| APK | `dist/MILAN-B01-0.3.90-release.apk`，3,145,382 bytes，SHA-256 `0fec3823c542dcc1787ef356777fafa60c94b0e0a1ad04e82815b50141933afc` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
@@ -20,7 +21,7 @@
 - 删除首页底部静态说明“数据来自车辆实时上报，下拉可刷新。”；顶部新鲜度与下拉手势已覆盖同一信息。
 - 清理 `HomeScreen.kt` 21 个无使用方 import；更新 `HomeCards` / `DataStateBlocks` / `DataScreen` 的过期注释。
 - 数据页 `hasOtherData` / `skipOverviewHero` / `hasAnyData` 收敛为纯函数 `dataPageVisibility()` + `DataPageVisibility`，`DataScreen` 只算一次；新增 5 个分支单测。
-- 新增首页“车辆状态展开后原始信号入口”测试；407 个单测全通过（`:core` 76 + `:app` 331），`lintDebug` 0 error / 0 warning；release 3,145,382 bytes，SHA-256 `82cf2e4899ba9112f1807b41005193adc290989e9a15dd4fcdbc4d7663575c92`。
+- 新增首页“车辆状态展开后原始信号入口”测试；具体测试数、lint、APK 大小与 SHA-256 见 [`docs/releases/0.3.90.md`](releases/0.3.90.md)。
 - 数据页视觉不变；首页 `home-redesign-health-360dp.png` 重生成，新增“原始信号 17 项 / 复制”入口截图。
 
 ## 0.3.89 已验证的行为
