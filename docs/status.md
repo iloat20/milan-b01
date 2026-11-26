@@ -6,7 +6,7 @@
 | 项 | 当前值 |
 |---|---|
 | 版本 | `0.3.90` / `versionCode 93` |
-| 当前 HEAD | `5ba715c`（工作区有未提交改动） |
+| 生成时 HEAD | `42fee7f` |
 | 发布清单 | `docs/releases/0.3.90.md`（APK 构建来源、Git、hash） |
 | 变体 | release，ABI `arm64-v8a` |
 | 单测 | **407 个，407 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 331（Robolectric） |
@@ -15,7 +15,7 @@
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
-> “当前 HEAD”只表示本机仓库状态；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+> “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
 
 ## 0.3.90 已验证的行为
 

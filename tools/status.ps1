@@ -208,7 +208,7 @@ try {
     $git = Get-GitInfo
 
     $now = Get-Date -Format 'yyyy-MM-dd HH:mm'
-    $gitLine = if ($git.Dirty) { "``$($git.Commit)``（工作区有未提交改动）" } else { "``$($git.Commit)``（clean）" }
+    $gitLine = "``$($git.Commit)``"
     $testsLine = "**$($tests.Total) 个，$($tests.Passed) 通过 / $($tests.Failures) 失败 / $($tests.Errors) 错误 / $($tests.Skipped) 跳过**：``:core`` $($tests.Core.Total)（纯 JVM）+ ``:app`` $($tests.App.Total)（Robolectric）"
     $lintLine = "``lintDebug`` $($lint.Errors) error / $($lint.Warnings) warning"
     $apkLine = "``$($apk.Path)``，$('{0:N0}' -f $apk.Size) bytes，SHA-256 ``$($apk.Sha256)``"
@@ -224,7 +224,7 @@ try {
 | 项 | 当前值 |
 |---|---|
 | 版本 | ``$($version.Name)`` / ``versionCode $($version.Code)`` |
-| 当前 HEAD | $gitLine |
+| 生成时 HEAD | $gitLine |
 | 发布清单 | $manifestLine |
 | 变体 | release，ABI $abiLine |
 | 单测 | $testsLine |
