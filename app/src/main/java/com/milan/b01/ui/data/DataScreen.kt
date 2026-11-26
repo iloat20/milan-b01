@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.ui.components.MilanPullIndicator
 import com.milan.b01.ui.components.rememberWideLayout
+import com.milan.b01.ui.theme.MilanSpacing
 import com.milan.b01.ui.theme.MilanWarning
 import com.milan.b01.ui.theme.MilanWarningAccent
 
@@ -60,7 +61,7 @@ fun DataScreen(
         modifier = modifier
             .fillMaxSize()
             .statusBarsPadding()
-            .padding(horizontal = if (rememberWideLayout()) 28.dp else 20.dp)
+            .padding(horizontal = if (rememberWideLayout()) 28.dp else MilanSpacing.screen)
             .padding(top = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

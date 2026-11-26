@@ -76,18 +76,23 @@ object MilanMotion {
     val StandardEasing = FastOutSlowInEasing
 }
 
-/** 圆角：卡片 16dp、控件 12dp、胶囊全圆；比上一版的 24/18 更克制，贴近特斯拉 App 的硬朗面板。 */
+/**
+ * 圆角：卡片 6dp、控件 12dp、胶囊全圆。
+ *
+ * 参考特斯拉 App 的硬朗面板：卡片只保留很轻的圆角，宽度接近贴边；
+ * 不再用 16dp 的大圆角，避免首页看起来像一组浮起的胶囊。
+ */
 object MilanRadius {
-    val card = 16.dp
+    val card = 6.dp
     val tile = 12.dp
     val chip = 100.dp
     val field = 14.dp
     val sheet = 24.dp
 }
 
-/** 页面统一水平留白。 */
+/** 页面统一水平留白：手机 8dp 贴边，宽屏仍保留 28dp 呼吸位。 */
 object MilanSpacing {
-    val screen = 20.dp
+    val screen = 8.dp
     val card = 20.dp
     val gap = 12.dp
     val section = 26.dp

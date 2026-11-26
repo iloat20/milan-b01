@@ -122,7 +122,7 @@ fun StatusBanner(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(MilanRadius.card))
             .background(if (failed) MilanDangerContainer else MilanSuccessContainer)
             .then(if (dismissible) Modifier.clickable { onDismiss() } else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),

@@ -29,6 +29,7 @@ import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanWarning
 import kotlinx.coroutines.delay
 import com.milan.b01.ui.theme.MilanWarningContainer
@@ -110,7 +111,7 @@ internal fun FreshnessNotice(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(MilanRadius.card))
             .background(MilanWarningContainer)
             .clickable(onClick = onRefresh)
             .semantics { role = Role.Button }
