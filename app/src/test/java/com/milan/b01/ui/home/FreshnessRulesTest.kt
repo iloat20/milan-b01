@@ -18,11 +18,13 @@ class FreshnessRulesTest {
     }
 
     @Test
-    fun `半分钟内按秒显示`() {
+    fun `一分钟内不显示秒数`() {
         assertEquals(FreshnessLevel.FRESH, at(2_000).level)
         assertEquals("刚刚更新", at(2_000).text)
-        assertEquals("10 秒前", at(10_000).text)
-        assertEquals("59 秒前", at(59_000).text)
+        assertEquals("刚刚更新", at(10_000).text)
+        assertEquals("刚刚更新", at(59_000).text)
+        // 首页顶栏不再出现“N 秒前”；秒级倒计时只会让人盯着数字看。
+        assertEquals(false, at(59_000).text.contains("秒"))
     }
 
     @Test

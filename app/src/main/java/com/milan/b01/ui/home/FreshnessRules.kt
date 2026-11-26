@@ -5,6 +5,9 @@ package com.milan.b01.ui.home
  *
  * 只描述"这份快照有多旧"，不推断"车辆在线/离线"：车况旧可能是休眠，也可能是网络失败，
  * 两者在协议里分不开。所以文案只说"数据滞后/未更新"，不在线状态不冒充成车辆状态。
+ *
+ * 首页顶栏不做秒级倒计时：一分钟内统一显示"刚刚更新"，之后按分钟；
+ * 秒数只在滞后/休眠告警里用不到，避免用户盯着一个一直跳的数字。
  */
 enum class FreshnessLevel { FRESH, STALE, SLEEPING, UNKNOWN }
 
@@ -31,8 +34,7 @@ object FreshnessRules {
         return when {
             age >= sleepingAfter -> Freshness(FreshnessLevel.SLEEPING, "${ageText(age)}未更新")
             age >= staleAfter -> Freshness(FreshnessLevel.STALE, "数据滞后 ${ageText(age)}")
-            age < 5_000L -> Freshness(FreshnessLevel.FRESH, "刚刚更新")
-            age < 60_000L -> Freshness(FreshnessLevel.FRESH, "${age / 1_000} 秒前")
+            age < 60_000L -> Freshness(FreshnessLevel.FRESH, "刚刚更新")
             else -> Freshness(FreshnessLevel.FRESH, "${age / 60_000} 分钟前")
         }
     }

@@ -36,19 +36,17 @@ import com.milan.b01.ui.theme.MilanWarningContainer
 import com.milan.b01.ui.theme.MilanWarningText
 
 /**
- * 每秒/每十秒自走的时间。
+ * 每十秒自走的时间。
  *
- * 只在它自己的 Composable 里读取：如果把它提到 HomeScreen 顶层，整页会每秒重组一次，
- * 30 秒轮询省下来的那点开销会在这里被吃回去。
+ * 首页文案最细到分钟；保留十秒刷新只为让滞后/休眠提示及时出现，
+ * 不再每秒重组一次：一分钟内的“刚刚更新”不会变，秒级 ticker 没有信息增量。
  */
 @Composable
 private fun rememberTickingNow(capturedAtMs: Long): Long {
     val now by produceState(initialValue = System.currentTimeMillis(), capturedAtMs) {
         while (true) {
-            val current = System.currentTimeMillis()
-            value = current
-            val age = current - capturedAtMs
-            delay(if (age in 0 until 60_000L) 1_000L else 10_000L)
+            value = System.currentTimeMillis()
+            delay(10_000L)
         }
     }
     return now
@@ -60,7 +58,7 @@ private fun dotColor(level: FreshnessLevel): Color = when (level) {
     FreshnessLevel.SLEEPING, FreshnessLevel.UNKNOWN -> MilanTertiary
 }
 
-/** 顶栏副标题里的"● 12 秒前"：圆点表达新鲜度，文字说清多久。 */
+/** 顶栏副标题里的"● 刚刚更新 / 12 分钟前"：圆点表达新鲜度，文字只说分钟级新旧。 */
 @Composable
 internal fun FreshnessIndicator(
     capturedAtMs: Long,
