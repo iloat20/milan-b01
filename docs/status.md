@@ -1,12 +1,12 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-26 12:51（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.90-release.apk`）
+最后验证：2026-11-26 12:52（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.90-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
 | 版本 | `0.3.90` / `versionCode 93` |
-| Git | `94a3112`（工作区有未提交改动） |
+| Git | `b1a5d72`（clean） |
 | 变体 | release，ABI `arm64-v8a` |
 | 单测 | **407 个，407 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 331（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
