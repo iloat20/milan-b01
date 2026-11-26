@@ -59,6 +59,7 @@ import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import kotlinx.coroutines.launch
 import java.util.Locale
+import com.milan.b01.ui.theme.MilanText
 
 private val ProfileDialogProperties = DialogProperties(
     backgroundBlurRadius = 24.dp,
@@ -101,7 +102,7 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
             "我的",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White,
+            color = MilanText,
         )
         Spacer(Modifier.height(18.dp))
 

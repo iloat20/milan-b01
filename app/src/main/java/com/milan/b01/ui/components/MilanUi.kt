@@ -60,6 +60,13 @@ import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanDangerContainer
+import com.milan.b01.ui.theme.MilanDangerText
+import com.milan.b01.ui.theme.MilanSuccessContainer
+import com.milan.b01.ui.theme.MilanSuccessText
+import com.milan.b01.ui.theme.MilanSurfacePressed
+import com.milan.b01.ui.theme.MilanTextSize
 
 /** 基础卡片：纯黑页面上的平涂深灰面板，不再使用玻璃/模糊。 */
 @Composable
@@ -116,7 +123,7 @@ fun StatusBanner(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(if (failed) Color(0xFF2A1416) else Color(0xFF13241A))
+            .background(if (failed) MilanDangerContainer else MilanSuccessContainer)
             .then(if (dismissible) Modifier.clickable { onDismiss() } else Modifier)
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -131,7 +138,7 @@ fun StatusBanner(
         Text(
             message,
             style = MaterialTheme.typography.bodySmall,
-            color = if (failed) Color(0xFFFFB4B0) else Color(0xFF9BE7B4),
+            color = if (failed) MilanDangerText else MilanSuccessText,
             modifier = Modifier.weight(1f),
         )
         if (dismissible) {
@@ -175,7 +182,7 @@ fun QuickAction(
         ) {
             if (busy) {
                 LoadingIndicator(
-                    color = Color.White,
+                    color = MilanText,
                     modifier = Modifier.size(24.dp),
                 )
             } else {
@@ -206,7 +213,7 @@ fun ControlTile(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(MilanRadius.tile))
-            .background(if (emphasized) Color(0xFF27272A) else MilanSurfaceHigh)
+            .background(if (emphasized) MilanSurfacePressed else MilanSurfaceHigh)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(enabled = enabled && !busy, onClick = onClick)
             .semantics {
@@ -221,10 +228,10 @@ fun ControlTile(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (busy) {
-            LoadingIndicator(color = Color.White, modifier = Modifier.size(16.dp))
+            LoadingIndicator(color = MilanText, modifier = Modifier.size(16.dp))
             Spacer(Modifier.size(8.dp))
         } else if (icon != null) {
-            MilanCardIcon(icon, size = 16.dp, tint = if (emphasized) Color.White else MilanSecondary)
+            MilanCardIcon(icon, size = 16.dp, tint = if (emphasized) MilanText else MilanSecondary)
             Spacer(Modifier.size(8.dp))
         }
         Text(
@@ -235,7 +242,7 @@ fun ControlTile(
                 MaterialTheme.typography.bodyLarge
             },
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = MilanText,
             // 紧凑瓦片只放一行：四枚空调动作并排时，宁可缩字号也不折行。
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
@@ -258,7 +265,7 @@ fun Metric(label: String, value: String, modifier: Modifier = Modifier, align: T
             value,
             style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = MilanText,
             textAlign = align,
         )
         Spacer(Modifier.height(2.dp))
@@ -327,7 +334,7 @@ fun MilanNoticeCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(MilanRadius.card))
-            .background(if (emphasized) Color(0xFF241416) else MilanSurface)
+            .background(if (emphasized) MilanDangerContainer else MilanSurface)
             .padding(20.dp),
         horizontalAlignment = Alignment.Start,
         verticalArrangement = Arrangement.Top,
@@ -335,7 +342,7 @@ fun MilanNoticeCard(
         Text(
             title,
             style = MaterialTheme.typography.titleSmall,
-            color = if (emphasized) Color(0xFFFFB4B0) else Color.White,
+            color = if (emphasized) MilanDangerText else MilanText,
         )
         Spacer(Modifier.height(6.dp))
         Text(description, style = MaterialTheme.typography.bodySmall, color = MilanSecondary)
@@ -343,8 +350,8 @@ fun MilanNoticeCard(
             Spacer(Modifier.height(12.dp))
             Text(
                 actionLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = MilanTextSize.Action),
+                color = MilanText,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .background(MilanSurfaceHigh)
@@ -371,7 +378,7 @@ fun BoxScope.MilanPullIndicator(isRefreshing: Boolean) {
     ) {
         LoadingIndicator(
             modifier = Modifier.size(22.dp),
-            color = Color.White,
+            color = MilanText,
         )
     }
 }

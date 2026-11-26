@@ -28,6 +28,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.ui.components.MilanPullIndicator
 import com.milan.b01.ui.components.rememberWideLayout
 import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanWarningAccent
 
 /**
  * 数据页入口：能耗、驾驶与充电合并为一页连续滚动。
@@ -150,7 +151,7 @@ fun DataScreen(
                                 else -> "远端能耗数据加载失败：$note"
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFFE8C56A),
+                            color = MilanWarningAccent,
                         )
                     }
                 }

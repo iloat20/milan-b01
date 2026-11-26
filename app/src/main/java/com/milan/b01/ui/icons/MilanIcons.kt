@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import com.milan.b01.R
 import kotlin.math.cos
 import kotlin.math.sin
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanBackground
 
 /**
  * 车控图标集。
@@ -91,7 +93,7 @@ fun MilanActionIcon(
     kind: MilanIconKind,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
-    tint: Color = Color.White,
+    tint: Color = MilanText,
     contentDescription: String? = null,
 ) {
     val res = actionSurfaceImageRes(kind)
@@ -123,7 +125,7 @@ fun MilanIcon(
     kind: MilanIconKind,
     modifier: Modifier = Modifier,
     size: Dp = 24.dp,
-    tint: Color = Color.White,
+    tint: Color = MilanText,
     strokeWidth: Dp = 1.7.dp,
     contentDescription: String? = null,
 ) {
@@ -243,7 +245,7 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
             )
             for (cx in listOf(0.26f, 0.74f)) {
                 drawCircle(
-                    color = Color.Black.copy(alpha = 0.90f),
+                    color = MilanBackground.copy(alpha = 0.90f),
                     radius = 0.072f * w,
                     center = Offset(cx * w, 0.745f * h),
                 )
@@ -265,7 +267,7 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
                     lineTo(0.90f * w, 0.552f * h)
                     close()
                 }
-                drawPath(cavity, Color.Black.copy(alpha = 0.72f))
+                drawPath(cavity, MilanBackground.copy(alpha = 0.72f))
                 drawPath(
                     Path().apply {
                         moveTo(hinge.x, hinge.y)

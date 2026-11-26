@@ -23,6 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSurface
+import com.milan.b01.ui.theme.MilanDangerContainer
+import com.milan.b01.ui.theme.MilanDangerText
+import com.milan.b01.ui.theme.MilanDangerTextSoft
 
 /**
  * 数据页的加载 / 失败 / 空态块。
@@ -48,17 +51,17 @@ internal fun ErrorBlock(message: String, onRetry: () -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(MilanRadius.card))
-            .background(Color(0xFF2A1518))
+            .background(MilanDangerContainer)
             .padding(18.dp),
     ) {
         Text(
             "加载失败",
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = Color(0xFFFF9AA2),
+            color = MilanDangerText,
         )
         Spacer(Modifier.height(6.dp))
-        Text(message, style = MaterialTheme.typography.bodySmall, color = Color(0xFFE0A7AC))
+        Text(message, style = MaterialTheme.typography.bodySmall, color = MilanDangerTextSoft)
         Spacer(Modifier.height(10.dp))
         TextButton(onClick = onRetry) { Text("重试", color = Accent) }
     }

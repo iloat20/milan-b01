@@ -23,6 +23,8 @@ import com.milan.b01.data.EnergySlice
 import com.milan.b01.data.SinceCharge
 import com.milan.b01.ui.theme.MilanWarning
 import kotlin.math.roundToInt
+import com.milan.b01.ui.theme.MilanSurfaceSubtle
+import com.milan.b01.ui.theme.MilanTextSoft
 
 /**
  * 数据页的事件与构成卡：自上次充电、远程温控/哨兵、能耗构成。
@@ -172,7 +174,7 @@ internal fun ColumnScope.CompositionBars(slices: List<EnergySlice>) {
             Text(
                 slice.label,
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFD5D8DE),
+                color = MilanTextSoft,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -184,7 +186,7 @@ internal fun ColumnScope.CompositionBars(slices: List<EnergySlice>) {
             Text(
                 "${formatNumber(slice.value)} kWh",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFD5D8DE),
+                color = MilanTextSoft,
             )
         }
         Spacer(Modifier.height(6.dp))
@@ -193,7 +195,7 @@ internal fun ColumnScope.CompositionBars(slices: List<EnergySlice>) {
                 .fillMaxWidth()
                 .height(8.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xFF1F2329)),
+                .background(MilanSurfaceSubtle),
         ) {
             Box(
                 modifier = Modifier

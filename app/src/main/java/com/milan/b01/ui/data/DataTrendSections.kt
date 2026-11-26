@@ -24,6 +24,9 @@ import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanChartBar
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
  * 趋势与构成：里程、周能耗、自上次充电、远程操作记录、柱状图与构成条。
@@ -173,7 +176,7 @@ internal fun ColumnScope.TrendChart(
     val average = remember(points) {
         points.map { it.value }.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }
     }
-    val barColor = Color(0xFF2C2C30)
+    val barColor = MilanChartBar
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
@@ -191,7 +194,7 @@ internal fun ColumnScope.TrendChart(
                 val y = (baseline - (avg / scale).toFloat() * chartHeight)
                     .coerceIn(0f, baseline)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.20f),
+                    color = MilanText.copy(alpha = 0.20f),
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1.dp.toPx(),
@@ -224,7 +227,7 @@ internal fun ColumnScope.TrendChart(
                 modifier = Modifier.weight(1f),
                 style = MaterialTheme.typography.labelSmall,
                 color = Faint,
-                fontSize = 10.sp,
+                fontSize = MilanTextSize.Chart,
                 maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )

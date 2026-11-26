@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 首页 = 车辆状态 + 控车面板。
@@ -219,7 +220,7 @@ private fun TopBar(
                 title,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = MilanText,
             )
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {

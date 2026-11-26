@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,11 @@ import com.milan.b01.ui.theme.MilanSpacing
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanBackground
+import com.milan.b01.ui.theme.MilanDangerContainer
+import com.milan.b01.ui.theme.MilanDangerText
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
  * 登录：纯黑底 + 大字号品牌 + 单卡片表单。
@@ -58,7 +64,7 @@ import com.milan.b01.ui.theme.MilanTertiary
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
-    viewModel: LoginViewModel = viewModel(),
+    viewModel: LoginViewModel = viewModel(factory = loginViewModelFactory(LocalContext.current)),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy = state.sending || state.loggingIn
@@ -80,22 +86,22 @@ fun LoginScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
-                MilanIcon(MilanIconKind.Car, size = 24.dp, tint = Color.White, strokeWidth = 1.6.dp)
+                MilanIcon(MilanIconKind.Car, size = 24.dp, tint = MilanText, strokeWidth = 1.6.dp)
             }
             Spacer(Modifier.width(12.dp))
             Text(
                 "MILAN",
                 style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 4.sp),
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = MilanText,
             )
         }
 
         Spacer(Modifier.height(28.dp))
         Text(
             "登录你的零跑账号",
-            style = MaterialTheme.typography.displayMedium.copy(fontSize = 30.sp, letterSpacing = (-0.5).sp),
-            color = Color.White,
+            style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Title, letterSpacing = (-0.5).sp),
+            color = MilanText,
         )
         Spacer(Modifier.height(8.dp))
         Text(
@@ -108,7 +114,7 @@ fun LoginScreen(
         MilanCard(padding = 18.dp) {
             OutlinedTextField(
                 value = state.phone,
-                onValueChange = viewModel::onPhoneChange,
+                onValueChange = { viewModel.onIntent(LoginIntent.PhoneChanged(it)) },
                 label = { Text("手机号") },
                 placeholder = { Text("11 位手机号", color = MilanTertiary) },
                 singleLine = true,
@@ -124,7 +130,10 @@ fun LoginScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
                     .background(MilanSurfaceHigh)
-                    .clickable(enabled = !busy && state.phone.isNotBlank(), onClick = viewModel::sendSms)
+                    .clickable(
+                        enabled = !busy && state.phone.isNotBlank(),
+                        onClick = { viewModel.onIntent(LoginIntent.SendSms) },
+                    )
                     .padding(vertical = 13.dp),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,14 +145,14 @@ fun LoginScreen(
                         else -> "发送验证码"
                     },
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (busy || state.phone.isBlank()) MilanTertiary else Color.White,
+                    color = if (busy || state.phone.isBlank()) MilanTertiary else MilanText,
                 )
             }
 
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
                 value = state.smsCode,
-                onValueChange = viewModel::onSmsCodeChange,
+                onValueChange = { viewModel.onIntent(LoginIntent.SmsCodeChanged(it)) },
                 label = { Text("短信验证码") },
                 placeholder = { Text("4–6 位数字", color = MilanTertiary) },
                 singleLine = true,
@@ -160,7 +169,7 @@ fun LoginScreen(
             text = if (state.loggingIn) "登录中…" else "登录",
             enabled = !busy && state.phone.isNotBlank() && state.smsCode.isNotBlank(),
             loading = state.loggingIn,
-            onClick = { viewModel.login() },
+            onClick = { viewModel.onIntent(LoginIntent.Login()) },
         )
 
         state.error?.let { error ->
@@ -169,16 +178,16 @@ fun LoginScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF2A1416))
+                    .background(MilanDangerContainer)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                MilanIcon(MilanIconKind.Close, size = 14.dp, tint = Color(0xFFFFB4B0), strokeWidth = 1.8.dp)
+                MilanIcon(MilanIconKind.Close, size = 14.dp, tint = MilanDangerText, strokeWidth = 1.8.dp)
                 Spacer(Modifier.width(8.dp))
                 Text(
                     error,
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color(0xFFFFB4B0),
+                    color = MilanDangerText,
                 )
             }
         }
@@ -220,9 +229,9 @@ fun LoginScreen(
     state.challenge?.let { challenge ->
         GeetestCaptchaDialog(
             challenge = challenge,
-            onSuccess = { result -> viewModel.login(result) },
-            onDismiss = { viewModel.dismissChallenge() },
-            onError = { message -> viewModel.reportCaptchaError(message) },
+            onSuccess = { result -> viewModel.onIntent(LoginIntent.Login(result)) },
+            onDismiss = { viewModel.onIntent(LoginIntent.DismissChallenge) },
+            onError = { message -> viewModel.onIntent(LoginIntent.CaptchaError(message)) },
         )
     }
 }
@@ -251,14 +260,14 @@ private fun PrimaryButton(
             .fillMaxWidth()
             .height(52.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(if (enabled) Color.White else MilanSurfaceHigh)
+            .background(if (enabled) MilanText else MilanSurfaceHigh)
             .clickable(enabled = enabled && !loading, onClick = onClick),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (loading) {
             LoadingIndicator(
-                color = Color.Black,
+                color = MilanBackground,
                 modifier = Modifier.size(20.dp),
             )
         } else {
@@ -266,7 +275,7 @@ private fun PrimaryButton(
                 text,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = if (enabled) Color.Black else MilanTertiary,
+                color = if (enabled) MilanBackground else MilanTertiary,
             )
         }
     }

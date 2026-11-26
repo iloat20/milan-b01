@@ -38,6 +38,8 @@ import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanBackground
 
 /**
  * 车身分区：默认态只显示控制卡，开合异常/未知时才展开状态卡。
@@ -162,18 +164,18 @@ private fun BodyControlCard(
             MilanCardIcon(
                 MilanIconKind.Shield,
                 size = 16.dp,
-                tint = if (sentryOn == true) Color.White else MilanSecondary,
+                tint = if (sentryOn == true) MilanText else MilanSecondary,
             )
             Spacer(Modifier.width(6.dp))
             Text(
                 "哨兵模式",
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Medium,
-                color = Color.White,
+                color = MilanText,
             )
             Spacer(Modifier.weight(1f))
             if (sentryBusy) {
-                LoadingIndicator(color = Color.White, modifier = Modifier.size(18.dp))
+                LoadingIndicator(color = MilanText, modifier = Modifier.size(18.dp))
             } else {
                 Text(
                     when (sentryOn) {
@@ -195,8 +197,8 @@ private fun BodyControlCard(
                 },
                 enabled = running == null && sentryCommand != null,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.Black,
-                    checkedTrackColor = Color.White,
+                    checkedThumbColor = MilanBackground,
+                    checkedTrackColor = MilanText,
                     uncheckedThumbColor = MilanSecondary,
                     uncheckedTrackColor = MilanSurfaceHigh,
                     uncheckedBorderColor = MilanBorder,

@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 充电习惯：从服务端记录直接算出的均值、快慢充结构与时段分布。
@@ -74,7 +75,7 @@ internal fun ChargingHabitCard(state: DataUiState) {
                     Text(
                         "${bucket.count}",
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (bucket.count > 0) Color.White else Faint,
+                        color = if (bucket.count > 0) MilanText else Faint,
                     )
                     Text(
                         bucket.label,

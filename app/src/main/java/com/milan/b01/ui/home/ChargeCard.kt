@@ -29,6 +29,9 @@ import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanSuccessText
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
  * 充电动作的互斥规则：充电中只能停止，未充电状态只能开始，状态未知两个都不放行。
@@ -94,8 +97,8 @@ private fun ChargeStatusCard(status: VehicleStatus) {
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 status.soc?.let { "${it.toInt()}" } ?: "--",
-                style = MaterialTheme.typography.displayMedium.copy(fontSize = 30.sp),
-                color = Color.White,
+                style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Title),
+                color = MilanText,
             )
             Text(
                 "%",
@@ -108,7 +111,7 @@ private fun ChargeStatusCard(status: VehicleStatus) {
         Text(
             chargeDetail(status),
             style = MaterialTheme.typography.bodySmall,
-            color = if (status.isCharging) Color(0xFF9BE7B4) else MilanSecondary,
+            color = if (status.isCharging) MilanSuccessText else MilanSecondary,
         )
         if (status.isCharging && status.soc != null) {
             Spacer(Modifier.height(8.dp))
@@ -118,7 +121,7 @@ private fun ChargeStatusCard(status: VehicleStatus) {
                     .fillMaxWidth()
                     .height(4.dp),
                 color = MilanSuccess,
-                trackColor = Color.White.copy(alpha = 0.12f),
+                trackColor = MilanText.copy(alpha = 0.12f),
             )
         }
         Spacer(Modifier.height(10.dp))

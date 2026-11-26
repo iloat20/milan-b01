@@ -11,6 +11,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.milan.b01.R
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 折叠行 / 卡片标题 / 卡内状态格 / 控制按钮用的特斯拉式实心 glyph。
@@ -43,7 +44,7 @@ fun MilanCardIcon(
     kind: MilanIconKind,
     modifier: Modifier = Modifier,
     size: Dp = 18.dp,
-    tint: Color = Color.White,
+    tint: Color = MilanText,
 ) {
     val res = cardSurfaceImageRes(kind)
     if (res != null) {

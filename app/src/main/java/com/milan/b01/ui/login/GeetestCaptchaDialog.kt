@@ -55,11 +55,15 @@ import org.json.JSONObject
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.delay
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanDangerText
+import com.milan.b01.ui.theme.MilanMuted
+import com.milan.b01.ui.theme.MilanFaint
 
-private val Muted = Color(0xFF8A8F98)
-private val Faint = Color(0xFF6C727C)
-private val Accent = Color.White
-private val Warn = Color(0xFFFF9AA2)
+private val Muted = MilanMuted
+private val Faint = MilanFaint
+private val Accent = MilanText
+private val Warn = MilanDangerText
 
 /**
  * 极验 GT4 安全验证弹窗。

@@ -12,6 +12,10 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 import java.util.Date
 import java.util.Locale
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanChartSlice1
+import com.milan.b01.ui.theme.MilanChartSlice2
+import com.milan.b01.ui.theme.MilanChartSlice3
 
 /**
  * 数据页共用的配色、格式化器与时间文案。
@@ -20,7 +24,7 @@ import java.util.Locale
  * 放在同一个文件里，改配色/格式只需改一处，也避免各分节各写一份 `SimpleDateFormat`。
  */
 
-internal val Accent = Color.White
+internal val Accent = MilanText
 internal val Muted = MilanSecondary
 internal val Faint = MilanTertiary
 
@@ -34,10 +38,10 @@ internal val Faint = MilanTertiary
 internal val DAY_FORMAT = SimpleDateFormat("M月d日 HH:mm", Locale.CHINA)
 internal val TIME_FORMAT = SimpleDateFormat("HH:mm:ss", Locale.US)
 internal val SliceColors = listOf(
-    Color(0xFFFFFFFF),
-    Color(0xFFB9B9BE),
-    Color(0xFF7C7C82),
-    Color(0xFF4C4C52),
+    MilanText,
+    MilanChartSlice1,
+    MilanChartSlice2,
+    MilanChartSlice3,
 )
 
 /** 服务端 `day`（ISO 日期）→ 今天 / 昨天 / M/D。 */

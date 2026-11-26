@@ -27,6 +27,7 @@ import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 特斯拉式无卡片折叠行：整行透明，只靠图标、标题、副标题和留白分组，不画分割线。
@@ -69,7 +70,7 @@ internal fun HomeSectionRow(
                 Text(
                     title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = MilanText,
                 )
                 Spacer(Modifier.height(1.dp))
                 Text(

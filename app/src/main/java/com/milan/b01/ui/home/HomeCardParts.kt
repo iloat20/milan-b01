@@ -23,6 +23,7 @@ import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanText
 
 /** 首页拆分卡片共用的小标题：图标 + 低对比标题 + 右侧事实，不再重复大标题。 */
 @Composable
@@ -61,7 +62,7 @@ internal fun HomeOpenStateCell(
 ) {
     val accent = when (open) {
         true -> MilanWarning
-        false -> Color.White
+        false -> MilanText
         null -> MilanTertiary
     }
     Column(

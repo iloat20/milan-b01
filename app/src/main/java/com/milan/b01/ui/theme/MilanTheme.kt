@@ -1,5 +1,6 @@
 package com.milan.b01.ui.theme
 
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
@@ -30,6 +31,50 @@ val MilanError = Color(0xFFFF453A)
 val MilanText = Color(0xFFFFFFFF)
 val MilanSecondary = Color(0xFFC2C2C8)
 val MilanTertiary = Color(0xFFA6A6AE)
+
+/**
+ * 语义色：业务页只引用这些角色，不再直接写 `Color(0x...)`。
+ *
+ * 容器色用于提示条/错误卡，文字色用于同色系正文；新增页面时先找现成角色，
+ * 找不到再在主题层补，不把一次性色值散到页面里。
+ */
+val MilanDangerContainer = Color(0xFF2A1416)
+val MilanDangerText = Color(0xFFFFB4B0)
+val MilanDangerTextSoft = Color(0xFFE0A7AC)
+val MilanSuccessContainer = Color(0xFF13241A)
+val MilanSuccessText = Color(0xFF9BE7B4)
+val MilanWarningContainer = Color(0xFF231E10)
+val MilanWarningText = Color(0xFFEFD9A5)
+val MilanWarningAccent = Color(0xFFE8C56A)
+val MilanMuted = Color(0xFF9AA0A8)
+val MilanFaint = Color(0xFF6C727C)
+val MilanTextSoft = Color(0xFFD5D8DE)
+val MilanSurfaceSubtle = Color(0xFF1F2329)
+val MilanDataSurface = Color(0xFF121417)
+val MilanMapSurface = Color(0xFF0E0E10)
+val MilanChartBar = Color(0xFF2C2C30)
+val MilanChartSlice1 = Color(0xFFB9B9BE)
+val MilanChartSlice2 = Color(0xFF7C7C82)
+val MilanChartSlice3 = Color(0xFF4C4C52)
+
+/** 语义字号：页面只能从这些角色取，不在 `fontSize =` 里写裸 `sp`。 */
+object MilanTextSize {
+    val Hero = 54.sp
+    val Display = 40.sp
+    val MetricLarge = 34.sp
+    val Title = 30.sp
+    val Value = 28.sp
+    val Action = 14.sp
+    val Chart = 10.sp
+}
+
+/** 动效规范：列表展开/收起、内容切换统一走标准时长与标准减速曲线。 */
+object MilanMotion {
+    const val QuickMs = 180
+    const val StandardMs = 240
+    const val SlowMs = 320
+    val StandardEasing = FastOutSlowInEasing
+}
 
 /** 圆角：卡片 16dp、控件 12dp、胶囊全圆；比上一版的 24/18 更克制，贴近特斯拉 App 的硬朗面板。 */
 object MilanRadius {

@@ -58,6 +58,10 @@ import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
 import java.util.Locale
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanBackground
+import com.milan.b01.ui.theme.MilanMapSurface
+import com.milan.b01.ui.theme.MilanSurface
 
 /** 地图用降饱和 + 半透明黑罩压暗，避免一张高亮底图把纯黑页面打成"网页截图"。 */
 private val MapTone: ColorFilter = ColorFilter.colorMatrix(
@@ -181,7 +185,7 @@ internal fun LocationCardContent(
                     Box(
                         Modifier
                             .matchParentSize()
-                            .background(Color.Black.copy(alpha = 0.32f)),
+                            .background(MilanBackground.copy(alpha = 0.32f)),
                     )
                     // 定位徽标画在蒙层之上，保证任何时候都清晰；底图已不再叠高德图钉。
                     Box(
@@ -189,26 +193,26 @@ internal fun LocationCardContent(
                             .align(Alignment.Center)
                             .size(24.dp)
                             .clip(CircleShape)
-                            .background(Color.White)
-                            .border(2.dp, Color(0xFF141416), CircleShape),
+                            .background(MilanText)
+                            .border(2.dp, MilanSurface, CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         MilanCardIcon(
                             MilanIconKind.Car,
                             size = 13.dp,
-                            tint = Color(0xFF141416),
+                            tint = MilanSurface,
                         )
                     }
                 }
 
                 LocationMapState.Loading -> MapPlaceholder {
-                    LoadingIndicator(color = Color.White, modifier = Modifier.size(22.dp))
+                    LoadingIndicator(color = MilanText, modifier = Modifier.size(22.dp))
                 }
 
                 LocationMapState.Disabled -> MapPlaceholder {
                     MilanCardIcon(MilanIconKind.Location, size = 22.dp, tint = MilanTertiary)
                     Spacer(Modifier.height(8.dp))
-                    Text("地图未配置", style = MaterialTheme.typography.bodySmall, color = Color.White)
+                    Text("地图未配置", style = MaterialTheme.typography.bodySmall, color = MilanText)
                     Spacer(Modifier.height(3.dp))
                     Text(
                         "在 local.properties 添加 map.amapKey",
@@ -218,7 +222,7 @@ internal fun LocationCardContent(
                 }
 
                 LocationMapState.Failed -> MapPlaceholder(onClick = onRetryMap) {
-                    Text("地图加载失败", style = MaterialTheme.typography.bodySmall, color = Color.White)
+                    Text("地图加载失败", style = MaterialTheme.typography.bodySmall, color = MilanText)
                     Spacer(Modifier.height(3.dp))
                     Text("点按重试", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
                 }
@@ -242,7 +246,7 @@ internal fun LocationCardContent(
                     addressText,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
-                    color = if (address is LocationAddressState.Ready) Color.White else MilanSecondary,
+                    color = if (address is LocationAddressState.Ready) MilanText else MilanSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -267,7 +271,7 @@ private fun NavigateButton(onClick: () -> Unit) {
         modifier = Modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(50))
-            .background(Color.White)
+            .background(MilanText)
             .clickable(onClick = onClick)
             .semantics {
                 role = Role.Button
@@ -276,12 +280,12 @@ private fun NavigateButton(onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MilanCardIcon(MilanIconKind.Location, size = 13.dp, tint = Color.Black)
+        MilanCardIcon(MilanIconKind.Location, size = 13.dp, tint = MilanBackground)
         Spacer(Modifier.width(6.dp))
         Text(
             "导航",
             style = MaterialTheme.typography.labelLarge,
-            color = Color.Black,
+            color = MilanBackground,
             maxLines = 1,
         )
     }
@@ -295,7 +299,7 @@ private fun BoxScope.MapPlaceholder(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF0E0E10))
+            .background(MilanMapSurface)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -313,7 +317,7 @@ private fun UnlocatedCard() {
             Text(
                 "车辆尚未上报位置",
                 style = MaterialTheme.typography.bodyMedium,
-                color = Color.White,
+                color = MilanText,
             )
         }
         Spacer(Modifier.height(6.dp))

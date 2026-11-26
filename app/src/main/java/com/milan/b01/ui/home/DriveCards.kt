@@ -21,6 +21,7 @@ import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 车辆分区：一张“行驶数据”卡 + 一张“四轮胎压”卡，外加可折叠的原始信号诊断。
@@ -64,7 +65,7 @@ private fun DriveDataCard(status: VehicleStatus) {
                 Text(
                     gearText(status.gear),
                     style = MaterialTheme.typography.titleMedium,
-                    color = Color.White,
+                    color = MilanText,
                     modifier = Modifier.weight(1f),
                 )
                 Text(

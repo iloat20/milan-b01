@@ -52,6 +52,9 @@ import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanWarningText
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
  * 首页基础卡片（状态 Hero、徽章、空调、原始信号）。
@@ -77,8 +80,8 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         soc?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = 40.sp),
-                        color = Color.White,
+                        style = MaterialTheme.typography.displayLarge.copy(fontSize = MilanTextSize.Display),
+                        color = MilanText,
                     )
                     Text(
                         "%",
@@ -93,8 +96,8 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         status.rangeKm?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = 34.sp),
-                        color = Color.White,
+                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.MetricLarge),
+                        color = MilanText,
                     )
                     Text(
                         "km",
@@ -113,7 +116,7 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
                 .fillMaxWidth()
                 .height(5.dp)
                 .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.12f))
+                .background(MilanText.copy(alpha = 0.12f))
                 .drawBehind {
                     val width = (size.width * fraction.value.coerceAtLeast(minFraction))
                         .coerceIn(0f, size.width)
@@ -192,7 +195,7 @@ internal fun HeroBadge(
         Text(
             text,
             style = MaterialTheme.typography.labelSmall,
-            color = if (highlighted) Color(0xFFF0D9A8) else MilanSecondary,
+            color = if (highlighted) MilanWarningText else MilanSecondary,
             maxLines = 1,
         )
     }
@@ -216,8 +219,8 @@ internal fun ClimateCard(
                     Text(
                         // 没上报设定温度时不能编一个 24°C：用户会据此以为空调真设在 24 度。
                         setTemp?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = 28.sp),
-                        color = if (on == true) Color.White else MilanSecondary,
+                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Value),
+                        color = if (on == true) MilanText else MilanSecondary,
                     )
                     Text(
                         "°C",
@@ -236,7 +239,7 @@ internal fun ClimateCard(
                         null -> "空调状态未知"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (on == true) Color.White else MilanSecondary,
+                    color = if (on == true) MilanText else MilanSecondary,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(

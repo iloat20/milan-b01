@@ -25,6 +25,7 @@ import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import java.util.Locale
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 四轮胎压：只回答“四个轮位各是多少”，不再把电池电压/温度塞进同一张卡。
@@ -68,7 +69,7 @@ private fun TyreCell(label: String, raw: Double?, modifier: Modifier = Modifier)
             Text(
                 pressure?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                color = if (pressure != null) Color.White else MilanTertiary,
+                color = if (pressure != null) MilanText else MilanTertiary,
             )
             if (pressure != null) {
                 Text(

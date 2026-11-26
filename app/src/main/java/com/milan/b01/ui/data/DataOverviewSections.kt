@@ -38,6 +38,10 @@ import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanWarning
 import kotlin.math.abs
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanDataSurface
+import com.milan.b01.ui.theme.MilanMuted
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
  * 概览段：主数字、累计口径、里程一致性、原始字段，以及通用卡片骨架。
@@ -83,11 +87,11 @@ internal fun EnergyHero(report: EnergyReport, nowMs: Long) {
             Text(
                 report.derivedAverageConsumption?.let { formatNumber(it) } ?: "—",
                 style = MaterialTheme.typography.displayMedium.copy(
-                    fontSize = 54.sp,
+                    fontSize = MilanTextSize.Hero,
                     fontWeight = FontWeight.Medium,
                     fontFeatureSettings = "tnum",
                 ),
-                color = Color.White,
+                color = MilanText,
             )
             Spacer(Modifier.size(8.dp))
             Text(
@@ -286,7 +290,7 @@ internal fun RawFields(report: EnergyReport, expanded: Boolean, onToggle: () -> 
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(MilanRadius.card))
-            .background(Color(0xFF121417))
+            .background(MilanDataSurface)
             .clickable(onClick = onToggle)
             .padding(16.dp),
     ) {
@@ -306,7 +310,7 @@ internal fun RawFields(report: EnergyReport, expanded: Boolean, onToggle: () -> 
                     Text(
                         "$fieldName = $value",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color(0xFF9AA0A8),
+                        color = MilanMuted,
                     )
                 }
             }

@@ -2,8 +2,10 @@ package com.milan.b01.app.di
 
 import android.app.Application
 import android.content.Context
+import com.milan.b01.data.AuthRepository
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.DefaultAuthRepository
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
@@ -21,6 +23,7 @@ import com.milan.b01.domain.RefreshVehicleStatusUseCase
 import com.milan.b01.domain.ReplayPendingCommandsUseCase
 import com.milan.b01.domain.SurfaceNotifier
 import com.milan.b01.domain.SurfacePushThrottle
+import com.milan.b01.security.ShumeiSecurityGateway
 import com.milan.b01.widget.SurfaceRefresher
 import com.milan.b01.work.WorkManagerBackgroundTasks
 
@@ -44,6 +47,11 @@ class AppUseCases private constructor(private val application: Application) {
     val opPassword: OpPasswordStore by lazy { OpPasswordStore(application) }
     val controlQueue: ControlQueue by lazy { ControlQueue(application) }
     val controlEvents: ControlEventStore by lazy { ControlEventStore(application) }
+
+    /** 登录链路唯一入口：协议、数美 SDK、会话落盘都在仓储实现层。 */
+    val auth: AuthRepository by lazy {
+        DefaultAuthRepository(session, ShumeiSecurityGateway(application))
+    }
 
     /** 桌面镜像端口：UseCase 只表达相位，实现委托给 StatusMirror。 */
     val controlMirror: ControlMirror by lazy { StatusMirrorControlMirror(application) }

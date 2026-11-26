@@ -30,6 +30,7 @@ import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
 
 /**
  * 设置页的纯展示组件。
@@ -44,7 +45,7 @@ internal fun AccountCard(nickname: String, phone: String?, vin: String?, carType
     MilanCard(padding = 20.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(nickname, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Text(nickname, style = MaterialTheme.typography.titleMedium, color = MilanText)
                 Spacer(Modifier.height(4.dp))
                 Text(
                     listOfNotNull(
@@ -111,7 +112,7 @@ internal fun SettingsRow(
         }
         Text(
             label,
-            color = Color.White,
+            color = MilanText,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )

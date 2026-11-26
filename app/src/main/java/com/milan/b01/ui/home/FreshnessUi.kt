@@ -31,6 +31,8 @@ import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanWarning
 import kotlinx.coroutines.delay
+import com.milan.b01.ui.theme.MilanWarningContainer
+import com.milan.b01.ui.theme.MilanWarningText
 
 /**
  * 每秒/每十秒自走的时间。
@@ -109,7 +111,7 @@ internal fun FreshnessNotice(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF231E10))
+            .background(MilanWarningContainer)
             .clickable(onClick = onRefresh)
             .semantics { role = Role.Button }
             .padding(horizontal = 14.dp, vertical = 11.dp),
@@ -120,7 +122,7 @@ internal fun FreshnessNotice(
         Text(
             "车况${freshness.text}$tail",
             style = MaterialTheme.typography.labelSmall,
-            color = Color(0xFFEFD9A5),
+            color = MilanWarningText,
             modifier = Modifier.weight(1f),
         )
     }

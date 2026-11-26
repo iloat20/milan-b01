@@ -70,6 +70,32 @@ class ArchitectureRulesTest {
     }
 
     @Test
+    fun `登录 UI 不直接依赖 SDK 协议实现与 AndroidViewModel`() {
+        val forbiddenImports = listOf(
+            "com.milan.b01.security.",
+            "com.milan.b01.protocol.AuthApi",
+            "com.milan.b01.data.SessionRepository",
+            "androidx.lifecycle.AndroidViewModel",
+        )
+        val forbiddenCode = Regex("""\b(ShumeiSecurityManager|AuthApi|SessionRepository)\b""")
+        val offenders = ktFiles("ui/login").flatMap { file ->
+            file.readLines()
+                .withIndex()
+                .filter { (_, line) -> !line.trimStart().let { it.startsWith("*") || it.startsWith("//") } }
+                .filter { (_, line) ->
+                    line.trimStart().startsWith("import ") &&
+                        forbiddenImports.any { prefix -> line.startsWith("import $prefix") } ||
+                        forbiddenCode.containsMatchIn(line)
+                }
+                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
+        }
+        assertTrue(
+            "登录 UI 又直接摸到 SDK/协议/AndroidVM；应只依赖 AuthRepository：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
     fun `超长文件只减不增`() {
         val limit = 400
         val baseline = if (baselineFile.isFile) {
