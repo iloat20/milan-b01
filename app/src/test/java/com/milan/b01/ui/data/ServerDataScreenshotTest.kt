@@ -58,8 +58,8 @@ class ServerDataScreenshotTest {
 
         compose.setContent { Preview { ChargingSection(state) } }
         compose.onNodeWithText("充电记录").assertExists()
-        compose.onNodeWithText("充电总量", substring = true).assertExists()
-        compose.onNodeWithText("服务端记录只含起止时间、电量与充电类型，不含起止 SOC；电量为充电枪输出电量，未接入实际电费账单。")
+        compose.onNodeWithText("近 30 天充入", substring = true).assertExists()
+        compose.onNodeWithText("服务端不含起止 SOC 与电费；电量为充电枪输出。")
             .assertExists()
         // 没有起止 SOC，就不能出现本地那种 “30% → 40%” 的假区间。
         assertTrue(
@@ -84,10 +84,11 @@ class ServerDataScreenshotTest {
         compose.setContent { Preview { ChargingHabitCard(state) } }
         compose.onNodeWithText("充电习惯").assertExists()
         compose.onNodeWithText("平均单次").assertExists()
+        compose.onNodeWithText("平均间隔").assertExists()
         compose.onNodeWithText("慢充").assertExists()
         compose.onNodeWithText("快充").assertExists()
         compose.onNodeWithText("充电开始时段").assertExists()
-        compose.onNodeWithText("不含估算", substring = true).assertExists()
+        compose.onNodeWithText("按充电记录起止时间", substring = true).assertExists()
         capture("data-charging-habits-360dp.png")
     }
 
@@ -104,6 +105,7 @@ class ServerDataScreenshotTest {
             ),
             serverSessions = listOf(
                 serverSession(1_760_000_000_000L, 31.2, ServerChargeKind.DC),
+                serverSession(1_759_000_000_000L, 28.0, ServerChargeKind.AC),
             ),
             windowDays = 30,
             nowMs = 1_760_500_000_000L,
@@ -111,9 +113,30 @@ class ServerDataScreenshotTest {
 
         compose.setContent { Preview { ChargingSection(state) } }
         compose.onNodeWithText("自上次充电").assertExists()
+        compose.onNodeWithText("上次充完跑了").assertExists()
+        compose.onNodeWithText("日均行驶").assertExists()
         compose.onNodeWithText("充电习惯").assertExists()
         compose.onNodeWithText("充电记录").assertExists()
         capture("data-charging-merged-360dp.png")
+    }
+
+    @Test
+    fun `single session does not repeat itself as a habit card`() {
+        val state = DataUiState(
+            serverSessions = listOf(
+                serverSession(1_760_000_000_000L, 31.2, ServerChargeKind.DC),
+            ),
+            windowDays = 30,
+            nowMs = 1_760_500_000_000L,
+        )
+
+        compose.setContent { Preview { ChargingSection(state) } }
+        compose.onNodeWithText("充电记录").assertExists()
+        // 单次记录没有“习惯”：平均单次/结构/时段都会退化成同一行数据，不能重复成两张卡。
+        assertTrue(
+            runCatching { compose.onNodeWithText("充电习惯").assertExists() }.isFailure,
+        )
+        capture("data-charging-single-360dp.png")
     }
 
     @Test
@@ -133,6 +156,7 @@ class ServerDataScreenshotTest {
 
         compose.setContent { Preview { ChargingSection(state) } }
         compose.onNodeWithText("本地充电采样").assertExists()
+        compose.onNodeWithText("电量 30% → 55%").assertExists()
         // 估算电费、行驶耗电、每段 kWh / kWh/100km 都不应再出现。
         listOf("估算电费", "行驶耗电", "kWh", "kWh/100km").forEach { forbidden ->
             assertTrue(

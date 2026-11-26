@@ -12,6 +12,9 @@ import java.time.ZoneId
  * 只用记录里真实存在的四个维度：起止时间、枪端电量、交/直流类型、开始时刻。
  * 不推电池容量、不按 SOC 折算电量、不用电价猜费用；所有均值都是“总量 ÷ 次数/总时长”，
  * 不把单次记录当样本做外推。
+ *
+ * 快慢充分开给功率：把慢充和快充混成一个“平均功率”，用户既看不出家里充多快，
+ * 也看不出快充桩实际能到多少。平均间隔按查询窗口 ÷ 次数，直接回答“多久充一次”。
  */
 internal data class ChargingTimeBucket(
     val label: String,
@@ -23,8 +26,11 @@ internal data class ChargingHabitSummary(
     val totalEnergyKwh: Double,
     val averageEnergyKwh: Double,
     val averageDurationMs: Long,
-    /** 加权平均功率 = 总电量 ÷ 总充电时长；时长或电量为 0 时为 null。 */
-    val averagePowerKw: Double?,
+    /** 近 X 天平均间隔 = 窗口天数 ÷ 次数；没有记录或窗口非法时为 null。 */
+    val averageIntervalDays: Double?,
+    /** 慢充 / 快充各自的时长加权功率；该类型没有记录或时长为 0 时为 null。 */
+    val acAverageKw: Double?,
+    val dcAverageKw: Double?,
     val acCount: Int,
     val acEnergyKwh: Double,
     val dcCount: Int,
@@ -40,6 +46,7 @@ internal data class ChargingHabitSummary(
 internal fun chargingHabitSummary(
     sessions: List<ServerChargeSession>,
     zone: ZoneId = DrivingRecordRange.siteZone,
+    windowDays: Int = 30,
 ): ChargingHabitSummary? {
     if (sessions.isEmpty()) return null
     val totalEnergy = sessions.sumOf { it.energyKwh }
@@ -48,17 +55,18 @@ internal fun chargingHabitSummary(
     val ac = sessions.filter { it.kind == ServerChargeKind.AC }
     val dc = sessions.filter { it.kind == ServerChargeKind.DC }
     val unknown = sessions.filter { it.kind == ServerChargeKind.UNKNOWN }
-    val totalHours = totalDuration / 3_600_000.0
     return ChargingHabitSummary(
         count = averageCount,
         totalEnergyKwh = totalEnergy,
         averageEnergyKwh = totalEnergy / averageCount,
         averageDurationMs = totalDuration / averageCount,
-        averagePowerKw = if (totalHours >= 1.0 / 60.0 && totalEnergy > 0.0) {
-            (totalEnergy / totalHours).takeIf { it.isFinite() && it <= 500.0 }
+        averageIntervalDays = if (windowDays > 0) {
+            windowDays.toDouble() / averageCount
         } else {
             null
         },
+        acAverageKw = weightedPowerKw(ac.sumOf { it.energyKwh }, ac.sumOf { it.durationMs }),
+        dcAverageKw = weightedPowerKw(dc.sumOf { it.energyKwh }, dc.sumOf { it.durationMs }),
         acCount = ac.size,
         acEnergyKwh = ac.sumOf { it.energyKwh },
         dcCount = dc.size,
@@ -71,6 +79,13 @@ internal fun chargingHabitSummary(
         largestSession = sessions.maxBy { it.energyKwh },
         timeBuckets = chargingTimeBuckets(sessions, zone),
     )
+}
+
+/** 一段记录的总电量 ÷ 总时长；时长不足 1 分钟或电量非正时，平均功率没有意义。 */
+private fun weightedPowerKw(energyKwh: Double, durationMs: Long): Double? {
+    val hours = durationMs / 3_600_000.0
+    if (hours < 1.0 / 60.0 || energyKwh <= 0.0) return null
+    return (energyKwh / hours).takeIf { it.isFinite() && it <= 500.0 }
 }
 
 /** 开始时刻分四段；跨零点的充电按“开始”归类，避免一次充电被拆成两段。 */

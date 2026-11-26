@@ -14,11 +14,16 @@ data class EnergySlice(
     val kind: EnergySliceKind = EnergySliceKind.OTHER,
 )
 
-/** 三段构成的固定语义，界面不再靠中文字符串猜哪一段是驱动。 */
+/**
+ * 三段构成的固定语义，界面不再靠中文字符串猜哪一段是驱动。
+ *
+ * 这里的值是**上周该部分的用电量（kWh）**，不是百公里电耗；界面不能把它叫成“电耗”，
+ * 否则用户会把“驱动用电 52.6 kWh”读成“52.6 kWh/100km”。
+ */
 enum class EnergySliceKind(val displayLabel: String) {
-    DRIVE("驱动电耗"),
-    AC("空调电耗"),
-    OTHER("停车/哨兵等待机（其他）"),
+    DRIVE("驱动"),
+    AC("空调"),
+    OTHER("停车/哨兵"),
 }
 
 /**
@@ -26,7 +31,7 @@ enum class EnergySliceKind(val displayLabel: String) {
  *
  * 为什么单独建模而不是只留 [EnergySlice]：界面需要回答"这周整车用了多少电"，
  * 这个数字必须由驱动 + 空调 + 其他相加得出；若只画三根条，用户仍要自己加。
- * 三个字段都可能独立缺失——缺一个就不能声称"整车电耗完整"。
+ * 三个字段都可能独立缺失——缺一个就不能声称"整车用电完整"。
  */
 data class EnergyBreakdown(
     val driveKwh: Double? = null,
@@ -119,16 +124,23 @@ data class EnergyReport(
     val hasAnyData: Boolean
         get() = !isEmpty || serverTrips.isNotEmpty()
 
+    /** 是否有可进入“车辆累计”卡的数字；只有构成或逐段行程时，不摆一排 “—”。 */
+    val hasVehicleTotals: Boolean
+        get() = totalMileageKm != null ||
+            cumulativeEnergyKwh != null ||
+            deliveryDays != null ||
+            !rankLabel.isNullOrBlank()
+
     val compositionTotal: Double
         get() = composition.sumOf { it.value }
 
-    /** 上周驱动电耗（kWh）；服务端没给就是 null。 */
+    /** 上周驱动用电（kWh）；服务端没给就是 null。 */
     val driveEnergyKwh: Double? get() = breakdown.driveKwh
 
-    /** 上周整车电耗（kWh）= 驱动 + 空调 + 停车/哨兵等待机；缺段时 null。 */
+    /** 上周整车用电（kWh）= 驱动 + 空调 + 停车/哨兵等待机；缺段时 null。 */
     val wholeVehicleEnergyKwh: Double? get() = breakdown.totalKwh
 
-    /** 上周附件侧电耗（kWh）= 空调 + 其他；只有驱动字段时 null。 */
+    /** 上周附件侧用电（kWh）= 空调 + 其他；只有驱动字段时 null。 */
     val accessoryEnergyKwh: Double? get() = breakdown.accessoryKwh
 
     /** 上周停车/哨兵等待机（“其他”项，kWh）；服务端没有再细分。 */

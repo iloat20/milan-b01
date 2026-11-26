@@ -24,6 +24,7 @@ class DrivingInsightsTest {
         assertEquals(90.0, summary.maxSpeedKmh!!, 1e-6)
         assertEquals(2_000L, summary.latestTripAtMs)
         assertEquals(10.0, summary.latestDistanceKm!!, 1e-6)
+        assertEquals(30 * 60_000L, summary.latestDurationMs)
     }
 
     @Test

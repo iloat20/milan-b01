@@ -26,19 +26,26 @@ import kotlin.math.roundToInt
 import com.milan.b01.ui.theme.MilanSurfaceSubtle
 import com.milan.b01.ui.theme.MilanTextSoft
 
-/**
- * 数据页的事件与构成卡：自上次充电、远程温控/哨兵、能耗构成。
- *
- * 趋势图留在 `DataTrendSections.kt`；这里单独承载“发生过什么”和“电耗怎么构成”。
- */
+// 数据页的事件与构成卡：自上次充电、远程温控/哨兵、用电构成。
+// 趋势图留在 DataTrendSections.kt；这里单独承载“发生过什么”和“电是怎么用掉的”。
+
+/** 一天毫秒数：自上次充电卡只在满一天后才计算日均。 */
+private const val DAY_MS = 24L * 60 * 60 * 1000
+
 /**
  * 自上次充电以来的本地采样摘要。
  *
  * 只摆里程表增量与 SOC 变化；本周期电量、电耗、行驶/停车拆分都需要充电枪计量或
  * 逐项能耗字段，本地没有，服务端也没有，不能靠 SOC × 电池容量补出来。
+ * 0.3.94 把“采样时间”换成“日均行驶”：用户关心的是这箱电跑了几天、每天大概跑多少，
+ * 而不是最后一次采样发生在几点；新鲜度由页面顶部统一回答。
  */
 @Composable
 internal fun SinceChargeCard(since: SinceCharge, nowMs: Long) {
+    val days = (since.durationMs / DAY_MS).toInt()
+    val dailyKm = since.distanceKm
+        ?.takeIf { days >= 1 }
+        ?.div(days.toDouble())
     SectionCard(
         title = "自上次充电",
         subtitle = buildString {
@@ -47,17 +54,20 @@ internal fun SinceChargeCard(since: SinceCharge, nowMs: Long) {
         },
     ) {
         FactRow(
-            "里程增量",
+            "上次充完跑了",
             since.distanceKm?.let { "${formatNumber(it)} km" } ?: "—",
         )
         FactRow(
-            "SOC",
+            "电量变化",
             "${formatNumber(since.socFrom, 0)}% → ${formatNumber(since.socTo, 0)}%",
         )
-        FactRow("采样时间", relativeTime(since.sampledAtMs, nowMs))
+        FactRow(
+            "日均行驶",
+            dailyKm?.let { "${formatNumber(it)} km/天" } ?: "—",
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "本周期电量与电耗未做估算：服务端没有该周期电量，本地只有 SOC 与里程采样。",
+            "电量与电耗需要充电枪计量；本页未按 SOC × 电池容量估算。",
             style = MaterialTheme.typography.labelSmall,
             color = Faint,
         )
@@ -75,19 +85,23 @@ internal fun ControlEventCard(summary: ControlEventSummary, windowDays: Int, now
     SectionCard(title = "远程温控与哨兵", subtitle = "近 $windowDays 天") {
         Row(modifier = Modifier.fillMaxWidth()) {
             HeroStat(
-                label = "远程温控 · 操作次数",
+                label = "远程温控",
                 value = "${summary.climateTotal} 次",
                 modifier = Modifier.weight(1f),
             )
             HeroStat(
-                label = "哨兵 · 操作次数",
+                label = "哨兵",
                 value = "${summary.sentryTotal} 次",
                 modifier = Modifier.weight(1f),
             )
         }
         Spacer(Modifier.height(8.dp))
         Text(
-            "已确认 ${summary.confirmedTotal} · 未确认 ${summary.unconfirmedTotal}",
+            if (summary.unconfirmedTotal == 0) {
+                "全部已确认"
+            } else {
+                "已确认 ${summary.confirmedTotal} · 待确认 ${summary.unconfirmedTotal}"
+            },
             style = MaterialTheme.typography.labelSmall,
             color = if (summary.unconfirmedTotal > 0) MilanWarning else Faint,
         )
@@ -111,15 +125,15 @@ internal fun ControlEventCard(summary: ControlEventSummary, windowDays: Int, now
 @Composable
 internal fun EnergyBreakdownCard(report: EnergyReport) {
     val breakdown = report.breakdown
-    SectionCard(title = "上周能耗构成", subtitle = "车端 · kWh") {
+    SectionCard(title = "上周用电构成", subtitle = "车端 · kWh") {
         Row(modifier = Modifier.fillMaxWidth()) {
             HeroStat(
-                label = "驱动电耗",
+                label = "驱动用电",
                 value = report.driveEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—",
                 modifier = Modifier.weight(1f),
             )
             HeroStat(
-                label = "整车电耗（含附件）",
+                label = "整车用电（含附件）",
                 value = report.wholeVehicleEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—",
                 modifier = Modifier.weight(1f),
             )
@@ -132,7 +146,7 @@ internal fun EnergyBreakdownCard(report: EnergyReport) {
         if (accessoryShare != null) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "附件（空调+其他）占整车 $accessoryShare%",
+                "空调 + 其他占整车 $accessoryShare%",
                 style = MaterialTheme.typography.labelSmall,
                 color = Muted,
             )
@@ -142,7 +156,7 @@ internal fun EnergyBreakdownCard(report: EnergyReport) {
             CompositionBars(report.composition)
         } else {
             Text(
-                "仅驱动电耗",
+                "仅驱动用电",
                 style = MaterialTheme.typography.labelSmall,
                 color = MilanWarning,
             )
@@ -150,14 +164,14 @@ internal fun EnergyBreakdownCard(report: EnergyReport) {
         if (breakdown.driveKwh == null && breakdown.hasAccessoryBreakdown) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "缺少驱动电耗",
+                "缺少驱动用电",
                 style = MaterialTheme.typography.labelSmall,
                 color = MilanWarning,
             )
         } else if (report.wholeVehicleEnergyKwh == null && breakdown.hasAccessoryBreakdown) {
             Spacer(Modifier.height(6.dp))
             Text(
-                "无法计算整车",
+                "无法计算整车用电",
                 style = MaterialTheme.typography.labelSmall,
                 color = MilanWarning,
             )

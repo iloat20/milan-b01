@@ -72,7 +72,7 @@ class EnergyParserContractTest {
         val report = EnergyParser.parse(composition = composition)
 
         assertEquals(
-            listOf("驱动电耗", "空调电耗", "停车/哨兵等待机（其他）"),
+            listOf("驱动", "空调", "停车/哨兵"),
             report.composition.map { it.label },
         )
         assertEquals(64.0, report.compositionTotal, 1e-6)

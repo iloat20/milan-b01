@@ -69,7 +69,7 @@ internal fun MileageSection(report: EnergyReport, nowMs: Long) {
                         modifier = Modifier.weight(1f),
                     )
                     HeroStat(
-                        label = "最高 · ${dayLabel(summary.best.label, nowMs)}",
+                        label = "最高 · ${dayLabelLong(summary.best.label, nowMs)}",
                         value = "${formatNumber(summary.best.value)} km",
                         modifier = Modifier.weight(1f),
                     )
@@ -104,7 +104,8 @@ internal fun WeeklyTrendSection(report: EnergyReport, nowMs: Long) {
     Spacer(Modifier.height(14.dp))
     SectionCard(
         title = "能耗趋势",
-        subtitle = if (points.isEmpty()) null else "近 ${points.size} 周 · 车端统计",
+        // 副标题直接给单位：下面的“本周 11.4 · 上周 12.1 · 均值 11.9”不再是无单位数字。
+        subtitle = if (points.isEmpty()) null else "近 ${points.size} 周 · kWh/100km",
     ) {
         if (points.isNotEmpty()) {
             TrendChart(points, unit = "kWh/100km", peakLabel = "最高")

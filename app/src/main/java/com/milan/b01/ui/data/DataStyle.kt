@@ -44,7 +44,7 @@ internal val SliceColors = listOf(
     MilanChartSlice3,
 )
 
-/** 服务端 `day`（ISO 日期）→ 今天 / 昨天 / M/D。 */
+/** 服务端 `day`（ISO 日期）→ 今天 / 昨天 / M/D。图表轴用短格式，避免 7 个标签挤在一起。 */
 internal fun dayLabel(label: String, nowMs: Long): String {
     val date = parseIsoDate(label) ?: return label
     // 服务端按车辆运营时区（Asia/Shanghai）切日；跟随手机时区会让跨时区出行错一天。
@@ -53,6 +53,17 @@ internal fun dayLabel(label: String, nowMs: Long): String {
         today -> "今天"
         today.minusDays(1) -> "昨天"
         else -> "${date.monthValue}/${date.dayOfMonth}"
+    }
+}
+
+/** 摘要行用的完整日期：今天 / 昨天 / M月D日；和图轴共享同一套日界。 */
+internal fun dayLabelLong(label: String, nowMs: Long): String {
+    val date = parseIsoDate(label) ?: return label
+    val today = Instant.ofEpochMilli(nowMs).atZone(DrivingRecordRange.siteZone).toLocalDate()
+    return when (date) {
+        today -> "今天"
+        today.minusDays(1) -> "昨天"
+        else -> "${date.monthValue}月${date.dayOfMonth}日"
     }
 }
 
@@ -97,7 +108,9 @@ internal fun formatNumber(value: Double, digits: Int? = null): String {
     if (!value.isFinite()) return "—"
     if (digits != null) return String.format(Locale.US, "%.${digits}f", value)
     return if (value >= 100 || value == value.toLong().toDouble()) {
-        String.format(Locale.US, "%.0f", value)
+        // 6105 km / 1240 kWh 在手机上连在一起读很费劲；千位分隔只影响默认格式，
+        // 速度、百分比等显式 digits 的调用保持原样。
+        String.format(Locale.US, "%,.0f", value)
     } else {
         String.format(Locale.US, "%.1f", value)
     }

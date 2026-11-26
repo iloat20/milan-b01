@@ -57,8 +57,12 @@ internal fun ChargingSection(state: DataUiState) {
     val serverSessions = state.serverSessions
     if (serverSessions.isNotEmpty()) {
         if (rendered) Spacer(Modifier.height(14.dp))
-        ChargingHabitCard(state)
-        Spacer(Modifier.height(14.dp))
+        // 单次记录没有“习惯”：平均、结构、时段都会退化成同一条记录，直接不显示。
+        val showHabit = serverSessions.size >= MIN_HABIT_SESSIONS
+        if (showHabit) {
+            ChargingHabitCard(state)
+            Spacer(Modifier.height(14.dp))
+        }
         if (state.serverSessionsError != null) {
             Text(
                 "充电历史刷新失败：${state.serverSessionsError}；下面是上次成功获取的记录。",
@@ -147,7 +151,7 @@ internal fun ChargeSection(state: DataUiState) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "本地记录只有 SOC 与时间采样；电量需服务端充电记录，未按 SOC × 电池容量估算。",
+            "本地只有 SOC 与时间采样；电量需服务端记录，未按容量折算。",
             style = MaterialTheme.typography.labelSmall,
             color = Faint,
         )
@@ -162,7 +166,7 @@ internal fun ChargeRow(session: ChargeSession) {
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                "${formatNumber(session.startSoc, 0)}% → ${formatNumber(session.endSoc, 0)}%",
+                "电量 ${formatNumber(session.startSoc, 0)}% → ${formatNumber(session.endSoc, 0)}%",
                 style = MaterialTheme.typography.bodyMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -190,12 +194,12 @@ internal fun ChargeRow(session: ChargeSession) {
 internal fun ServerChargeSection(state: DataUiState) {
     val sessions = state.serverSessions
     val energy = state.serverChargeEnergyKwh
-    val subtitle = "零跑服务器 · 近 ${state.windowDays} 天 ${sessions.size} 次"
+    val subtitle = "零跑服务器 · ${sessions.size} 次"
     val shown = sessions.take(MAX_SERVER_CHARGES_SHOWN)
 
     SectionCard(title = "充电记录", subtitle = subtitle) {
         HeroStat(
-            label = "充电总量 · 充电枪输出",
+            label = "近 ${state.windowDays} 天充入 · 枪端",
             value = "${formatNumber(energy)} kWh",
             modifier = Modifier.fillMaxWidth(),
         )
@@ -215,7 +219,7 @@ internal fun ServerChargeSection(state: DataUiState) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            "服务端记录只含起止时间、电量与充电类型，不含起止 SOC；电量为充电枪输出电量，未接入实际电费账单。",
+            "服务端不含起止 SOC 与电费；电量为充电枪输出。",
             style = MaterialTheme.typography.labelSmall,
             color = Faint,
         )
@@ -253,3 +257,6 @@ internal fun ServerChargeRow(session: ServerChargeSession) {
 }
 
 private const val MAX_SERVER_CHARGES_SHOWN = 8
+
+/** 少于两次记录时不展示“充电习惯”：单次样本没有平均、结构和时段可言。 */
+private const val MIN_HABIT_SESSIONS = 2

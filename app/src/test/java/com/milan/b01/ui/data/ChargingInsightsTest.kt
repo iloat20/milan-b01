@@ -31,7 +31,10 @@ class ChargingInsightsTest {
         assertEquals(115.0, summary.totalEnergyKwh, 1e-6)
         assertEquals(23.0, summary.averageEnergyKwh, 1e-6)
         assertEquals(10_620_000L, summary.averageDurationMs)
-        assertEquals(7.7966, summary.averagePowerKw!!, 1e-3)
+        assertEquals(6.0, summary.averageIntervalDays!!, 1e-6)
+        // 快慢充分开算功率：慢充 58 kWh / 11.5 h，快充 47 kWh / 1.25 h。
+        assertEquals(5.043, summary.acAverageKw!!, 1e-3)
+        assertEquals(37.6, summary.dcAverageKw!!, 1e-3)
         assertEquals(2, summary.acCount)
         assertEquals(58.0, summary.acEnergyKwh, 1e-6)
         assertEquals(2, summary.dcCount)
@@ -72,8 +75,17 @@ class ChargingInsightsTest {
             kind = ServerChargeKind.DC,
         )
         val summary = chargingHabitSummary(listOf(zeroDuration), zone)!!
-        assertNull(summary.averagePowerKw)
+        assertNull(summary.dcAverageKw)
         assertEquals(0L, summary.averageDurationMs)
+        // 窗口 30 天、1 次：平均间隔 30 天/次；界面在只有一次记录时不展示习惯卡。
+        assertEquals(30.0, summary.averageIntervalDays!!, 1e-6)
+    }
+
+    @Test
+    fun `平均间隔不足一天换成小时文案`() {
+        assertEquals("—", intervalText(null))
+        assertEquals("约 12 小时/次", intervalText(0.5))
+        assertEquals("3 天/次", intervalText(3.0))
     }
 
     private fun session(

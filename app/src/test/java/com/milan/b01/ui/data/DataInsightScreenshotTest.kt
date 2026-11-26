@@ -14,11 +14,14 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
+import com.milan.b01.data.EnergyBreakdown
+import com.milan.b01.data.EnergyDataQuality
 import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.ServerTrip
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -81,6 +84,7 @@ class DataInsightScreenshotTest {
         val report = EnergyReport(
             averageConsumption = 12.1,
             recentMileageKm = 126.0,
+            totalMileageKm = 6_105.0,
             mileageTrend = listOf(
                 EnergyPoint("2026-11-19", 12.0),
                 EnergyPoint("2026-11-25", 7.0),
@@ -107,6 +111,7 @@ class DataInsightScreenshotTest {
 
         compose.onNodeWithText("本周 11.4", substring = true).assertExists()
         compose.onNodeWithText("较上周", substring = true).assertExists()
+        compose.onNodeWithText("6,105 km").assertExists()
         capture("data-hero-360dp.png")
     }
 
@@ -177,10 +182,85 @@ class DataInsightScreenshotTest {
         }
 
         compose.onNodeWithText("行程摘要").assertExists()
-        compose.onNodeWithText("行程均速").assertExists()
+        compose.onNodeWithText("平均车速（含停车）").assertExists()
         compose.onNodeWithText("最高车速").assertExists()
         compose.onNodeWithText("含停车等待", substring = true).assertExists()
+        compose.onNodeWithText("30 分钟", substring = true).assertExists()
         capture("data-driving-360dp.png")
+    }
+
+    @Test
+    fun `breakdown names kwh totals as 用电 instead of 电耗`() {
+        val breakdown = EnergyBreakdown(
+            driveKwh = 52.6,
+            acKwh = 8.1,
+            otherKwh = 3.3,
+        )
+        val report = EnergyReport(
+            composition = breakdown.toSlices(),
+            breakdown = breakdown,
+        )
+
+        compose.setContent {
+            MilanTheme {
+                Column(
+                    Modifier
+                        .width(360.dp)
+                        .background(MilanBackground)
+                        .padding(20.dp),
+                ) {
+                    EnergyBreakdownCard(report)
+                }
+            }
+        }
+
+        compose.onNodeWithText("上周用电构成").assertExists()
+        compose.onNodeWithText("驱动用电").assertExists()
+        compose.onNodeWithText("整车用电（含附件）").assertExists()
+        compose.onNodeWithText("空调 + 其他占整车", substring = true).assertExists()
+        // kWh 是“用了多少电”，不是百公里电耗；旧标签会把 52.6 kWh 读成 52.6 kWh/100km。
+        listOf("驱动电耗", "整车电耗").forEach { forbidden ->
+            assertTrue(
+                runCatching { compose.onNodeWithText(forbidden).assertExists() }.isFailure,
+            )
+        }
+        capture("data-breakdown-360dp.png")
+    }
+
+    @Test
+    fun `vehicle totals adds daily average and calls kwh 用电`() {
+        val report = EnergyReport(
+            totalMileageKm = 6_105.0,
+            cumulativeEnergyKwh = 1_240.0,
+            deliveryDays = 210,
+            rankLabel = "31%",
+        )
+
+        compose.setContent {
+            MilanTheme {
+                Column(
+                    Modifier
+                        .width(360.dp)
+                        .background(MilanBackground)
+                        .padding(20.dp),
+                ) {
+                    VehicleTotalsCard(
+                        report,
+                        DataUiState(
+                            report = report,
+                            sourceQuality = EnergyDataQuality.REMOTE_FULL,
+                            nowMs = nowMs,
+                        ),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("车辆累计").assertExists()
+        compose.onNodeWithText("累计用电").assertExists()
+        compose.onNodeWithText("提车以来日均").assertExists()
+        compose.onNodeWithText("29.1 km/天").assertExists()
+        capture("data-vehicle-totals-360dp.png")
     }
 
     @Test

@@ -111,8 +111,10 @@ internal fun EnergyHero(report: EnergyReport, nowMs: Long) {
                 modifier = Modifier.weight(1f),
             )
             HeroStat(
-                label = "累计能耗 · 车端",
-                value = report.cumulativeEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—",
+                // 主数字是百公里电耗；下面配“最近一周”和“提车至今”两个里程，
+                // 不再把累计 kWh 抬到首屏和近 7 天里程混排（累计卡里有同一组数）。
+                label = "总里程",
+                value = formatKm(report.totalMileageKm),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -210,17 +212,28 @@ internal fun ColumnScope.FactRow(label: String, value: String) {
     }
 }
 
+/**
+ * 车辆累计与口径：总里程、累计用电、提车天数/日均、排名、来源与里程一致性。
+ *
+ * 这是页面的“审计层”，统一放在充电之后、原始字段之前。主卡只保留“最近”和“总量”，
+ * 不再把累计 kWh 抬到首屏和近 7 天里程混排——两个窗口摆在一起，用户很难判断该拿哪个当基准。
+ */
 @Composable
-internal fun ReportSections(report: EnergyReport, state: DataUiState, onToggleRawFields: () -> Unit) {
-    if (report.composition.isNotEmpty()) {
-        Spacer(Modifier.height(14.dp))
-        EnergyBreakdownCard(report)
-    }
-    Spacer(Modifier.height(14.dp))
+internal fun VehicleTotalsCard(report: EnergyReport, state: DataUiState) {
     SectionCard(title = "车辆累计", subtitle = null) {
         FactRow(MileageCaliber.SERVER_TOTAL.label, formatKm(report.totalMileageKm))
-        FactRow("累计能耗 · 车端累计", report.cumulativeEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—")
-        report.deliveryDays?.let { FactRow("提车天数", "$it 天") }
+        FactRow("累计用电", report.cumulativeEnergyKwh?.let { "${formatNumber(it)} kWh" } ?: "—")
+        report.deliveryDays?.let { days ->
+            FactRow("提车天数", "$days 天")
+            // 总里程 ÷ 提车天数：用户更容易把“每天大概开多少”对上自己的用车习惯，
+            // 两个输入都来自车端，不再引入新的估算。
+            val daily = report.totalMileageKm
+                ?.takeIf { it.isFinite() && it >= 0.0 && days > 0 }
+                ?.div(days.toDouble())
+            if (daily != null) {
+                FactRow("提车以来日均", "${formatNumber(daily)} km/天")
+            }
+        }
         // rankLabel 现在是 :core 的公开属性，跨模块不能智能转换，先取局部值。
         report.rankLabel?.let { FactRow("能耗排名", it) }
         // 只有和服务端口径不一致时才标出来，避免正常状态下多一行噪音。
@@ -237,19 +250,18 @@ internal fun ReportSections(report: EnergyReport, state: DataUiState, onToggleRa
         Spacer(Modifier.height(12.dp))
         MileageConsistencyNote(state.mileage)
     }
-    if (report.rawFields.isNotEmpty()) {
-        Spacer(Modifier.height(14.dp))
-        // 展开状态由 ViewModel 持有（DataIntent.ToggleRawFields）：以前用 remember，
-        // 切一次页面就收回，用户每次都要重新点开。
-        RawFields(
-            report = report,
-            expanded = state.rawFieldsVisible,
-            onToggle = onToggleRawFields,
-        )
-    }
+}
+
+/**
+ * 页面底部的绝对更新时间：和顶部“几分钟前”回答不同问题。
+ *
+ * 带日期与时刻，跨天回看时不会把“21:03”误当成今天。
+ */
+@Composable
+internal fun ReportUpdatedLine(report: EnergyReport) {
     Spacer(Modifier.height(10.dp))
     Text(
-        "更新于 ${timeText(report.capturedAtMs)}",
+        "数据更新于 ${dayText(report.capturedAtMs)}",
         style = MaterialTheme.typography.labelSmall,
         color = Faint,
     )

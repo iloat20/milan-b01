@@ -37,8 +37,9 @@ import com.milan.b01.ui.theme.MilanWarningAccent
  * 分段实现按职责拆在 `DataOverviewSections` / `DataTrendSections` / `DataChargeSections`，
  * 本文件只保留"标题、下拉刷新、LazyColumn 分块"这层编排。
  *
- * 0.3.88 起取消“概览 / 充电”分段：充电只是同一页的后半段，不再需要先切标签才能看到记录。
- * 充电概览卡也随分段一起删除，避免和充电习惯、充电记录重复展示同一组次数/电量。
+ * 0.3.94 按用车顺序重排：主数字 → 每日里程 → 行程 → 周趋势 → 上周用电构成 →
+ * 充电（自上次充电/习惯/记录）→ 车辆累计 → 远程操作 → 原始字段。
+ * 充电不再排在“原始字段”之后；技术口径（累计、来源、原始字段）统一沉到页面后半段。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -108,34 +109,65 @@ fun DataScreen(
                         OverviewHero(state) { viewModel.onIntent(DataIntent.ForceRefresh) }
                     }
                 }
-                if (state.controlSummary.hasAny) {
-                    item(key = "overview-control-events") {
-                        Spacer(Modifier.height(14.dp))
-                        ControlEventCard(state.controlSummary, state.windowDays, state.nowMs)
-                    }
-                }
 
                 if (report != null) {
-                    if (!report.isEmpty) {
+                    // 没有每日里程点时不摆一张“车端还没有返回每日里程”的空卡；
+                    // 有数据才占版面，这一页只给已经拿到的用车事实。
+                    if (report.mileageTrend.isNotEmpty()) {
                         item(key = "overview-mileage") { MileageSection(report, state.nowMs) }
                     }
                     if (report.serverTrips.isNotEmpty()) {
                         item(key = "overview-trip-summary") { TripSummaryCard(report.serverTrips) }
                     }
-                    if (!report.isEmpty) {
+                    if (report.weeklyTrend.isNotEmpty()) {
                         item(key = "overview-weekly") { WeeklyTrendSection(report, state.nowMs) }
-                        item(key = "overview-report") {
-                            ReportSections(report, state) {
-                                viewModel.onIntent(DataIntent.ToggleRawFields)
-                            }
+                    }
+                    // 上周用电构成紧跟周趋势：同一段“电去哪了”的结论，不再被累计/原始字段隔开。
+                    if (report.composition.isNotEmpty()) {
+                        item(key = "overview-breakdown") {
+                            Spacer(Modifier.height(14.dp))
+                            EnergyBreakdownCard(report)
                         }
                     }
                 }
 
-                // 充电段不再单独成页：紧接着能耗内容往下滚，自上次充电、习惯、记录一次看完。
+                // 充电段：自上次充电 → 充电习惯（至少两次才成立）→ 充电记录。
+                // 对电车用户来说这是“这箱电/最近怎么充”的核心事实，排在技术口径之前。
                 item(key = "charge-all") {
                     Spacer(Modifier.height(14.dp))
                     ChargingSection(state)
+                }
+
+                if (report != null && report.hasVehicleTotals) {
+                    item(key = "vehicle-totals") {
+                        Spacer(Modifier.height(14.dp))
+                        VehicleTotalsCard(report, state)
+                    }
+                }
+
+                // 远程温控/哨兵是低频事件证据，放在用车数据之后，不让它占首屏。
+                if (state.controlSummary.hasAny) {
+                    item(key = "control-events") {
+                        Spacer(Modifier.height(14.dp))
+                        ControlEventCard(state.controlSummary, state.windowDays, state.nowMs)
+                    }
+                }
+
+                if (report != null && report.rawFields.isNotEmpty()) {
+                    item(key = "raw-fields") {
+                        Spacer(Modifier.height(14.dp))
+                        // 展开状态由 ViewModel 持有（DataIntent.ToggleRawFields）：以前用 remember，
+                        // 切一次页面就收回，用户每次都要重新点开。
+                        RawFields(
+                            report = report,
+                            expanded = state.rawFieldsVisible,
+                            onToggle = { viewModel.onIntent(DataIntent.ToggleRawFields) },
+                        )
+                    }
+                }
+
+                if (report != null && report.capturedAtMs > 0) {
+                    item(key = "report-updated") { ReportUpdatedLine(report) }
                 }
 
                 // 远端能耗失败但本页还有其它数据时，只在末尾提示，不遮挡已有内容。
@@ -201,13 +233,16 @@ internal data class DataPageVisibility(
 
 internal fun dataPageVisibility(state: DataUiState): DataPageVisibility {
     val report = state.report
+    // 逐段行程是车端数据，但没有能耗数字：只有它时也不该先摆一块“暂无能耗数据”。
+    val hasTrips = report?.serverTrips?.isNotEmpty() == true
     val hasOtherData = state.controlSummary.hasAny ||
         state.stats.rangeSessions.isNotEmpty() ||
         state.serverSessions.isNotEmpty() ||
-        state.sinceCharge != null
+        state.sinceCharge != null ||
+        hasTrips
     return DataPageVisibility(
         hasOtherData = hasOtherData,
-        // 只有充电/控车记录、没有能耗报表时，不要先在顶部摆一块“暂无数据”再往下滚。
+        // 只有充电/控车/行程记录、没有能耗报表时，不要先在顶部摆一块“暂无数据”再往下滚。
         skipOverviewHero = hasOtherData && (report == null || report.isEmpty),
         hasAnyData = (report?.hasAnyData == true) || hasOtherData,
     )
