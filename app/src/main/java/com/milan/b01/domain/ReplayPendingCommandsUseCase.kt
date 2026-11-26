@@ -43,6 +43,14 @@ class ReplayPendingCommandsUseCase(
         if (vin.isBlank()) return ReplayResult(requeued = 0, candidates = 0)
         val sessionEpoch = stored.sessionEpoch
 
+        // 先把硬 TTL 到期的 PENDING 收口，再读镜像/活动行。否则镜像里的“已排队”
+        // 会让这里提前返回，过期行永远轮不到清理，按钮也会被一个不会再下发的动作挡住。
+        val expired = queue.expirePending(vin, nowMs)
+        if (expired > 0 && queue.activeCount(vin, nowMs) == 0) {
+            mirror.finish("排队指令已过期，未下发", vin, failed = true)
+            surfaceNotifier.refresh()
+        }
+
         mirror.peek()?.takeIf { it.vin == vin }?.pendingLabel?.let { running ->
             return ReplayResult(requeued = 0, candidates = 0, blockedByRunning = running)
         }
@@ -57,13 +65,13 @@ class ReplayPendingCommandsUseCase(
 
         // 没有活动行直接返回：下面四条维护/补发查询都省掉。终态清理由上面的 pruneIfDue 兜住，
         // 真正清理窗口是 7 天，没必要让每次回前台都为一张空表跑 UPDATE/SELECT。
-        if (queue.activeCount(vin) == 0) {
+        if (queue.activeCount(vin, nowMs) == 0) {
             return ReplayResult(requeued = 0, candidates = 0)
         }
 
         // 重试耗尽但仍是 PENDING 的老行先按 VIN + 会话收口。只把当前会话的失败数
         // 交给界面；旧会话行只落 CANCELLED，绝不把旧失败文案刷到当前 VIN。
-        val exhaustedFailures = queue.closeExhausted(vin, sessionEpoch)
+        val exhaustedFailures = queue.closeExhausted(vin, sessionEpoch, nowMs = nowMs)
         if (exhaustedFailures > 0) {
             val live = session.session.first()
             if (live?.sessionEpoch == sessionEpoch && live.selectedVin == vin) {
@@ -83,11 +91,12 @@ class ReplayPendingCommandsUseCase(
 
         // **一轮只放一条**：不同 pendingId 的 unique work 之间没有互斥，
         // 一次取 20 条等于允许 20 条解锁/后备箱并发下发。
-        val rows = queue.pendingForReplay(vin, limit = 1)
+        val rows = queue.pendingForReplay(vin, limit = 1, nowMs = nowMs)
         if (rows.isEmpty()) return ReplayResult(requeued = 0, candidates = 0)
 
         var requeued = 0
         var firstLabel: String? = null
+        var firstExpiresAtMs = 0L
         for (row in rows) {
             // 先核对会话归属，再做任何本地副作用（包括 commandType 失效时的 mirror.finish）：
             // 旧会话的未知指令也绝不能把“已排队指令已失效”写进新会话的镜像。
@@ -117,12 +126,21 @@ class ReplayPendingCommandsUseCase(
             // 否则 Work 还没被调度就先把次数耗光。
             backgroundTasks.enqueueControl(row.id, command.label)
             requeued++
-            if (firstLabel == null) firstLabel = command.label
+            if (firstLabel == null) {
+                firstLabel = command.label
+                firstExpiresAtMs = row.expiresAtMs
+            }
         }
 
         if (requeued > 0) {
             // 补发之后界面必须说"已排队"，否则小组件看起来像什么都没发生。
-            firstLabel?.let { mirror.queue(it, vin) }
+            firstLabel?.let {
+                mirror.queue(
+                    it,
+                    vin,
+                    ttlMs = (firstExpiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L),
+                )
+            }
             surfaceNotifier.refresh()
         }
         return ReplayResult(requeued = requeued, candidates = rows.size)

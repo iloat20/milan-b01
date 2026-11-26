@@ -46,7 +46,7 @@ class VehicleRepositoryAuthTest {
     @Test
     fun `retry after refresh carries the renewed access token`() = runBlocking {
         val server = MockWebServer()
-        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://region.example.com"}}"""))
+        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://appregion.leapmotor.com"}}"""))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"result":401}"""))
         server.enqueue(json(renewalBody()))
         server.enqueue(json("""{"result":0,"data":{"signalMap":{"1":"55"}}}"""))
@@ -76,7 +76,7 @@ class VehicleRepositoryAuthTest {
     @Test
     fun `auth failure still fails after one refresh attempt`() = runBlocking {
         val server = MockWebServer()
-        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://region.example.com"}}"""))
+        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://appregion.leapmotor.com"}}"""))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"result":401}"""))
         server.enqueue(json(renewalBody()))
         server.enqueue(MockResponse().setResponseCode(401).setBody("""{"result":401}"""))
@@ -100,7 +100,7 @@ class VehicleRepositoryAuthTest {
     fun `status refresh renews a nearly expired gateway token before route`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(json(renewalBody()))
-        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://region.example.com"}}"""))
+        server.enqueue(json("""{"result":0,"data":{"appRegion":"https://appregion.leapmotor.com"}}"""))
         server.enqueue(json("""{"result":0,"data":{"signalMap":{"1":"55"}}}"""))
         server.start()
         try {
@@ -126,7 +126,7 @@ class VehicleRepositoryAuthTest {
         try {
             val session = SessionRepository(ApplicationProvider.getApplicationContext(), PlainCipher)
             session.save(PHONE, oldAuth(), gatewayAuth())
-            session.updateAppRegion(VIN, "https://region.example.com")
+            session.updateAppRegion(VIN, "https://appregion.leapmotor.com")
             val repository = VehicleRepository(session, apiPointingAt(server))
 
             repository.loadStatus(VIN, CAR_TYPE)
@@ -148,7 +148,7 @@ class VehicleRepositoryAuthTest {
         try {
             val session = SessionRepository(ApplicationProvider.getApplicationContext(), PlainCipher)
             session.save(PHONE, oldAuth(), gatewayAuth())
-            session.updateAppRegion(VIN, "https://region.example.com")
+            session.updateAppRegion(VIN, "https://appregion.leapmotor.com")
             val repository = VehicleRepository(session, apiPointingAt(server))
 
             val status = repository.loadStatus(VIN, CAR_TYPE)
@@ -170,7 +170,7 @@ class VehicleRepositoryAuthTest {
         try {
             val session = SessionRepository(ApplicationProvider.getApplicationContext(), PlainCipher)
             session.save(PHONE, oldAuth(), gatewayAuth())
-            session.updateAppRegion(VIN, "https://region.example.com")
+            session.updateAppRegion(VIN, "https://appregion.leapmotor.com")
             val repository = VehicleRepository(session, apiPointingAt(server))
 
             val status = repository.loadStatus(VIN, CAR_TYPE)
@@ -190,7 +190,7 @@ class VehicleRepositoryAuthTest {
         try {
             val session = SessionRepository(ApplicationProvider.getApplicationContext(), PlainCipher)
             session.save(PHONE, oldAuth(), gatewayAuth())
-            session.updateAppRegion(VIN, "https://region.example.com")
+            session.updateAppRegion(VIN, "https://appregion.leapmotor.com")
             val repository = VehicleRepository(session, apiPointingAt(server))
 
             val status = repository.loadStatus(VIN, CAR_TYPE)

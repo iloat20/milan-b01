@@ -44,6 +44,8 @@ object ControlWork {
                 OneTimeWorkRequestBuilder<ControlWorker>()
                     // 没网时不要白白把 PENDING 跑成 FAILED：留在队列里等网络恢复，
                     // 由 WorkManager 的联网约束重新调度。
+                    // 这里刻意不加 requiresBatteryNotLow：控车是用户当场发起的安全动作，
+                    // 低电量时必须仍能执行解锁/上锁；耗电约束只加在后台车况刷新上。
                     .setConstraints(
                         Constraints.Builder()
                             .setRequiredNetworkType(NetworkType.CONNECTED)
@@ -51,6 +53,8 @@ object ControlWork {
                     )
                     // 真正发送失败后的退避：第一次 30 秒，之后指数增长；
                     // 次数由 ControlQueue.markRetry 控制，超过 3 次直接 FAILED。
+                    // 后入队 Worker 遇到更早活动行时也返回 Result.retry：WorkManager
+                    // 会按同一个退避策略重新调度它，而不是 success 后把行留在 PENDING。
                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                     .addTag(TAG)
                     .setInputData(

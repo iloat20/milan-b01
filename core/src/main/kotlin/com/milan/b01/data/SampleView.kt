@@ -17,13 +17,6 @@ interface SampleView {
     val charging: Boolean
     val odometerKm: Double?
     val rangeKm: Double? get() = null
-
-    /**
-     * 记录这条采样时的电池容量；旧数据/测试 fixture 为 null。
-     *
-     * 当前统计不使用它：本地不把 SOC 增量折算成电量。字段保留只为原始采样可追溯。
-     */
-    val batteryKwh: Double? get() = null
 }
 
 /**
@@ -40,6 +33,4 @@ data class Sample(
     override val odometerKm: Double? = null,
     /** 表显续航采样；本地行程用它统计续航下降，不反推电量。 */
     override val rangeKm: Double? = null,
-    /** 记录时的电池容量；null 表示旧数据。当前统计不使用，保留作原始采样元数据。 */
-    override val batteryKwh: Double? = null,
 ) : SampleView

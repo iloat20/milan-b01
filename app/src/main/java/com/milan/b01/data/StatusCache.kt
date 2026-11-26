@@ -49,7 +49,19 @@ class StatusCache(private val context: Context) {
         StatusMirror.clear(context)
     }
 
-    suspend fun writeError(message: String) = withContext(Dispatchers.IO) {
-        StatusMirror.writeError(context, message, System.currentTimeMillis())
+    /**
+     * 错误不能无条件盖在上一台车的快照上。
+     *
+     * [expectedVin] 是本次刷新已确认的目标车；只有当前镜像 VIN 与它一致时才保留
+     * 旧车况并附加错误。目标解析失败（null/blank）或 VIN 不一致时先清镜像再写错误，
+     * 避免“A 车读取失败”显示在 B 车最后一份状态下面。
+     */
+    suspend fun writeError(message: String, expectedVin: String? = null) = withContext(Dispatchers.IO) {
+        StatusMirror.writeError(
+            context,
+            message,
+            System.currentTimeMillis(),
+            expectedVin = expectedVin,
+        )
     }
 }

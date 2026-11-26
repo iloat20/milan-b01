@@ -17,6 +17,17 @@
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
 
+## 0.3.91 已验证的行为
+
+- **控车队列**：PENDING 指令按动作分级硬 TTL（敏感 2 分钟、上锁/关窗 30 分钟、空调/充电 10 分钟、其他 5 分钟）；超时进入 `EXPIRED` 终态。Worker 重试前先看 `markRetry` 影响行数，已取消/已删除的行不再空转。
+- **会话与展示一致性**：队列会话账本 `commit=true` 落盘后才返回；状态镜像区分原始遥测与叠加 effect；错误快照带目标 VIN 栅栏，VIN 不一致或目标未解析时先清空旧车镜像。
+- **数据层**：数据库升到 v10，删除无读取方的 `status_samples.batteryKwh` 列与 `trip_samples` 表，历史采样保留；状态指纹覆盖 SOC、续航、充电、锁止、空调、车窗、哨兵、门/后备箱、里程、车速、车内温度、剩余充电时间、挡位、胎压、经纬度和 VIN。
+- **网络边界**：只允许 `leapmotor.com` / `leapmotor.cn` 根域及子域，强制 HTTPS/443，拒绝用户信息、路径、query、fragment；关闭 OkHttp 重定向，响应体上限 2 MiB。
+- **后台调度**：会话订阅失败按 1s→60s 指数退避；车况周期刷新增加 `requiresBatteryNotLow`，控车 Work 不加电池约束，低电量仍允许用户当场发起解锁/上锁。
+- **取消语义**：新增 `runCatchingCancellable`，网络与登出路径登记/取消在途 Call；关键路径显式重抛 `CancellationException`。
+- **测试**：`pwsh tools/verify.ps1` 为 core 76 + app 356 = 432 tests，lint 0；Room v2/v3 真库升级到 v10 的迁移测试通过。
+- 遗留项：P2-9 的 MD5/AES-CBC 兼容风险仍为 OPEN，待安全负责人签字；P0-1/P0-4 未关闭。详见 [`docs/review/2026-11-26-车规级审查-全项目.md`](review/2026-11-26-车规级审查-全项目.md)。
+
 ## 0.3.90 已验证的行为
 
 - 修复 0.3.88 遗留的 C 方案可达性问题：`RawSignals` 之前零生产调用，复制按钮在首页没有入口；现在接到“车辆状态”折叠行内，展开后显示“原始信号 N 项”，默认仍折叠，不占首屏。

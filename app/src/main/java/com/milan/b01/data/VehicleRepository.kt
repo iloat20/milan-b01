@@ -5,8 +5,10 @@ import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.AuthApi
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.HttpTransport
+import com.milan.b01.protocol.MilanEndpoints
 import com.milan.b01.protocol.MilanHttp
 import com.milan.b01.protocol.OldAuth
+import com.milan.b01.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
@@ -104,7 +106,7 @@ class VehicleRepository(
         return withTimeout(ENERGY_TOTAL_TIMEOUT_MS) {
             coroutineScope {
                 val mainTask = async {
-                val recent = runCatching {
+                val recent = runCatchingCancellable {
                     attempt(creds) { c ->
                         api.recentMileageEnergy(
                             old = c.old,
@@ -122,7 +124,7 @@ class VehicleRepository(
                     EnergyParser.parse(it, weekly = null, composition = null, nowMs = nowMs, vin = vin)
                 }
                 val detail = if (recentReport?.isEmpty != false) {
-                    runCatching {
+                    runCatchingCancellable {
                         attempt(creds) { c ->
                             api.energyDetail(
                                 old = c.old,
@@ -143,14 +145,14 @@ class VehicleRepository(
                 mileage to (detail?.exceptionOrNull() ?: recent.exceptionOrNull())
             }
             val weeklyTask = async {
-                runCatching {
+                runCatchingCancellable {
                     attempt(creds) { c ->
                         api.weeklyRank(c.old, c.gateway, c.stored.deviceId, vin, carType)
                     }
                 }.getOrNull()
             }
             val compositionTask = async {
-                runCatching {
+                runCatchingCancellable {
                     attempt(creds) { c ->
                         api.lastWeekEnergy(
                             old = c.old,
@@ -303,7 +305,7 @@ class VehicleRepository(
         val pollCreds = refreshIfNeeded(credentials())
         repeat(CONTROL_POLL_ATTEMPTS) { index ->
             delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
-            val result = runCatching {
+            val result = runCatchingCancellable {
                 api.queryControlResult(
                     old = pollCreds.old,
                     gateway = pollCreds.gateway,
@@ -351,7 +353,7 @@ class VehicleRepository(
         if (preState != com.milan.b01.domain.ControlPreState.MISMATCH) return null
         repeat(TRUNK_TELEMETRY_MAX_ATTEMPTS) { index ->
             delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
-            val observed = runCatching { loadStatus(vin, carType) }.getOrNull()
+            val observed = runCatchingCancellable { loadStatus(vin, carType) }.getOrNull()
                 ?: return@repeat
             // 没有服务端采集时间时，“请求完成时间”不能证明遥测晚于指令；直接不判。
             if (!observed.hasServerCapturedAt) return@repeat
@@ -399,13 +401,11 @@ class VehicleRepository(
     private suspend fun center(creds: Credentials, vin: String, carType: String): String? {
         cachedCenters[vin]?.let { return it }
         return regionMutex.withLock {
-            cachedCenters[vin] ?: runCatching {
+            cachedCenters[vin] ?: runCatchingCancellable {
                 api.getCarRoute(creds.old, creds.gateway, creds.stored.deviceId, vin, carType)
                     .let { it.appCenter.ifBlank { it.appRegion } }
-                    .trim()
-                    .trimEnd('/')
-                    .takeIf { it.startsWith("http") }
-                    ?.also { cachedCenters[vin] = it }
+                    .let { MilanEndpoints.requireBaseUrl(it, stage = "app_center") }
+                    .also { cachedCenters[vin] = it }
             }.getOrNull()
         }
     }
@@ -425,7 +425,7 @@ class VehicleRepository(
         retryOnSoftAuthFailure: Boolean = true,
         block: suspend (Credentials) -> T,
     ): T {
-        val result = runCatching { block(creds) }
+        val result = runCatchingCancellable { block(creds) }
         result.getOrNull()?.let { return it }
         val error = result.exceptionOrNull()
         if (!isAuthFailure(error)) throw (error as? Exception ?: ApiException("请求失败"))
@@ -437,7 +437,7 @@ class VehicleRepository(
 
     private suspend fun refresh(creds: Credentials): Credentials = refreshMutex.withLock {
         // 锁内再看一眼会话：别的协程可能已经刷过，直接复用，避免把新 token 又刷失效。
-        val latest = runCatching { session.session.first() }.getOrNull()
+        val latest = runCatchingCancellable { session.session.first() }.getOrNull()
         if (latest != null && latest.accountId != creds.stored.accountId) {
             // 续期锁等待期间已经换号：不能拿新账号的 token 去重试旧账号请求。
             // 返回旧凭证让这次请求按失败收场，由上层按会话代次丢弃结果。
@@ -457,7 +457,7 @@ class VehicleRepository(
         val expiresAt = creds.gateway.expiresAtMs
         val soon = expiresAt > 0 && expiresAt - System.currentTimeMillis() < 60_000
         if (!soon) return creds
-        return runCatching { refresh(creds) }.getOrDefault(creds)
+        return runCatchingCancellable { refresh(creds) }.getOrDefault(creds)
     }
 
     /** 服务端明确返回 401/403：请求确定没有执行，可以安全重发。 */

@@ -40,6 +40,8 @@ internal class EnergyApi(private val core: AuthCore) {
                     host, ProtocolConfig.ENERGY_DETAIL_PATH, params,
                     old, gateway, deviceId, vin, carType, "energy_recent",
                 )
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 last = e
             }
@@ -90,6 +92,8 @@ internal class EnergyApi(private val core: AuthCore) {
                         continue
                     }
                     return json
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     last = e
                 }
@@ -220,8 +224,12 @@ internal class EnergyApi(private val core: AuthCore) {
             put("Content-Type", "application/json; charset=utf-8")
         }
         // 官方 App 的历史分页跑在车辆路由返回的 appCenter 上；固定网关只在 appCenter
-        // 缺失或 404 时兜底，避免把请求发到没有这辆车数据的分中心。
-        val hosts = (listOfNotNull(origin?.trim()?.trimEnd('/')?.takeIf { it.startsWith("http") }) +
+        // 缺失、非法或被服务端拒绝时兜底，避免把请求发到没有这辆车数据的分中心。
+        // appCenter 是远端数据：非法值直接丢弃，绝不把 token/HMAC/VIN 发过去。
+        val trustedOrigin = origin?.let { raw ->
+            runCatching { MilanEndpoints.requireBaseUrl(raw, stage = stage) }.getOrNull()
+        }
+        val hosts = (listOfNotNull(trustedOrigin) +
             listOf(ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.GLOBAL_HOST)).distinct()
         var gatewayError: Exception? = null
         var legacyError: Exception? = null

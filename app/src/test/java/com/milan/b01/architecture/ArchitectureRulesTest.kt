@@ -55,7 +55,7 @@ class ArchitectureRulesTest {
     @Test
     fun `ui 不直接构造仓储`() {
         val pattern = Regex(
-            """\b(SessionRepository|VehicleRepository|HistoryRepository|TripHistoryRepository|StatusCache|ControlQueue)\s*\(""",
+            """\b(SessionRepository|VehicleRepository|HistoryRepository|StatusCache|ControlQueue)\s*\(""",
         )
         val offenders = ktFiles("ui").flatMap { file ->
             file.readLines()

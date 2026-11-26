@@ -88,8 +88,20 @@ internal object StatusSnapshotStore {
         invalidate()
     }
 
-    fun writeError(context: Context, message: String, atMs: Long) {
-        K.prefs(context).edit {
+    fun writeError(
+        context: Context,
+        message: String,
+        atMs: Long,
+        expectedVin: String? = null,
+    ) {
+        val prefs = K.prefs(context)
+        val currentVin = prefs.getString(K.KEY_VIN, null).orEmpty()
+        // 只有本次刷新已确认的目标 VIN 与镜像 VIN 一致时，才允许在旧车况上附加错误。
+        // 目标解析失败（expectedVin 为空）或 VIN 不一致时先清空镜像：宁可显示“未同步”，
+        // 也不把 A 车的错误盖在 B 车最后一次成功状态上。
+        val keepStatus = !expectedVin.isNullOrBlank() && currentVin == expectedVin
+        if (!keepStatus) prefs.edit { clear() }
+        prefs.edit {
             putString(K.KEY_ERROR, message)
             // **不推进 KEY_UPDATED**：那是"最后一次成功数据"的时间。
             // 失败只记录错误与错误时间，否则界面会把旧数据标成刚刚同步。
@@ -98,7 +110,32 @@ internal object StatusSnapshotStore {
         invalidate()
     }
 
+    /**
+     * 展示用快照：在原始遥测上叠加短时 effect。
+     *
+     * 注意：这个返回值**不能**用于控车因果证据。需要“下发前状态”的调用方必须用
+     * [peekObserved]，否则会把上一次指令的乐观推断当成这次指令前的真实世界。
+     */
     fun peek(context: Context): StatusSnapshot? {
+        val snapshot = peekObserved(context) ?: return null
+        val now = System.currentTimeMillis()
+        val prefs = K.prefs(context)
+        val effect = prefs.getString(K.KEY_EFFECT, null)
+            ?.takeIf { now - prefs.getLong(K.KEY_EFFECT_AT, 0L) <= K.EFFECT_TTL_MS }
+        val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
+        // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
+        // 旧版本没有 effect VIN，按兼容策略继续应用。
+        val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
+        return if (effect == null || !effectMatches) snapshot else applyEffect(snapshot, effect)
+    }
+
+    /**
+     * 原始遥测快照（不含任何乐观 effect）。
+     *
+     * 缓存也只缓存这一份原始数据；[peek] 每次在它之上叠加 effect，避免“展示值”被
+     * 缓存后又被 [peekObserved] 读到。
+     */
+    fun peekObserved(context: Context): StatusSnapshot? {
         val now = System.currentTimeMillis()
         cacheEntry?.let { cached ->
             if (now - cached.atMs <= K.CACHE_TTL_MS) return cached.snapshot
@@ -162,7 +199,13 @@ internal object StatusSnapshotStore {
                     ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L) <= K.PENDING_TTL_MS },
                 pendingAtMs = prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
                 queuedLabel = prefs.getString(K.controlKey(K.KEY_QUEUED, vin), null)
-                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_QUEUED_AT, vin), 0L) <= K.PENDING_TTL_MS },
+                    ?.takeIf {
+                        val queuedAt = prefs.getLong(K.controlKey(K.KEY_QUEUED_AT, vin), 0L)
+                        val queuedUntil = prefs.getLong(K.controlKey(K.KEY_QUEUED_UNTIL, vin), 0L)
+                            .takeIf { until -> until > 0L }
+                            ?: (queuedAt + K.PENDING_TTL_MS)
+                        now <= queuedUntil
+                    },
                 uncertainLabel = prefs.getString(K.controlKey(K.KEY_UNCERTAIN, vin), null)
                     ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L) <= K.UNCERTAIN_TTL_MS },
                 verification = verification,
@@ -170,15 +213,8 @@ internal object StatusSnapshotStore {
                 controlMessage = prefs.getString(K.controlKey(K.KEY_CONTROL_MESSAGE, vin), null),
                 controlFailed = prefs.getBoolean(K.controlKey(K.KEY_CONTROL_FAILED, vin), false),
             )
-            val effect = prefs.getString(K.KEY_EFFECT, null)
-                ?.takeIf { now - prefs.getLong(K.KEY_EFFECT_AT, 0L) <= K.EFFECT_TTL_MS }
-            val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
-            // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
-            // 旧版本没有 effect VIN，按兼容策略继续应用。
-            val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
-            val result = if (effect == null || !effectMatches) snapshot else applyEffect(snapshot, effect)
-            cacheEntry = CacheEntry(now, result)
-            result
+            cacheEntry = CacheEntry(now, snapshot)
+            snapshot
         }
     }
 

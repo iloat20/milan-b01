@@ -36,7 +36,7 @@ class ControlRequestTest {
                 deviceId = "device-1",
                 vin = VIN,
                 carType = "B01",
-                appRegion = "https://appregion.example.com",
+                appRegion = "https://appregion.leapmotor.com",
                 command = ControlCommands.byLabel("解锁")!!,
                 opPassword = "1234",
             )
@@ -71,7 +71,7 @@ class ControlRequestTest {
                     deviceId = "device-1",
                     vin = VIN,
                     carType = "B01",
-                    appRegion = "https://appregion.example.com",
+                    appRegion = "https://appregion.leapmotor.com",
                     command = ControlCommands.byLabel("解锁")!!,
                     opPassword = "1234",
                 )
@@ -108,7 +108,7 @@ class ControlRequestTest {
                     deviceId = "device-1",
                     vin = VIN,
                     carType = "B01",
-                    appRegion = "https://appregion.example.com",
+                    appRegion = "https://appregion.leapmotor.com",
                     command = ControlCommands.byLabel("解锁")!!,
                     opPassword = "",
                 )

@@ -62,8 +62,9 @@ class ControlPreflightTest {
     /** 只实现判定会读到的东西；写操作在纯规则测试里没有意义。 */
     private class FakeMirror(private val snapshot: StatusSnapshot?) : ControlMirror {
         override fun peek(): StatusSnapshot? = snapshot
+        override fun peekObserved(): StatusSnapshot? = snapshot
         override fun activeEffect(vin: String?): String? = null
-        override fun queue(label: String, vin: String) = Unit
+        override fun queue(label: String, vin: String, ttlMs: Long) = Unit
         override fun begin(label: String, vin: String) = Unit
         override fun finish(message: String?, vin: String, failed: Boolean) = Unit
         override fun noteSuccess(label: String, vin: String) = Unit

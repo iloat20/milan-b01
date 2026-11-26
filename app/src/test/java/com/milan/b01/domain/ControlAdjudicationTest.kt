@@ -1,6 +1,8 @@
 package com.milan.b01.domain
 
 import com.milan.b01.data.CapturedAtSource
+import com.milan.b01.data.ControlCommandTtl
+import com.milan.b01.data.ControlPreStateSource
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.VehicleStatus
 import org.junit.Assert.assertEquals
@@ -197,6 +199,26 @@ class ControlAdjudicationTest {
     }
 
     @Test
+    fun `unknown prestate source is never causal evidence`() {
+        val issuedAt = 1_000L
+        val matched = car(atMs = 2_000L, locked = true)
+
+        // 老行或镜像缺失时 preState 字符串可能仍是 MISMATCH，但来源 UNKNOWN：
+        // 只能说明“现在符合”，不能说明这次指令造成了变化。
+        assertEquals(
+            ControlQueueStatus.UNVERIFIED,
+            ControlAdjudication.resolve(
+                "上锁",
+                issuedAt,
+                matched,
+                nowMs = issuedAt + ADJUDICATION_WINDOW_MS,
+                preState = ControlPreState.MISMATCH,
+                preStateSource = ControlPreStateSource.UNKNOWN,
+            ),
+        )
+    }
+
+    @Test
     fun `pre-existing target state cannot be attributed to this command`() {
         val issuedAt = 1_000L
         val matched = car(atMs = 2_000L, locked = true)
@@ -250,6 +272,7 @@ class ControlAdjudicationTest {
             status = ControlQueueStatus.UNCERTAIN,
             retryCount = 0,
             startedAtMs = 31_000L,
+            expiresAtMs = ControlCommandTtl.expiresAt("上锁", 1_000L),
         )
         assertEquals(31_000L, ControlAdjudication.issuedAtOf(row))
     }

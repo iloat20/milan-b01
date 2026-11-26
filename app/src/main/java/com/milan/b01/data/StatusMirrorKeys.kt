@@ -19,6 +19,9 @@ internal object StatusMirrorKeys {
     /** "执行中"最长保留 2 分钟：Worker 被杀/进程重启后自动失效。 */
     const val PENDING_TTL_MS = 2 * 60_000L
 
+    /** 排队的绝对截止时刻；与队列行的 expiresAtMs 对齐，旧数据缺失时回退 [PENDING_TTL_MS]。 */
+    const val KEY_QUEUED_UNTIL = "control_queued_until"
+
     /** 控车成功后的乐观状态最长保留 20 秒，等车端遥测追上。 */
     const val EFFECT_TTL_MS = 20_000L
 

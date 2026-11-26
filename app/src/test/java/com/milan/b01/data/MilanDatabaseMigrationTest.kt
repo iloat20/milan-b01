@@ -44,6 +44,9 @@ class MilanDatabaseMigrationTest {
         try {
             // 老数据还在：迁移不是破坏性的。
             assertEquals(1, database.samples().since("VIN-V2", 0L).size)
+            // 9→10 删除无写入的 batteryKwh 列与 trip_samples 表；老采样本身必须保留。
+            assertTrue(hasColumn(database, "status_samples", "batteryKwh").not())
+            assertTrue(hasTable(database, "trip_samples").not())
 
             // 新表可用：插入一条指令并读回来。
             val id = database.pendingCommands().insert(
@@ -53,25 +56,11 @@ class MilanDatabaseMigrationTest {
                     createdAt = 1L,
                     status = ControlQueueStatus.PENDING,
                     retryCount = 0,
+                    expiresAtMs = ControlCommandTtl.expiresAt("上锁", 1L),
                 ),
             )
             assertTrue(id > 0)
-            assertEquals(1, database.pendingCommands().pendingForReplay("VIN-V2", 3, 20).size)
-
-            // v6→v7 的行程采样表可用：字段与实体逐字对应，Room 已在打开时校验过 schema。
-            database.tripSamples().insert(
-                TripSampleEntity(
-                    vin = "VIN-V2",
-                    atMs = 3000L,
-                    speedKmh = 30.0,
-                    soc = 55.0,
-                    odometerKm = 1200.0,
-                    packVoltageV = 400.0,
-                    packCurrentA = 2.0,
-                    charging = false,
-                ),
-            )
-            assertEquals(1, database.tripSamples().since("VIN-V2", 0L).size)
+            assertEquals(1, database.pendingCommands().pendingForReplay("VIN-V2", 3, 20, nowMs = 1L).size)
         } finally {
             database.close()
         }
@@ -97,12 +86,24 @@ class MilanDatabaseMigrationTest {
             assertEquals(ControlQueueStatus.PENDING, legacyRow.status)
             // 老行没有开始时刻：裁决时退回 createdAt（见 ControlAdjudication.issuedAtOf）。
             assertNull(legacyRow.startedAtMs)
+            // 7→8 给老行补 5 分钟硬 TTL；它可能已经过期，下一次 Replay/Worker 会拒绝发送。
+            assertEquals(2000L + ControlCommandTtl.DEFAULT_TTL_MS, legacyRow.expiresAtMs)
+            // 8→9 老行没有 preState 来源，只能标 UNKNOWN，不能反推成 RAW。
+            assertEquals(ControlPreStateSource.UNKNOWN, legacyRow.preStateSource)
 
-            // 新列真的可写：Worker 开始执行时同时写状态与时间。
-            database.pendingCommands().setStarted(legacyRow.id, ControlQueueStatus.RUNNING, 4321L, preState = null)
+            // 新列真的可写：Worker 开始执行时同时写状态、时间与来源。
+            database.pendingCommands().setStarted(
+                legacyRow.id,
+                ControlQueueStatus.RUNNING,
+                4321L,
+                preState = "MISMATCH",
+                preStateSource = ControlPreStateSource.RAW,
+                nowMs = 4321L,
+            )
             val updated = database.pendingCommands().all().single()
             assertEquals(ControlQueueStatus.RUNNING, updated.status)
             assertEquals(4321L, updated.startedAtMs)
+            assertEquals(ControlPreStateSource.RAW, updated.preStateSource)
 
             // 4→5 的控车事件账本可用；老指令没有被重建表清掉。
             database.controlEvents().upsert(
@@ -186,6 +187,25 @@ class MilanDatabaseMigrationTest {
         )
         legacy.version = 3
         legacy.close()
+    }
+
+    private fun hasColumn(database: MilanDatabase, table: String, column: String): Boolean {
+        database.openHelper.readableDatabase.query("PRAGMA table_info(`$table`)").use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow("name")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex) == column) return true
+            }
+        }
+        return false
+    }
+
+    private fun hasTable(database: MilanDatabase, table: String): Boolean {
+        database.openHelper.readableDatabase.query(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?",
+            arrayOf(table),
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
     }
 
     private companion object {

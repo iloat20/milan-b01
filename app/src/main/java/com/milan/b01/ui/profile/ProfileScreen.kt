@@ -379,95 +379,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
     }
 }
 
-/** 账户卡：车名 + 手机号 + VIN，右侧一辆车的线稿，作为"我的车"的视觉锚点。 */
-@Composable
-private fun AccountCard(nickname: String, phone: String?, vin: String?, carType: String?) {
-    MilanCard(padding = 20.dp) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(nickname, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    listOfNotNull(
-                        maskPhone(phone),
-                        vin?.takeLast(6)?.let { "VIN …$it" },
-                        carType?.takeIf { it.isNotBlank() },
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MilanTertiary,
-                )
-            }
-            IconBadge {
-                MilanIcon(MilanIconKind.Car, size = 30.dp, tint = MilanSecondary, strokeWidth = 1.5.dp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun IconBadge(content: @Composable () -> Unit) {
-    Column(
-        modifier = Modifier
-            .size(56.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(MilanSurfaceHigh),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) { content() }
-}
-
-@Composable
-private fun DangerButton(text: String, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(MilanRadius.tile))
-            .background(MilanSurface)
-            .clickable(onClick = onClick)
-            .padding(vertical = 16.dp),
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Text(text, color = MilanError, style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-/** 设置行：左标题右值，可点则带右箭头。 */
-@Composable
-private fun SettingsRow(
-    label: String,
-    value: String,
-    onClick: (() -> Unit)? = null,
-    icon: MilanIconKind? = null,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            MilanIcon(icon, size = 17.dp, tint = MilanSecondary, strokeWidth = 1.6.dp)
-            Spacer(Modifier.width(12.dp))
-        }
-        Text(
-            label,
-            color = Color.White,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            color = if (onClick != null) MilanPrimary else MilanTertiary,
-        )
-        if (onClick != null) {
-            Spacer(Modifier.width(6.dp))
-            MilanIcon(MilanIconKind.Chevron, size = 13.dp, tint = MilanTertiary, strokeWidth = 1.8.dp)
-        }
-    }
-}
-
 private enum class EditTarget(val title: String, val suffix: String) {
     Battery("电池容量", "kWh"),
     Price("电价", "元/kWh"),
@@ -478,9 +389,4 @@ private fun nextOption(options: List<Int>, current: Int): Int {
     if (options.isEmpty()) return current
     val index = options.indexOf(current)
     return options[(index + 1) % options.size]
-}
-
-private fun maskPhone(phone: String?): String? {
-    if (phone.isNullOrBlank() || phone.length < 7) return null
-    return phone.take(3) + "****" + phone.takeLast(4)
 }

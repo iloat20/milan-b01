@@ -11,7 +11,14 @@ import javax.crypto.Mac
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** 与零跑 App 协议一致的加密算法：RSA / AES / MD5 / SHA-256 / HMAC-SHA256。 */
+/**
+ * 与零跑 App 协议一致的加密算法：RSA / AES / MD5 / SHA-256 / HMAC-SHA256。
+ *
+ * **遗留风险**：`md5Short` 与 `encryptOperationPassword` 的 AES-CBC/静态 IV 只为旧网关
+ * 兼容而保留，不能用于新链路。风险、补偿控制与关闭条件见
+ * `docs/review/2026-11-26-P2-遗留加密风险登记.md`；在 OEM 提供 AEAD 接口并书面接受前，
+ * 本类不得新增 MD5/CBC 调用。
+ */
 object Crypto {
 
     fun randomDeviceId(): String = UUID.randomUUID().toString().replace("-", "")

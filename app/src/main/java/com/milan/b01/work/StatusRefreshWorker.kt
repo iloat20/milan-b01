@@ -154,7 +154,7 @@ class StatusRefreshWorker(
 internal object StatusRefreshSchedule {
 
     /** 周期请求规格版本。约束/周期语义再变时必须 +1，启动时才会把旧 Work 更新一次。 */
-    const val SPEC_VERSION = 2
+    const val SPEC_VERSION = 3
     private const val PREFS_NAME = "status_refresh_schedule"
     private const val KEY_SPEC_VERSION = "spec_version"
 
@@ -186,10 +186,14 @@ internal object StatusRefreshSchedule {
         prefs(context).edit { putInt(KEY_SPEC_VERSION, SPEC_VERSION) }
     }
 
-    /** 周期刷新只做网络取数；离线时不应被 WorkManager 唤醒后再重试两次。 */
+    /**
+     * 周期刷新只做网络取数；离线时不应被 WorkManager 唤醒后再重试两次。
+     * 电量低时也不该为了刷新车况反复唤醒——用户主动下拉/点小组件仍会立即刷新。
+     */
     fun periodicConstraints(): Constraints =
         Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
+            .setRequiresBatteryNotLow(true)
             .build()
 
     private fun prefs(context: Context) =

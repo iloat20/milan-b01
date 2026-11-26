@@ -83,6 +83,7 @@ class AdjudicateUncertainCommandsUseCase(
                     nowMs = nowMs,
                     windowMs = windowMs,
                     preState = row.preState,
+                    preStateSource = row.preStateSource,
                 )
             } else {
                 ControlAdjudication.resolve(
@@ -92,6 +93,7 @@ class AdjudicateUncertainCommandsUseCase(
                     nowMs = nowMs,
                     windowMs = windowMs,
                     preState = row.preState,
+                    preStateSource = row.preStateSource,
                 )
             } ?: continue
             queue.markFinished(row.id, next)

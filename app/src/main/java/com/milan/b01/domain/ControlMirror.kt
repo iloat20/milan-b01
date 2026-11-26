@@ -19,11 +19,18 @@ interface ControlMirror {
     /** 当前快照；没有写入过车况时返回 null。 */
     fun peek(): StatusSnapshot?
 
+    /**
+     * 原始遥测快照，不含展示层乐观 effect。
+     *
+     * 控车因果证据（preState）只能用这个口；[peek] 是给 UI/磁贴用的展示值。
+     */
+    fun peekObserved(): StatusSnapshot?
+
     /** 最近一次成功控车的乐观效果（如"上锁"）；无效果或不属于 [vin] 时返回 null。 */
     fun activeEffect(vin: String?): String?
 
-    /** 已落库入队，但 Worker 还没被系统调度起来。 */
-    fun queue(label: String, vin: String)
+    /** 已落库入队，但 Worker 还没被系统调度起来；[ttlMs] 必须与队列行剩余 TTL 一致。 */
+    fun queue(label: String, vin: String, ttlMs: Long)
 
     /** 本进程内正在下发、等回执。 */
     fun begin(label: String, vin: String)

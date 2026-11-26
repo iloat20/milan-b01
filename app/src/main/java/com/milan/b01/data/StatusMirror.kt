@@ -27,11 +27,15 @@ object StatusMirror {
     fun write(context: Context, snapshot: StatusSnapshot) =
         StatusSnapshotStore.write(context, snapshot)
 
-    fun writeError(context: Context, message: String, atMs: Long) =
-        StatusSnapshotStore.writeError(context, message, atMs)
+    fun writeError(
+        context: Context,
+        message: String,
+        atMs: Long,
+        expectedVin: String? = null,
+    ) = StatusSnapshotStore.writeError(context, message, atMs, expectedVin)
 
-    fun queueControl(context: Context, label: String, vin: String = "") =
-        ControlPhaseStore.queue(context, label, vin)
+    fun queueControl(context: Context, label: String, vin: String = "", ttlMs: Long = StatusMirrorKeys.PENDING_TTL_MS) =
+        ControlPhaseStore.queue(context, label, vin, ttlMs)
 
     fun beginControl(context: Context, label: String, vin: String = "") =
         ControlPhaseStore.begin(context, label, vin)
@@ -68,4 +72,10 @@ object StatusMirror {
         ControlPhaseStore.activeEffect(context, vin)
 
     fun peek(context: Context): StatusSnapshot? = StatusSnapshotStore.peek(context)
+
+    /**
+     * 原始遥测快照：只给控车因果证据用（preState），不含展示层 effect。
+     * UI/磁贴仍用 [peek]。
+     */
+    fun peekObserved(context: Context): StatusSnapshot? = StatusSnapshotStore.peekObserved(context)
 }

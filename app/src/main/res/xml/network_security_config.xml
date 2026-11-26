@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  明文在所有主机上一律关闭；零跑官方域名再单独声明，避免未来 base-config 被放宽时
+  把 token/HMAC 链路退回 http。证书 pinning 需要 OEM 提供叶子/中间 CA 的备份 pin
+  与轮换窗口，不在本文件里伪造固定 pin。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">leapmotor.com</domain>
+        <domain includeSubdomains="true">leapmotor.cn</domain>
+    </domain-config>
+</network-security-config>

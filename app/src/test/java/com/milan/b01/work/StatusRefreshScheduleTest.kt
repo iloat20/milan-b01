@@ -26,8 +26,10 @@ class StatusRefreshScheduleTest {
     }
 
     @Test
-    fun `周期刷新要求网络可用`() {
-        assertEquals(NetworkType.CONNECTED, StatusRefreshSchedule.periodicConstraints().requiredNetworkType)
+    fun `周期刷新要求网络可用且电量不低`() {
+        val constraints = StatusRefreshSchedule.periodicConstraints()
+        assertEquals(NetworkType.CONNECTED, constraints.requiredNetworkType)
+        assertTrue(constraints.requiresBatteryNotLow())
     }
 
     @Test

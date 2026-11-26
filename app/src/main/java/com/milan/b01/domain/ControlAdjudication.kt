@@ -1,6 +1,7 @@
 package com.milan.b01.domain
 
 import com.milan.b01.data.ChargeState
+import com.milan.b01.data.ControlPreStateSource
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.PendingControlCommand
 import com.milan.b01.data.StatusMapper
@@ -103,6 +104,7 @@ object ControlAdjudication {
         windowMs: Long = ADJUDICATION_WINDOW_MS,
         unobservableTerminal: String = ControlQueueStatus.UNVERIFIED,
         preState: String? = null,
+        preStateSource: String? = ControlPreStateSource.RAW,
     ): String? {
         val expired = nowMs - issuedAtMs >= windowMs
         // 没有服务端采集时间时，capturedAtMs 只是请求完成的本机墙钟；它天然晚于 issuedAt，
@@ -118,7 +120,10 @@ object ControlAdjudication {
         }
 
         val verdict = verdict(commandLabel, status)
-        val causalEvidence = preState == ControlPreState.MISMATCH
+        // 只有“原始遥测里明确是相反状态”才算因果证据；来源 UNKNOWN 的历史行
+        // 即使 preState 字符串是 MISMATCH，也不能拿它证明这次指令造成了变化。
+        val causalEvidence = preState == ControlPreState.MISMATCH &&
+            preStateSource == ControlPreStateSource.RAW
         return when (verdict) {
             ControlVerdict.MATCH ->
                 // 下发前已是目标状态，或没有下发前证据：只能说明"现在符合"，不能说明"这次执行了"。
@@ -161,6 +166,7 @@ object ControlAdjudication {
         nowMs: Long,
         windowMs: Long = ADJUDICATION_WINDOW_MS,
         preState: String? = null,
+        preStateSource: String? = ControlPreStateSource.RAW,
     ): String? = resolve(
         commandLabel = commandLabel,
         issuedAtMs = issuedAtMs,
@@ -169,6 +175,7 @@ object ControlAdjudication {
         windowMs = windowMs,
         unobservableTerminal = ControlQueueStatus.UNVERIFIED,
         preState = preState,
+        preStateSource = preStateSource,
     )
 
     /** 入队时计算并持久化的“下发前状态”。 */

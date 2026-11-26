@@ -28,9 +28,13 @@ internal class VehicleApi(private val core: AuthCore) {
         val json = core.parseJson(core.execute("route", request), "route")
         if (core.businessResult(json) !in setOf(null, "0", "200")) throw core.businessError("获取车辆路由", json, "route")
         val data = json.optJSONObject("data")
-        val region = data?.optString("appRegion").orEmpty()
-        if (region.isBlank()) throw ApiException("车辆路由响应缺少 appRegion", stage = "route")
-        return AuthApi.RouteInfo(region.trimEnd('/'), data?.optString("appCenter").orEmpty())
+        val region = MilanEndpoints.requireBaseUrl(
+            data?.optString("appRegion").orEmpty(),
+            stage = "route",
+        )
+        // appCenter 同样是远端控制的主机；这里不立即信任它，真正使用前在
+        // [com.milan.b01.data.VehicleRepository.center] / EnergyApi 再校验一次。
+        return AuthApi.RouteInfo(region, data?.optString("appCenter").orEmpty())
     }
 
     /** 车况查询：返回信号表与服务端快照时间。 */
@@ -45,8 +49,9 @@ internal class VehicleApi(private val core: AuthCore) {
         val params = mapOf("vin" to vin)
         val headers = core.gatewayHeaders(params, deviceId, old.accountId, gateway.accessToken, gateway.signKey, vin, carType)
         val body = JSONObject().apply { put("vin", vin) }
+        val baseUrl = MilanEndpoints.requireBaseUrl(appRegion, stage = "vehicle_status")
         val request = Request.Builder()
-            .url(appRegion.trimEnd('/') + ProtocolConfig.STATUS_PATH)
+            .url(baseUrl + ProtocolConfig.STATUS_PATH)
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .apply { headers.forEach { (k, v) -> header(k, v) } }
             .build()
@@ -159,9 +164,10 @@ internal class VehicleApi(private val core: AuthCore) {
         val signed = core.oldSignedParams(old = old, deviceId = deviceId, params = params)
         val headers = core.controlHeaders(old, gateway, deviceId, vin, carType, signed)
         val form = signed.entries.joinToString("&") { (k, v) -> urlEncode(k) + "=" + urlEncode(v) }
+        val regionUrl = MilanEndpoints.requireBaseUrl(appRegion, stage = "control")
         val urls = listOf(
             ProtocolConfig.OLD_BUSINESS_HOST + ProtocolConfig.CONTROL_PATH,
-            appRegion.trimEnd('/') + ProtocolConfig.CONTROL_PATH,
+            regionUrl + ProtocolConfig.CONTROL_PATH,
         ).distinct()
         // 控车 POST 不是幂等操作：只有"连接都没建立"时才换主机重试一次，
         // 业务错误、读超时都可能已经下发到车端，必须原样抛出，绝不重发。
@@ -186,6 +192,8 @@ internal class VehicleApi(private val core: AuthCore) {
             } catch (e: ApiException) {
                 last = e
                 if (!e.notDelivered || index == urls.lastIndex) throw e
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 throw ApiException(e.message ?: "控车请求发送失败", stage = "control")
             }
@@ -212,9 +220,10 @@ internal class VehicleApi(private val core: AuthCore) {
         if (msgId.isBlank()) return null
         val signed = core.oldSignedParams(old, deviceId, mapOf("msgID" to msgId))
         val headers = core.controlHeaders(old, gateway, deviceId, vin, carType, signed)
+        val regionUrl = MilanEndpoints.requireBaseUrl(appRegion, stage = "control_query")
         val urls = listOf(
             ProtocolConfig.OLD_BUSINESS_HOST + ProtocolConfig.CONTROL_QUERY_PATH,
-            appRegion.trimEnd('/') + ProtocolConfig.CONTROL_QUERY_PATH,
+            regionUrl + ProtocolConfig.CONTROL_QUERY_PATH,
         ).distinct()
         var last: Exception? = null
         for (url in urls) {
@@ -234,6 +243,8 @@ internal class VehicleApi(private val core: AuthCore) {
                     .ifEmpty { data?.optString("state").orEmpty() }
                     .ifEmpty { data?.optString("status").orEmpty() }
                 return RemoteControlResult(confirmed = resultCode == "0", state = state)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 last = e
             }

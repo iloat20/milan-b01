@@ -142,7 +142,9 @@ class RefreshVehicleStatusUseCase(
             return VehicleStatusResult.NoVehicle("车辆已切换，这次刷新已取消")
         }
         val message = e.message ?: "读取车况失败"
-        ignoreFailure { pushIfDue(status = null, name = null, error = message, fence = fence) }
+        ignoreFailure {
+            pushIfDue(status = null, name = null, error = message, fence = fence, vin = expectedVin)
+        }
         VehicleStatusResult.Failed(message)
     }
     }
@@ -158,7 +160,15 @@ class RefreshVehicleStatusUseCase(
     private suspend fun noVehicle(fence: SessionFence?): VehicleStatusResult {
         if (fence?.matches(liveSession()) != true) return VehicleStatusResult.NotLoggedIn
         val message = "账号下没有可用的车辆"
-        ignoreFailure { pushIfDue(status = null, name = null, error = message, fence = fence) }
+        ignoreFailure {
+            pushIfDue(
+                status = null,
+                name = null,
+                error = message,
+                fence = fence,
+                vin = fence?.vin?.takeIf { it.isNotBlank() },
+            )
+        }
         return VehicleStatusResult.NoVehicle(message)
     }
 
@@ -179,39 +189,22 @@ class RefreshVehicleStatusUseCase(
         name: String?,
         error: String? = null,
         fence: SessionFence? = null,
+        vin: String? = null,
     ): Boolean {
         // 快照写盘/桌面广播也是副作用；会话已经换了就整段跳过。
         if (fence != null && !fence.matches(liveSession())) return false
-        val signature = status?.let { signatureOf(it, name.orEmpty()) } ?: "error:$error"
+        val signature = status?.let { StatusSignature.of(it, name.orEmpty()) } ?: "error:$error"
         if (!throttle.shouldPush(signature)) return false
         if (status != null && name != null) {
             // 镜像/桌面刷新只是展示层；写失败不能让一次成功的车况刷新被外层当成网络失败，
             // 更不能把 Loaded 结果变成 Failed。
             ignoreFailure { cache.write(status, name) }
         } else {
-            ignoreFailure { cache.writeError(error ?: "同步失败") }
+            ignoreFailure { cache.writeError(error ?: "同步失败", expectedVin = vin) }
         }
         ignoreFailure { surfaceNotifier.refresh() }
         return true
     }
-
-    /** 界面可见字段的指纹：只有这些变了，才值得重建一次 RemoteViews。 */
-    private fun signatureOf(status: VehicleStatus, name: String): String = listOf(
-        // VIN 必须进指纹：换到另一台同名车但 SOC/状态恰好相同时，60 秒节流会让小组件
-        // 继续显示上一台车的镜像。
-        status.vin,
-        name,
-        status.soc,
-        status.rangeKm,
-        status.chargeState,
-        status.locked,
-        status.signals["acSwitch"] ?: "",
-        status.isCharging,
-        status.windowOpen,
-        status.sentryOn,
-        status.signals["doorOpen"] ?: "",
-        status.signals["bbcmBackDoorStatus"] ?: "",
-    ).joinToString("|")
 
     private companion object {
         const val DEFAULT_NAME = "我的 B01"

@@ -1,5 +1,6 @@
 package com.milan.b01.domain
 
+import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventOutcome
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
@@ -119,7 +120,9 @@ class ExecuteControlCommandUseCase(
         // 数据库行是跨进程的权威闸门：镜像里的 pending 可能已被别的进程清掉。
         preflight.queueBlockedReason(vin)?.let { return ControlDecision.Ignored(it) }
 
-        val preState = preStateOf(mirror.peek(), vin, command.label)
+        // preState 是因果证据，只能读原始遥测；展示层 effect 可能来自上一条指令，
+        // 用它算“下发前状态”会把上一次推断当成这次的真实起点。
+        val preState = preStateOf(mirror.peekObserved(), vin, command.label)
         val pendingId = queue.enqueue(
             command,
             vin,
@@ -128,7 +131,13 @@ class ExecuteControlCommandUseCase(
         )
         // 只标"已排队"：Worker 被系统调度起来之前，说"执行中"是骗人的。
         // 镜像只是展示层：写失败不能阻断 ControlWork 入队，否则会留下一条永远没人执行的 PENDING 行。
-        ignoreFailure { mirror.queue(command.label, vin) }
+        ignoreFailure {
+            mirror.queue(
+                command.label,
+                vin,
+                ttlMs = ControlCommandTtl.ttlMs(command.label),
+            )
+        }
         backgroundTasks.enqueueControl(pendingId, command.label)
         ControlDecision.Accepted(command, pendingId)
         }
@@ -188,7 +197,8 @@ class ExecuteControlCommandUseCase(
                 return@withLock
             }
             // 等锁期间可能又有一条指令进入“待确认”；在插入前用最新镜像再挡一次。
-            val latest = mirror.peek()
+            // 这里不读 effect：待确认计数只依赖原始验证记录，且 preState 必须来自 observed。
+            val latest = mirror.peekObserved()
             if ((latest?.verificationExtraCount ?: 0) > 0) {
                 earlyOutcome = ControlOutcome.Ignored("还有待确认的控车指令，请先刷新车况")
                 return@withLock
@@ -383,6 +393,12 @@ class ExecuteControlCommandUseCase(
         allowed: Boolean,
     ): ControlOutcome {
         val exhausted = queue.markRetry(pendingId)
+        val retryRow = queue.find(pendingId)
+        val status = retryRow?.status
+        if (status == ControlQueueStatus.EXPIRED) {
+            if (allowed) finishControl("排队已过期，未下发", vin, failed = true)
+            return ControlOutcome.Ignored("指令已过期，未下发")
+        }
         if (exhausted) {
             if (allowed) {
                 events?.recordBestEffort(
@@ -400,7 +416,10 @@ class ExecuteControlCommandUseCase(
             queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
             return ControlOutcome.Ignored("会话已切换，本次控车未补发")
         }
-        ignoreFailure { mirror.queue(label, vin) }
+        val ttlMs = retryRow?.let {
+            (it.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L)
+        } ?: ControlCommandTtl.ttlMs(label)
+        ignoreFailure { mirror.queue(label, vin, ttlMs = ttlMs) }
         backgroundTasks.enqueueControl(pendingId, label)
         surfaceNotifier.refresh()
         // 首页、小组件、磁贴统一用“已排队”这个相位；不再把“网络不可用/没有发出”

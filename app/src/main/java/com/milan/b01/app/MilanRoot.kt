@@ -1,5 +1,6 @@
 package com.milan.b01.app
 
+import android.util.Log
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -32,6 +33,8 @@ import kotlinx.coroutines.delay
 
 private enum class SessionGate { Loading, SignedOut, SignedIn }
 
+private const val TAG = "MilanRoot"
+
 /** 根导航：有会话直接进首页，否则显示登录。 */
 @Composable
 fun MilanRoot() {
@@ -40,20 +43,29 @@ fun MilanRoot() {
         val repository = SessionRepository(context)
         // DataStore 的 collect 一旦抛出就结束；如果这里只把 value 降级到 SignedOut 就退出，
         // 用户在登录页成功 save 会话后也没有任何协程再把根导航切回 SignedIn，
-        // 只能杀进程重来。因此异常后短暂退避再重新订阅。
+        // 只能杀进程重来。因此异常后按指数退避重新订阅，最长 60 秒一次。
+        var failures = 0
         while (true) {
             try {
                 repository.session.collect { stored ->
+                    failures = 0
                     value = if (stored == null) SessionGate.SignedOut else SessionGate.SignedIn
                 }
+                // 正常返回说明流已结束（例如 DataStore 被关闭）；同样需要重新订阅。
+                failures = 0
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // DataStore 文件损坏等异常不应让启动永远停在 Loading；降级到登录页，
                 // 用户重新登录即可重建会话（corruptionHandler 已负责替换损坏文件）。
                 value = SessionGate.SignedOut
+                failures++
+                val retryDelayMs = SessionReloadBackoff.delayFor(failures)
+                Log.w(TAG, "session flow failed (attempt=$failures), retry in ${retryDelayMs}ms", e)
+                delay(retryDelayMs)
+                continue
             }
-            delay(1_000)
+            delay(SessionReloadBackoff.INITIAL_MS)
         }
     }
 

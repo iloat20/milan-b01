@@ -17,9 +17,9 @@ internal object ControlPhaseStore {
      * 与 [begin] 分开的理由：系统入口的 onClick 返回之后 WorkManager 才会调度 Worker，
      * 中间可能隔几百毫秒也可能隔几分钟（Doze）。这段只能叫"已排队"。
      */
-    fun queue(context: Context, label: String, vin: String) {
+    fun queue(context: Context, label: String, vin: String, ttlMs: Long = StatusMirrorKeys.PENDING_TTL_MS) {
         val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
-        if (targetVin != vin) return queue(context, label, targetVin)
+        if (targetVin != vin) return queue(context, label, targetVin, ttlMs)
         val prefs = StatusMirrorKeys.prefs(context)
         LegacyControlKeyMigrator.migrate(prefs)
         val verifyLabel = prefs.getString(
@@ -27,11 +27,19 @@ internal object ControlPhaseStore {
             null,
         )
         val verifyWaiting = ControlVerificationStore.isWaiting(prefs, vin)
+        val now = System.currentTimeMillis()
         prefs.edit {
             putString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin), label)
             putLong(
                 StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin),
-                System.currentTimeMillis(),
+                now,
+            )
+            // 展示窗口与队列行共用同一个 TTL：敏感动作 2 分钟、上锁/关窗 30 分钟。
+            // 以前 UI 固定 2 分钟后消失，但 DB 里的 PENDING 还在，用户再点会被
+            // activeCount 挡住却看不到“已排队”，像按钮坏了。
+            putLong(
+                StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin),
+                now + ttlMs.coerceAtLeast(0L),
             )
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             // 新指令开始：上一条的乐观控制字段不能继续冒充本车当前状态。
@@ -65,6 +73,7 @@ internal object ControlPhaseStore {
             )
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
+            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             remove(StatusMirrorKeys.KEY_EFFECT)
             remove(StatusMirrorKeys.KEY_EFFECT_AT)
@@ -87,6 +96,7 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING_AT, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
+            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
             if (message.isNullOrBlank()) {
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin))
@@ -132,6 +142,7 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING_AT, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
+            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin))
             remove(StatusMirrorKeys.KEY_EFFECT)
@@ -192,6 +203,8 @@ internal object ControlPhaseStore {
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING_AT, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
+                remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
+            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN_AT, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
@@ -209,6 +222,7 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING_AT, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
+            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN_AT, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
@@ -245,50 +259,10 @@ internal object ControlPhaseStore {
             putString(StatusMirrorKeys.KEY_EFFECT_VIN, vin)
             putLong(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_LAST_CONTROL_AT, vin), now)
         }
-        // 先让本地缓存失效，下面 peek 才会读到刚写的 effect，而不是旧快照。
-        StatusSnapshotStore.invalidate()
-        // 只把"控车相关的字段"（锁止/空调/后备箱/车窗等）落进快照：
-        // 不重新拉整份车况，SOC/续航/位置保持原值；20 秒 effect 过期后，
-        // 小组件/磁贴仍能看到这次指令翻转后的控制状态，而不是闪回旧值。
-        // 这里只写控制键，不能整份 write：后台刷新可能刚好写了更新的 SOC/续航，
-        // 用旧快照覆盖会把那些字段退回去。
-        // 用户可能在指令返回前已切到另一台车：只有快照仍是本车时才写控制字段，
-        // 否则会把 A 车的锁止/空调写进 B 车的镜像。
-        StatusSnapshotStore.peek(context)?.let { snapshot ->
-            if (vin.isNotBlank() && snapshot.vin.isNotBlank() && snapshot.vin != vin) return@let
-            prefs.edit {
-                val locked = snapshot.locked
-                if (locked == null) {
-                    remove(StatusMirrorKeys.KEY_LOCKED)
-                } else {
-                    putInt(StatusMirrorKeys.KEY_LOCKED, if (locked) 1 else 0)
-                }
-                val ac = snapshot.acOn
-                if (ac == null) {
-                    remove(StatusMirrorKeys.KEY_AC_ON)
-                } else {
-                    putInt(StatusMirrorKeys.KEY_AC_ON, if (ac) 1 else 0)
-                }
-                val trunk = snapshot.trunkOpen
-                if (trunk == null) {
-                    remove(StatusMirrorKeys.KEY_TRUNK)
-                } else {
-                    putInt(StatusMirrorKeys.KEY_TRUNK, if (trunk) 1 else 0)
-                }
-                val window = snapshot.windowOpen
-                if (window == null) {
-                    remove(StatusMirrorKeys.KEY_WINDOW)
-                } else {
-                    putInt(StatusMirrorKeys.KEY_WINDOW, if (window) 1 else 0)
-                }
-                val sentry = snapshot.sentryOn
-                if (sentry == null) {
-                    remove(StatusMirrorKeys.KEY_SENTRY)
-                } else {
-                    putInt(StatusMirrorKeys.KEY_SENTRY, if (sentry) 1 else 0)
-                }
-            }
-        }
+        // effect 只属于展示层。**不把 effect 应用后的控制字段写回基础快照**：
+        // 否则 20 秒后 effect 过期，乐观推断仍留在原始遥测里，下一次控车的
+        // preState 会把“上一次指令的推断”当成“这次指令前的真实状态”。
+        // 需要持续展示新状态时，等下一次真实车况刷新；这里宁可短暂回旧值，也不污染证据。
         StatusSnapshotStore.invalidate()
     }
 

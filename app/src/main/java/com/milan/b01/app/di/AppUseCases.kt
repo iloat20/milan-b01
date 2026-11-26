@@ -9,7 +9,6 @@ import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.StatusCache
-import com.milan.b01.data.TripHistoryRepository
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.domain.AdjudicateUncertainCommandsUseCase
 import com.milan.b01.domain.BackgroundTasks
@@ -40,7 +39,6 @@ class AppUseCases private constructor(private val application: Application) {
     val session: SessionRepository by lazy { SessionRepository(application) }
     val settings: SettingsRepository by lazy { SettingsRepository(application) }
     val history: HistoryRepository by lazy { HistoryRepository(application) }
-    val tripHistory: TripHistoryRepository by lazy { TripHistoryRepository(application) }
     val vehicles: VehicleRepository by lazy { VehicleRepository(session) }
     val statusCache: StatusCache by lazy { StatusCache(application) }
     val opPassword: OpPasswordStore by lazy { OpPasswordStore(application) }
@@ -91,7 +89,6 @@ class AppUseCases private constructor(private val application: Application) {
             session,
             opPassword,
             history,
-            tripHistory,
             controlQueue,
             statusCache,
             backgroundTasks,
@@ -99,9 +96,9 @@ class AppUseCases private constructor(private val application: Application) {
         )
     }
 
-    /** 清空本地缓存：车况快照 + 历史采样 + 本机行程。 */
+    /** 清空本地缓存：车况快照 + 本地采样历史。 */
     val clearCache: ClearCacheUseCase by lazy {
-        ClearCacheUseCase(statusCache, history, tripHistory, surfaceNotifier)
+        ClearCacheUseCase(statusCache, history, surfaceNotifier)
     }
 
     /** 后台与小组件用的车况刷新：每次都推，窗口 0；UseCase 无状态，共享一个实例即可。 */

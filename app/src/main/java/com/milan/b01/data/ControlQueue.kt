@@ -41,6 +41,8 @@ class ControlQueue(
                 status = ControlQueueStatus.PENDING,
                 retryCount = 0,
                 preState = preState,
+                preStateSource = preStateSourceOf(preState) ?: ControlPreStateSource.UNKNOWN,
+                expiresAtMs = ControlCommandTtl.expiresAt(command.label, nowMs),
             ),
         )
         // 行与账本分开写；账本写入失败时 Worker 会按“无会话归属”取消该行，不会误发。
@@ -62,10 +64,59 @@ class ControlQueue(
         preState: String? = null,
     ): Boolean {
         if (id <= 0) return false
-        return dao.setStarted(id, ControlQueueStatus.RUNNING, nowMs, preState) > 0
+        return dao.setStarted(
+            id = id,
+            status = ControlQueueStatus.RUNNING,
+            startedAtMs = nowMs,
+            preState = preState,
+            preStateSource = preStateSourceOf(preState),
+            nowMs = nowMs,
+        ) > 0
+    }
+
+    /**
+     * 只有从原始遥测读出的具体 MATCH/MISMATCH 才算 RAW；`UNKNOWN`/null 都只能标记 UNKNOWN。
+     *
+     * 数据层不 import domain：这里用协议值字符串做映射，避免 data→domain 的反向依赖。
+     * markRunning 传 null 表示“不覆盖入队时已记下的来源”。
+     */
+    private fun preStateSourceOf(preState: String?): String? = when (preState) {
+        "MISMATCH", "MATCH" -> ControlPreStateSource.RAW
+        "UNKNOWN" -> ControlPreStateSource.UNKNOWN
+        null -> null
+        else -> ControlPreStateSource.UNKNOWN
     }
 
     suspend fun find(id: Long): PendingControlCommand? = if (id > 0) dao.findById(id) else null
+
+    suspend fun status(id: Long): String? = find(id)?.status
+
+    /** 只有尚未 claim 的 PENDING 行才会过期；RUNNING 可能已经下发，不能按 TTL 取消。 */
+    fun isExpired(row: PendingControlCommand, nowMs: Long = System.currentTimeMillis()): Boolean =
+        row.status == ControlQueueStatus.PENDING && row.expiresAtMs <= nowMs
+
+    /**
+     * 把单条已过期的 PENDING 行转 EXPIRED。
+     *
+     * 使用条件 UPDATE，而不是无条件 `markFinished`：如果 Worker 刚好在同一时刻 claim 成
+     * RUNNING，这里必须放弃，不能把一条可能已下发的指令改成“过期未下发”。
+     */
+    suspend fun expireIfPending(id: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (id <= 0) return false
+        val changed = dao.expireIfPending(id, nowMs) > 0
+        if (changed) sessionLedger.forget(id)
+        return changed
+    }
+
+    /** 按 VIN 收口所有已过期的 PENDING 行；返回真正被改写的条数。 */
+    suspend fun expirePending(vin: String, nowMs: Long = System.currentTimeMillis()): Int {
+        val rows = dao.expiredPending(vin, nowMs)
+        var expired = 0
+        for (row in rows) {
+            if (expireIfPending(row.id, nowMs)) expired++
+        }
+        return expired
+    }
 
     /**
      * 新进程启动时调用一次：上一进程遗留的 RUNNING 行不会再有终态写入，转 UNCERTAIN
@@ -124,12 +175,20 @@ class ControlQueue(
     /**
      * 一次真实发送失败后的重试计数；只有 Worker 真正执行过才调用。
      *
-     * @return true 表示已经达到上限并落 FAILED，调用方不要再 `Result.retry()`。
+     * @return true 表示已经离开 PENDING（达到上限转 FAILED，或超过硬 TTL 转 EXPIRED），
+     * 调用方不要再 `Result.retry()`。
      */
-    suspend fun markRetry(id: Long, maxRetry: Int = MAX_RETRY): Boolean {
+    suspend fun markRetry(
+        id: Long,
+        maxRetry: Int = MAX_RETRY,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
         if (id <= 0) return true
-        dao.markRetry(id, maxRetry)
-        return find(id)?.status == ControlQueueStatus.FAILED
+        val updated = dao.markRetry(id, maxRetry, nowMs)
+        // 0 行表示行已被另一条路径取消/删除，或已不在 PENDING/RUNNING：
+        // 这轮 Work 已经没有可推进的对象，必须显式结束，不能再 Result.retry() 空转。
+        if (updated == 0) return true
+        return find(id)?.status != ControlQueueStatus.PENDING
     }
 
     /**
@@ -148,8 +207,9 @@ class ControlQueue(
         vin: String,
         expectedEpoch: Long,
         maxRetry: Int = MAX_RETRY,
+        nowMs: Long = System.currentTimeMillis(),
     ): Int {
-        val rows = dao.exhaustedPending(vin, maxRetry)
+        val rows = dao.exhaustedPending(vin, maxRetry, nowMs)
         var currentFailures = 0
         for (row in rows) {
             if (sessionEpoch(row.id) != expectedEpoch) {
@@ -166,13 +226,21 @@ class ControlQueue(
         vin: String,
         maxRetry: Int = MAX_RETRY,
         limit: Int = 1,
-    ): List<PendingControlCommand> = dao.pendingForReplay(vin, maxRetry, limit)
+        nowMs: Long = System.currentTimeMillis(),
+    ): List<PendingControlCommand> = dao.pendingForReplay(vin, maxRetry, limit, nowMs)
 
-    suspend fun activeCount(vin: String): Int = dao.activeCount(vin)
+    suspend fun activeCount(
+        vin: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int = dao.activeCount(vin, nowMs)
 
-    /** 后入队的 Worker 是否必须给更早的活动行让路。 */
-    suspend fun earlierActiveCount(vin: String, id: Long, createdAt: Long): Int =
-        dao.earlierActiveCount(vin, id, createdAt)
+    /** 后入队的 Worker 是否必须给更早的活动行让路；已过期的 PENDING 不算活动行。 */
+    suspend fun earlierActiveCount(
+        vin: String,
+        id: Long,
+        createdAt: Long,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int = dao.earlierActiveCount(vin, id, createdAt, nowMs)
 
     /** 真正在途（不含 PENDING）的数量：用于判断是否还有可能已经下发的指令。 */
     suspend fun inFlightCount(vin: String): Int = dao.inFlightCount(vin)

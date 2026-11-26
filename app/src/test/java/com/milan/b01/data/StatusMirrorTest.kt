@@ -47,7 +47,53 @@ class StatusMirrorTest {
     }
 
     @Test
-    fun `confirmed unlock persists control state but leaves other fields alone`() {
+    fun `queued marker uses the queue ttl instead of a fixed two minutes`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", soc = 50, updatedAtMs = 1_000L))
+        StatusMirror.queueControl(context, "上锁", "VIN-A", ttlMs = 30L * 60_000)
+        val prefs = context.getSharedPreferences(StatusMirror.PREFS, Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        // 已排队 3 分钟：固定 2 分钟 TTL 会让文案消失，但队列行（30 分钟）还在。
+        prefs.edit()
+            .putLong("control_queued_at@VIN-A", now - 3 * 60_000)
+            .putLong("control_queued_until@VIN-A", now + 20 * 60_000)
+            .commit()
+        StatusMirror.warm(context)
+        assertEquals("上锁", StatusMirror.peek(context)?.queuedLabel)
+
+        prefs.edit()
+            .putLong("control_queued_until@VIN-A", now - 1_000)
+            .commit()
+        StatusMirror.warm(context)
+        assertNull(StatusMirror.peek(context)?.queuedLabel)
+    }
+
+    @Test
+    fun `error for the same vin keeps the last status`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", soc = 50, updatedAtMs = 1_000L))
+        StatusMirror.writeError(context, "读取车况失败", 2_000L, expectedVin = "VIN-A")
+
+        val snapshot = StatusMirror.peek(context)
+        assertEquals("VIN-A", snapshot?.vin)
+        assertEquals(50, snapshot?.soc)
+        assertEquals("读取车况失败", snapshot?.error)
+    }
+
+    @Test
+    fun `error never attaches to a different or unknown vin`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", soc = 50, updatedAtMs = 1_000L))
+
+        // 目标解析到 B 车时，A 车的最后状态不能继续展示在 B 的错误下面。
+        StatusMirror.writeError(context, "读取车况失败", 2_000L, expectedVin = "VIN-B")
+        assertNull(StatusMirror.peek(context))
+
+        // 目标都没解析出来（expectedVin=null）同样不能保留上一台车的状态。
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", soc = 50, updatedAtMs = 3_000L))
+        StatusMirror.writeError(context, "账号下没有可用的车辆", 4_000L)
+        assertNull(StatusMirror.peek(context))
+    }
+
+    @Test
+    fun `confirmed unlock is display only and never rewrites observed telemetry`() {
         StatusMirror.write(
             context,
             StatusSnapshot(locked = true, soc = 50, rangeKm = 300, updatedAtMs = 1_000L),
@@ -55,18 +101,20 @@ class StatusMirrorTest {
 
         StatusMirror.noteSuccess(context, "解锁")
 
-        // effect 有效期内先显示乐观值。
+        // effect 有效期内展示层显示乐观值，但原始遥测仍是上锁。
         assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals(true, StatusMirror.peekObserved(context)?.locked)
         assertEquals(50, StatusMirror.peek(context)?.soc)
         assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
 
-        // 模拟 20 秒 effect 过期：控制字段已经写进快照，不再闪回“已上锁”；
-        // SOC/续航没有被这次控车刷新改写；控车时间仍保留，供小组件显示“控车 HH:mm”。
+        // 模拟 20 秒 effect 过期：展示层必须回落到原始遥测（已上锁），不能把上一次
+        // 指令的乐观推断永久写进基础快照；SOC/续航/控车时间保持不变。
         context.getSharedPreferences(StatusMirror.PREFS, Context.MODE_PRIVATE).edit()
             .putLong("control_effect_at", 0L)
             .commit()
         StatusMirror.warm(context)
-        assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+        assertEquals(true, StatusMirror.peekObserved(context)?.locked)
         assertEquals(50, StatusMirror.peek(context)?.soc)
         assertEquals(300, StatusMirror.peek(context)?.rangeKm)
         assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
@@ -157,9 +205,10 @@ class StatusMirrorTest {
     fun `stale queued marker expires too`() {
         StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
         StatusMirror.queueControl(context, "上锁")
-
+        val staleAt = System.currentTimeMillis() - 3 * 60_000L
         context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit()
-            .putLong("control_queued_at", System.currentTimeMillis() - 3 * 60_000L)
+            .putLong("control_queued_at", staleAt)
+            .putLong(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, ""), staleAt)
             .commit()
         StatusMirror.warm(context)
 

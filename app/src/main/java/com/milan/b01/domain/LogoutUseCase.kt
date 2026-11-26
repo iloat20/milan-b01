@@ -5,7 +5,7 @@ import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
-import com.milan.b01.data.TripHistoryRepository
+import com.milan.b01.protocol.MilanInflight
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -21,7 +21,6 @@ class LogoutUseCase(
     private val session: SessionRepository,
     private val opPassword: OpPasswordStore,
     private val history: HistoryRepository,
-    private val tripHistory: TripHistoryRepository,
     private val queue: ControlQueue,
     private val statusCache: StatusCache,
     private val backgroundTasks: BackgroundTasks,
@@ -30,13 +29,13 @@ class LogoutUseCase(
 
     suspend fun execute() {
         backgroundTasks.cancelStatusRefresh()
-        // 先撤控车 Work，再清队列：只清表不撤 Work 的话，已经排队的 Worker 仍可能启动，
-        // 拿旧账号的密码去发一条已从表里删掉的指令。
+        // 先撤控车 Work，再取消已经在 OkHttp 队列/阻塞读写中的 Call，最后清队列：
+        // 只清表不撤在途请求的话，发送段仍可能把旧账号的指令送到车端。
         backgroundTasks.cancelAllControl()
+        MilanInflight.cancelAll()
         withContext(Dispatchers.IO) {
             ignoreFailure { opPassword.clear() }
             ignoreFailure { history.clear() }
-            ignoreFailure { tripHistory.clear() }
             // 队列里可能还躺着“未下发”的指令；换账号后补发旧账号的控车指令是危险的。
             ignoreFailure { queue.clear() }
             // SharedPreferences 首次 getSharedPreferences 会读磁盘，不能在主线程做。

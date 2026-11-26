@@ -2,6 +2,8 @@ package com.milan.b01.data
 
 import android.content.Context
 import androidx.core.content.edit
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * 队列行所属的登录代次。
@@ -18,9 +20,17 @@ internal class ControlQueueSessionLedger(context: Context) {
     private val prefs = context.applicationContext
         .getSharedPreferences("control_queue_sessions", Context.MODE_PRIVATE)
 
-    fun remember(pendingId: Long, sessionEpoch: Long) {
+    /**
+     * 必须先于 WorkManager 入队完成磁盘落盘。
+     *
+     * `apply` 只保证写进进程内存，进程紧接着被杀时账本会缺失，Worker 只能把这条
+     * 可能合法的指令当“旧会话”取消。这里用 `commit=true` 并切到 IO，不阻塞主线程。
+     */
+    suspend fun remember(pendingId: Long, sessionEpoch: Long) {
         if (pendingId <= 0) return
-        prefs.edit { putLong(key(pendingId), sessionEpoch) }
+        withContext(Dispatchers.IO) {
+            prefs.edit(commit = true) { putLong(key(pendingId), sessionEpoch) }
+        }
     }
 
     /** 老行/写入失败返回 null；调用方必须按“不属于当前会话”处理。 */
@@ -30,13 +40,18 @@ internal class ControlQueueSessionLedger(context: Context) {
         return epoch.takeIf { it != NO_EPOCH }
     }
 
-    fun forget(pendingId: Long) {
+    /** 终态/过期后删除账本；同步落盘，避免进程退出后留下孤立 epoch。 */
+    suspend fun forget(pendingId: Long) {
         if (pendingId <= 0) return
-        prefs.edit { remove(key(pendingId)) }
+        withContext(Dispatchers.IO) {
+            prefs.edit(commit = true) { remove(key(pendingId)) }
+        }
     }
 
-    fun clear() {
-        prefs.edit { clear() }
+    suspend fun clear() {
+        withContext(Dispatchers.IO) {
+            prefs.edit(commit = true) { clear() }
+        }
     }
 
     private fun key(pendingId: Long) = "pending_$pendingId"

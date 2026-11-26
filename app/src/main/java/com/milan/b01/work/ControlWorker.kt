@@ -3,6 +3,7 @@ package com.milan.b01.work
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventOutcome
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
@@ -115,6 +116,15 @@ class ControlWorker(
         expectedAccountId = ownerSession.accountId
         expectedVehicleId = row.vehicleId
         expectedSessionEpoch = queuedEpoch
+        // 硬 TTL：入队后可能被 Doze 压了很久，直到网络恢复才轮到本 Worker。
+        // 到期的 PENDING 不能再进入发送段；只落 EXPIRED，不写车端事件。
+        if (queue.isExpired(row)) {
+            if (queue.expireIfPending(pendingId)) {
+                mirrorWritesAllowed = currentSessionStillExpected()
+                finish("排队已过期，未下发", row.vehicleId, failed = true)
+            }
+            return Result.success()
+        }
         // 正常 Worker 不会重复进入同一条 RUNNING；能在这里看到它，说明上一轮执行已经中断
         // （进程被杀/Work 被停）。超过阈值的孤儿行先转 UNCERTAIN，避免永久占住 activeCount；
         // 新鲜 RUNNING 仍直接退出，交给正在执行的那一条。
@@ -187,16 +197,38 @@ class ControlWorker(
             }
             val startedAtMs = System.currentTimeMillis()
             issuedAtMs = startedAtMs
-            // 更新版本留下的并行 Work 可能同时被系统拉起：后入队的这条必须让路。
-            // 早行即使还只是 PENDING，也说明它排在前面；等它执行/裁决后再由 Replay 捡起本条。
-            if (queue.earlierActiveCount(row.vehicleId, pendingId, row.createdAt) > 0) {
+            // 等锁期间可能已经过了 TTL；必须在 claim 前再看一版最新行。
+            val latestRow = queue.find(pendingId) ?: return@withLock Result.success()
+            if (latestRow.status != ControlQueueStatus.PENDING) {
                 return@withLock Result.success()
+            }
+            if (queue.isExpired(latestRow, startedAtMs)) {
+                if (queue.expireIfPending(pendingId, startedAtMs)) {
+                    mirrorWritesAllowed = currentSessionStillExpected()
+                    finish("排队已过期，未下发", latestRow.vehicleId, failed = true)
+                }
+                return@withLock Result.success()
+            }
+            // 更新版本留下的并行 Work 可能同时被系统拉起：后入队的这条必须让路。
+            // 早行即使还只是 PENDING，也说明它排在前面；返回 retry 让 WorkManager
+            // 在退避后重新调度本条，而不是 success 后把行永久留在 PENDING。
+            if (queue.earlierActiveCount(row.vehicleId, pendingId, row.createdAt, startedAtMs) > 0) {
+                return@withLock Result.retry()
             }
             // 入队时的 preState 可能已经隔了几分钟；Doze 刚恢复/用户切车回来时，
             // 进入执行前必须用当前镜像重算一次，否则 MATCH/MISMATCH 的因果证据会失真。
             sendPreState = preStateNow(command.label, row.vehicleId)
             // 原子 claim：同一行被两个 Worker 抢到时，只有一个能拿到执行权。
             if (!queue.markRunning(pendingId, startedAtMs, sendPreState)) {
+                // claim 失败可能是被另一个 Worker 抢走，也可能是刚好过期。
+                // 只有后者可以转 EXPIRED；RUNNING 不能在这里被改成“未下发”。
+                val afterClaim = queue.find(pendingId)
+                if (afterClaim != null && queue.isExpired(afterClaim, System.currentTimeMillis())) {
+                    if (queue.expireIfPending(pendingId, System.currentTimeMillis())) {
+                        mirrorWritesAllowed = currentSessionStillExpected()
+                        finish("排队已过期，未下发", row.vehicleId, failed = true)
+                    }
+                }
                 return@withLock Result.success()
             }
 
@@ -319,22 +351,31 @@ class ControlWorker(
         failure: ControlFailure,
     ): Result {
         val exhausted = queue.markRetry(pendingId)
+        val retryRow = queue.find(pendingId)
         if (exhausted) {
+            val expired = retryRow?.status == ControlQueueStatus.EXPIRED
             if (mirrorWritesAllowed) {
-                events.recordBestEffort(
-                    pendingId,
-                    vehicleId,
-                    label,
-                    ControlEventOutcome.FAILED,
-                    atMs = issuedAtMs,
-                )
-                finish(failure.userMessage, vehicleId, failed = true)
+                if (expired) {
+                    finish("排队已过期，未下发", vehicleId, failed = true)
+                } else {
+                    events.recordBestEffort(
+                        pendingId,
+                        vehicleId,
+                        label,
+                        ControlEventOutcome.FAILED,
+                        atMs = issuedAtMs,
+                    )
+                    finish(failure.userMessage, vehicleId, failed = true)
+                }
             }
             return Result.failure()
         }
         // 回到"已排队"：下一轮 Worker 会在网络可用时重新执行；界面不能显示成失败。
         if (mirrorWritesAllowed) {
-            ignoreFailure { StatusMirror.queueControl(applicationContext, label, vehicleId) }
+            val ttlMs = retryRow?.let {
+                (it.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L)
+            } ?: ControlCommandTtl.ttlMs(label)
+            ignoreFailure { StatusMirror.queueControl(applicationContext, label, vehicleId, ttlMs) }
             ignoreFailure { SurfaceRefresher.refreshAll(applicationContext) }
         }
         return Result.retry()
@@ -384,7 +425,8 @@ class ControlWorker(
 
     /** 发送前的最新下发前状态；镜像缺失/属于另一台车时按 UNKNOWN，不允许“同态即成功”。 */
     private fun preStateNow(label: String, vehicleId: String): String {
-        val snapshot = runCatching { StatusMirror.peek(applicationContext) }.getOrNull()
+        // 只读原始遥测：展示层 effect 可能是上一条指令的乐观推断，不能当因果证据。
+        val snapshot = runCatching { StatusMirror.peekObserved(applicationContext) }.getOrNull()
         if (snapshot == null || snapshot.vin != vehicleId) return ControlPreState.UNKNOWN
         return ControlAdjudication.preStateOf(label, StatusMapper.fromSnapshot(snapshot, vehicleId))
     }

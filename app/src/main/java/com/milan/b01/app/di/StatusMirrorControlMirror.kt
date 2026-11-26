@@ -17,9 +17,12 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun peek(): StatusSnapshot? = StatusMirror.peek(context)
 
+    override fun peekObserved(): StatusSnapshot? = StatusMirror.peekObserved(context)
+
     override fun activeEffect(vin: String?): String? = StatusMirror.activeEffect(context, vin)
 
-    override fun queue(label: String, vin: String) = StatusMirror.queueControl(context, label, vin)
+    override fun queue(label: String, vin: String, ttlMs: Long) =
+        StatusMirror.queueControl(context, label, vin, ttlMs)
 
     override fun begin(label: String, vin: String) = StatusMirror.beginControl(context, label, vin)
 

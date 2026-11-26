@@ -35,8 +35,6 @@ data class StatusSample(
     override val charging: Boolean,
     override val rangeKm: Double?,
     override val odometerKm: Double?,
-    /** 写入这条采样时的电池容量；旧行为 null，用于避免改设置后追溯改写历史能量。 */
-    override val batteryKwh: Double? = null,
 ) : SampleView
 
 @Dao
@@ -55,256 +53,6 @@ interface StatusSampleDao {
     suspend fun deleteOlderThan(beforeMs: Long)
 
     @Query("DELETE FROM status_samples")
-    suspend fun clear()
-}
-
-/**
- * 行程采样点：比 [StatusSample] 更密（行驶 30 秒一条），只保留电压/电流/车速/经纬度这些
- * “重建行程需要、但充电统计不需要”的事实。
- *
- * 单独一张表的原因：`status_samples` 的写入节流是 5 分钟/30 分钟，用它算最高车速和
- * 电压×电流积分会严重失真；把行程采样塞进去又会让 90 天的充电曲线膨胀数倍。
- */
-@Entity(
-    tableName = "trip_samples",
-    indices = [Index(value = ["vin", "atMs"])],
-)
-data class TripSampleEntity(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val vin: String,
-    val atMs: Long,
-    val speedKmh: Double? = null,
-    val soc: Double? = null,
-    val rangeKm: Double? = null,
-    val odometerKm: Double? = null,
-    val packVoltageV: Double? = null,
-    val packCurrentA: Double? = null,
-    val latitude: Double? = null,
-    val longitude: Double? = null,
-    val charging: Boolean,
-    val gear: String? = null,
-)
-
-@Dao
-interface TripSampleDao {
-
-    @Insert
-    suspend fun insert(sample: TripSampleEntity)
-
-    @Query("SELECT * FROM trip_samples WHERE vin = :vin ORDER BY atMs DESC LIMIT 1")
-    suspend fun latest(vin: String): TripSampleEntity?
-
-    @Query("SELECT * FROM trip_samples WHERE vin = :vin AND atMs >= :sinceMs ORDER BY atMs ASC")
-    suspend fun since(vin: String, sinceMs: Long): List<TripSampleEntity>
-
-    @Query("DELETE FROM trip_samples WHERE atMs < :beforeMs")
-    suspend fun deleteOlderThan(beforeMs: Long)
-
-    @Query("DELETE FROM trip_samples")
-    suspend fun clear()
-}
-
-/**
- * 指令状态机：只允许 待执行 → 执行中 → 终态，终态不再回到 PENDING。
- *
- * `UNCERTAIN` 是这一版新增的"待裁决态"：进程/系统把 Worker 杀掉时，指令**可能已经发到车上**，
- * 写 `CANCELLED` 等于向用户撒谎（说了"没执行"，实际可能已执行）。它停在 UNCERTAIN，
- * 由下一次车况快照来裁决（见 [com.milan.b01.domain.ControlAdjudication]）。
- *
- * `EXECUTED` 与 `SUCCEEDED` 分开是有意的：前者是"没有回执，但遥测确认了"，后者是"拿到了成功回执"。
- * 两者在界面上一律显示为"已执行"，但在排查"到底有没有下发成功"时是不同的证据。
- *
- * `SENT_UNCONFIRMED` 是"已知发出/受理，但没拿到执行证据"：网关收下了、车辆还没回执，
- * 或服务端压根没返回 msgID。**它不能被当成成功**，界面显示"已发出，待车辆确认"，
- * 由下一次车况快照裁决；它也不进重放集合——可能已经执行，补发就是第二次下发。
- *
- * `UNVERIFIED` 是它的终态之一：鸣笛、解锁充电枪这类没有可对照遥测的指令，
- * 窗口耗尽也证明不了执行，只能诚实地说"无法确认"，而不是判失败。
- *
- * `CANCELLED` 保留但不再写入：老版本留下的行还在表里，枚举值不能删。
- */
-object ControlQueueStatus {
-    const val PENDING = "PENDING"
-    const val RUNNING = "RUNNING"
-    const val SUCCEEDED = "SUCCEEDED"
-    const val EXECUTED = "EXECUTED"
-    const val SENT_UNCONFIRMED = "SENT_UNCONFIRMED"
-    const val UNCERTAIN = "UNCERTAIN"
-    const val FAILED = "FAILED"
-    const val UNVERIFIED = "UNVERIFIED"
-    const val CANCELLED = "CANCELLED"
-
-    val TERMINAL = listOf(SUCCEEDED, EXECUTED, FAILED, CANCELLED, UNVERIFIED)
-
-    /** 还没有结论的行（界面据此判断"有指令在途/待裁决"）。 */
-    val ACTIVE = listOf(PENDING, RUNNING, UNCERTAIN, SENT_UNCONFIRMED)
-}
-
-/**
- * 一条待下发的控车指令。
- *
- * 为什么需要它：系统入口（小组件、磁贴）只把指令丢给 WorkManager 就返回了，
- * 进程可能在 Worker 真正开始前被杀。没有这张表，"用户点了解锁、车没反应"这件事
- * 在本地没有任何痕迹，也没法补发；有了它，回前台/定时任务时能按原 id 重放。
- *
- * `commandType` 存的是指令名（[com.milan.b01.protocol.ControlCommands] 的 label），
- * 不存 cmdid+state：指令表在 :core 里是唯一事实来源，表里再存一份 JSON 只会多一份会过期的真相。
- *
- * `createdAt` 是**入队**时间，`startedAtMs` 是**真正开始下发**的时间（Worker 置 RUNNING 时写）。
- * 裁决窗口必须从后者算：入队后可能被 Doze 压了半小时才执行，用 createdAt 起算会让一条刚被取消
- * 的指令立刻"超时判失败"。
- *
- * `(status, createdAt)` 索引服务于唯一的读路径——"取所有 PENDING 按时间升序"。
- */
-@Entity(
-    tableName = "pending_control",
-    indices = [Index(value = ["status", "createdAt"])],
-)
-data class PendingControlCommand(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0,
-    val commandType: String,
-    val vehicleId: String,
-    val createdAt: Long,
-    val status: String = ControlQueueStatus.PENDING,
-    val retryCount: Int = 0,
-    /** 开始下发的时刻；老行（迁移前）为 null，裁决时退回 [createdAt]。 */
-    val startedAtMs: Long? = null,
-    /** 下发前该指令目标状态：MATCH/MISMATCH/UNKNOWN；用于证明“本指令造成变化”。 */
-    val preState: String? = null,
-)
-
-@Dao
-interface PendingControlCommandDao {
-
-    @Insert
-    suspend fun insert(command: PendingControlCommand): Long
-
-    /** 状态流转：Worker 真正开始执行时 RUNNING，结束时写终态。 */
-    @Query("UPDATE pending_control SET status = :status WHERE id = :id")
-    suspend fun setStatus(id: Long, status: String)
-
-    /**
-     * 开始执行：同时记下 `startedAtMs`。
-     *
-     * `WHERE status = 'PENDING'` 是并发闸门：WorkManager 重投递同一行时，
-     * 第二次 `markRunning` 必须返回 0，不能再发一遍。
-     */
-    @Query(
-        "UPDATE pending_control SET status = :status, startedAtMs = :startedAtMs, " +
-            "preState = COALESCE(:preState, preState) WHERE id = :id AND status = 'PENDING'",
-    )
-    suspend fun setStarted(id: Long, status: String, startedAtMs: Long, preState: String?): Int
-
-    /**
-     * 进程启动时回收上一进程遗留的 RUNNING 行。
-     *
-     * 新进程启动即证明上一进程的 Worker 已经不存在；这些行既不在重放集合里，也不会再有人
-     * 写终态。统一转 UNCERTAIN：不重发（可能已经下发），等下一份车况裁决，避免永久占着
-     * activeCount 把后续控车全部挡住。
-     *
-     * 只恢复 **本进程启动之前** 已经开始的行：Application.onCreate 里这次修复是异步的，
-     * WorkManager 完全可能在同一进程里先拉起一个新 Worker 并把它写成 RUNNING；若按
-     * “所有 RUNNING”恢复，会把正在执行的这条误标成 UNCERTAIN。
-     */
-    @Query("UPDATE pending_control SET status = 'UNCERTAIN' WHERE status = 'RUNNING' AND (startedAtMs IS NULL OR startedAtMs < :beforeMs)")
-    suspend fun recoverRunningOnProcessStart(beforeMs: Long): Int
-
-    /** 与 [recoverRunningOnProcessStart] 同一筛选条件，供启动恢复同步更新展示镜像。 */
-    @Query("SELECT * FROM pending_control WHERE status = 'RUNNING' AND (startedAtMs IS NULL OR startedAtMs < :beforeMs)")
-    suspend fun runningStartedBefore(beforeMs: Long): List<PendingControlCommand>
-
-    @Query("SELECT * FROM pending_control WHERE id = :id")
-    suspend fun findById(id: Long): PendingControlCommand?
-
-    /** 待裁决的行：按车架号过滤，避免拿 B 车门锁状态给 A 车结案。 */
-    @Query(
-        "SELECT * FROM pending_control WHERE vehicleId = :vin " +
-            "AND status IN ('UNCERTAIN','SENT_UNCONFIRMED') ORDER BY createdAt ASC LIMIT :limit",
-    )
-    suspend fun awaitingAdjudication(vin: String, limit: Int): List<PendingControlCommand>
-
-    @Query(
-        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND status IN ('UNCERTAIN','SENT_UNCONFIRMED')",
-    )
-    suspend fun awaitingAdjudicationCount(vin: String): Int
-
-    /** 仅 `UNCERTAIN`：老的"进程被杀"路径仍按这个口径统计。 */
-    @Query(
-        "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'UNCERTAIN' " +
-            "ORDER BY createdAt ASC LIMIT :limit",
-    )
-    suspend fun uncertain(vin: String, limit: Int): List<PendingControlCommand>
-
-    @Query("SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND status = 'UNCERTAIN'")
-    suspend fun uncertainCount(vin: String): Int
-
-    /**
-     * 一次发送失败后的重试计数。
-     *
-     * 只有真正执行过并失败才 +1；Work 被系统延后/未启动不消耗次数。
-     * 达到上限时直接落 FAILED，避免 PENDING 永久卡在表里。
-     */
-    @Query(
-        "UPDATE pending_control SET retryCount = retryCount + 1, " +
-            "status = CASE WHEN retryCount + 1 >= :maxRetry THEN 'FAILED' ELSE 'PENDING' END " +
-            "WHERE id = :id AND status IN ('PENDING','RUNNING')",
-    )
-    suspend fun markRetry(id: Long, maxRetry: Int): Int
-
-    @Query(
-        "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
-            "AND retryCount >= :maxRetry ORDER BY createdAt ASC",
-    )
-    suspend fun exhaustedPending(vin: String, maxRetry: Int): List<PendingControlCommand>
-
-    @Query(
-        "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
-            "AND retryCount < :maxRetry ORDER BY createdAt ASC LIMIT :limit",
-    )
-    suspend fun pendingForReplay(vin: String, maxRetry: Int, limit: Int): List<PendingControlCommand>
-
-    @Query(
-        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND status IN ('PENDING','RUNNING','UNCERTAIN','SENT_UNCONFIRMED')",
-    )
-    suspend fun activeCount(vin: String): Int
-
-    /**
-     * 是否已有更早入队、但仍活动的指令。后入队的 Worker 看到它就必须让路：
-     * 非幂等动作不能因为 WorkManager 并行调度而“后发先至”。
-     */
-    @Query(
-        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND id != :id " +
-            "AND status IN ('PENDING','RUNNING','UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND (createdAt < :createdAt OR (createdAt = :createdAt AND id < :id))",
-    )
-    suspend fun earlierActiveCount(vin: String, id: Long, createdAt: Long): Int
-
-    @Query(
-        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND status IN ('RUNNING','UNCERTAIN','SENT_UNCONFIRMED')",
-    )
-    suspend fun inFlightCount(vin: String): Int
-
-    @Query("SELECT * FROM pending_control ORDER BY createdAt ASC")
-    suspend fun all(): List<PendingControlCommand>
-
-    /**
-     * 终态行只留一小段时间用于排查，之后清掉，避免表无限增长。
-     *
-     * `UNCERTAIN` / `SENT_UNCONFIRMED` 也在清理集合里：它们是"等下一次车况来裁决"的中间态，
-     * 正常情况下几分钟内就会被裁决掉；留了 7 天还没人来裁决，说明这台机器再也不会刷新车况了，
-     * 留着只会让按钮永远置灰。
-     */
-    @Query(
-        "DELETE FROM pending_control " +
-            "WHERE status IN ('SUCCEEDED','EXECUTED','FAILED','CANCELLED','UNVERIFIED','UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND createdAt < :beforeMs",
-    )
-    suspend fun deleteFinishedBefore(beforeMs: Long)
-
-    @Query("DELETE FROM pending_control")
     suspend fun clear()
 }
 
@@ -351,16 +99,14 @@ interface ControlEventDao {
 }
 
 @Database(
-    entities = [StatusSample::class, PendingControlCommand::class, ControlEvent::class, TripSampleEntity::class],
-    version = 7,
+    entities = [StatusSample::class, PendingControlCommand::class, ControlEvent::class],
+    version = 10,
     exportSchema = true,
 )
 
 abstract class MilanDatabase : RoomDatabase() {
 
     abstract fun samples(): StatusSampleDao
-
-    abstract fun tripSamples(): TripSampleDao
 
     abstract fun pendingCommands(): PendingControlCommandDao
 
@@ -460,12 +206,12 @@ abstract class MilanDatabase : RoomDatabase() {
         }
 
         /**
-         * 6 → 7：新增行程采样表。
+         * 6 → 7：新增行程采样表（历史迁移）。
          *
+         * 这张表在 9→10 已被删除；保留这条迁移只为让 v6 老库能沿完整链升级到 v10。
          * 只 CREATE，不动 `status_samples` / `pending_control` / `control_events`：
-         * 老用户的充电与控车历史必须原样保留。SQL 与 [TripSampleEntity] 生成 schema
-         * 逐字对应（列顺序、NOT NULL、索引名），否则 Room 会抛
-         * `Migration didn't properly handle`。
+         * 老用户的充电与控车历史必须原样保留。SQL 必须与当时的实体 schema 逐字对应
+         * （列顺序、NOT NULL、索引名），否则 Room 会抛 `Migration didn't properly handle`。
          */
         private val MIGRATION_6_7 = object : Migration(6, 7) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -493,6 +239,77 @@ abstract class MilanDatabase : RoomDatabase() {
         }
 
         /**
+         * 7 → 8：给指令表加硬过期时刻。
+         *
+         * 老行没有 TTL，升级时统一补 5 分钟窗口：已经躺了很久的 PENDING 会在下一次
+         * Replay/Worker 检查时转 EXPIRED，而不是继续被补发。`@ColumnInfo(defaultValue = "0")`
+         * 与这里的 `DEFAULT 0` 对齐，避免 Room 在打开数据库时因 schema 默认值不一致报错。
+         */
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `pending_control` ADD COLUMN `expiresAtMs` INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    "UPDATE `pending_control` SET `expiresAtMs` = `createdAt` + " +
+                        "${ControlCommandTtl.DEFAULT_TTL_MS} WHERE `expiresAtMs` = 0",
+                )
+            }
+        }
+
+        /**
+         * 8 → 9：给 `preState` 增加证据来源。
+         *
+         * 老行只有 `preState`，没有来源信息：统一标 UNKNOWN，绝不把无法证明来源的旧值
+         * 反推成 RAW。已有具体值的行也不回填 RAW，因为无法确认当时读的是不是被 effect
+         * 污染过的展示快照；只有新版本从 [com.milan.b01.data.StatusSnapshotStore.peekObserved]
+         * 写出的行才带 RAW。
+         */
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `pending_control` ADD COLUMN `preStateSource` TEXT NOT NULL DEFAULT 'UNKNOWN'",
+                )
+            }
+        }
+
+        /**
+         * 9 → 10：删除两个“有 schema、无生产写入/读取”的字段与表。
+         *
+         * `status_samples.batteryKwh` 从 0.3.66 起就不再写入，统计也不使用；保留它只会让
+         * 后续误以为“历史能量可按记录容量追溯”。`trip_samples` 从未有生产写入，却保存了
+         * 经纬度列。两者都没有读取方，因此这里重建采样表并删除行程表；充电采样本身
+         * 原样保留，不能走破坏性迁移。
+         */
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `status_samples_new` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`vin` TEXT NOT NULL, " +
+                        "`atMs` INTEGER NOT NULL, " +
+                        "`soc` REAL NOT NULL, " +
+                        "`charging` INTEGER NOT NULL, " +
+                        "`rangeKm` REAL, " +
+                        "`odometerKm` REAL)",
+                )
+                db.execSQL(
+                    "INSERT INTO `status_samples_new` " +
+                        "(`id`, `vin`, `atMs`, `soc`, `charging`, `rangeKm`, `odometerKm`) " +
+                        "SELECT `id`, `vin`, `atMs`, `soc`, `charging`, `rangeKm`, `odometerKm` " +
+                        "FROM `status_samples`",
+                )
+                db.execSQL("DROP TABLE `status_samples`")
+                db.execSQL("ALTER TABLE `status_samples_new` RENAME TO `status_samples`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_status_samples_vin_atMs " +
+                        "ON `status_samples` (`vin`, `atMs`)",
+                )
+                db.execSQL("DROP TABLE IF EXISTS `trip_samples`")
+            }
+        }
+
+        /**
          * 全部迁移。抽成数组是为了让单测能用**真的** v2/v3 数据库文件验证升级路径：
          * 迁移一旦与实体定义对不上，Room 打开数据库时会直接抛
          * `Migration didn't properly handle`，而不是等用户升级后崩在启动。
@@ -505,6 +322,9 @@ abstract class MilanDatabase : RoomDatabase() {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
+                MIGRATION_8_9,
+                MIGRATION_9_10,
             )
 
         fun get(context: Context): MilanDatabase =

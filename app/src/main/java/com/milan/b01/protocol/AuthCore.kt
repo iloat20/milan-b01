@@ -144,6 +144,9 @@ internal class AuthCore(
 
     fun execute(stage: String, request: Request, control: Boolean = false): RawResponse = try {
         (if (control) controlTransport else transport).execute(request)
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        // 协程取消不是“网络失败”：不能包成 ApiException 让上层继续换主机/重试。
+        throw e
     } catch (e: Exception) {
         // DNS 解析失败 / 连接被拒绝 / 建连超时：请求必然没到服务端，可以安全地换主机再试。
         // 读超时（`SocketTimeoutException` 但不含 connect 语义）可能已经送达，不标记，调用方不会重发。

@@ -11,6 +11,9 @@ import java.util.concurrent.TimeUnit
  *
  * `retryOnConnectionFailure(false)`：控车接口不是幂等操作，"连接复用过程中悄悄重发"
  * 在业务层是不可接受的，重发只由 [VehicleRepository] 按 `notDelivered` 显式决定。
+ *
+ * `followRedirects/followSslRedirects = false`：自定义鉴权头与签名不能跟着 3xx 漂到另一台
+ * 主机；服务端确实需要跳转时，由调用方按新地址重新签名，而不是让 OkHttp 自动转发。
  */
 object MilanHttp {
 
@@ -21,6 +24,9 @@ object MilanHttp {
             .writeTimeout(20, TimeUnit.SECONDS)
             .callTimeout(40, TimeUnit.SECONDS)
             .retryOnConnectionFailure(false)
+            // 3xx 不自动跟随：默认会把 token/HMAC 头原样带到重定向目标。
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
     }
 
