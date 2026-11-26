@@ -1,21 +1,28 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-26 19:07（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.92-release.apk`）
+最后验证：2026-11-26 21:44（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.93-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.3.92` / `versionCode 95` |
-| 生成时 HEAD | `eb1b0e5` |
-| 发布清单 | `docs/releases/0.3.92.md`（APK 构建来源、Git、hash） |
+| 版本 | `0.3.93` / `versionCode 96` |
+| 生成时 HEAD | `f33eeb7` |
+| 发布清单 | `docs/releases/0.3.93.md`（APK 构建来源、Git、hash） |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **432 个，432 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 356（Robolectric） |
+| 单测 | **443 个，443 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 76（纯 JVM）+ `:app` 367（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.3.92-release.apk`，3,150,962 bytes，SHA-256 `b55b85ce890a9edc9f0b3c41060a75599508cf92403fbc3d1f01177d3dca4541` |
+| APK | `dist/MILAN-B01-0.3.93-release.apk`，3,155,242 bytes，SHA-256 `bc701c1eabb4da8b32667f478ba03662fa6f29894f2a26ca31f19fe5d100adf2` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+
+## 0.3.93 已验证的行为
+
+- **登录链路**：`LoginViewModel` 改为普通 `ViewModel`，入口收敛到 `LoginIntent`；短信、数美指纹、token 交换、会话落盘与车辆列表全部走 `AuthRepository`，数美只在 `SecurityGateway` 实现层。新增 8 个登录 ViewModel 用例与登录 UI 边界门禁。
+- **设计系统**：`MilanTheme` 增加语义色、`MilanTextSize` 与 `MilanMotion`；`ui/theme` 之外的颜色字面量与裸 `fontSize` 清零，并由 `DesignTokenUsageTest` 在每次全量测试中拦截。
+- **卡片尺寸**：手机页面水平留白收紧为 8dp，卡片外宽约 95.5%；`MilanRadius.card` 改为 6dp，首页提示条、数据页卡片与登录错误卡统一使用同一 token。
+- **测试**：`pwsh tools/verify.ps1` 为 core 76 + app 367 = 443 tests，lint 0。具体 APK 大小、SHA-256 与构建来源见 [`docs/releases/0.3.93.md`](releases/0.3.93.md)。
 
 ## 0.3.92 已验证的行为
 
