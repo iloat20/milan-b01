@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme.Milan" parent="android:style/Theme.Material.NoActionBar">
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- 公共部分；具体主题在这个基类上按 API 版本追加启动窗口属性。 -->
+    <style name="Theme.Milan.Base" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@color/milan_background</item>
         <item name="android:statusBarColor">@color/milan_background</item>
         <item name="android:navigationBarColor">@color/milan_background</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:windowLightNavigationBar">false</item>
+        <!-- API 27+ 属性；26 上系统会忽略，不影响渲染。 -->
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
+        <!-- 关掉系统给导航栏加的对比蒙层：纯黑底上它会变成一条浅色带，退出/切换时会"闪"。 -->
+        <item name="android:enforceNavigationBarContrast" tools:targetApi="29">false</item>
+        <item name="android:enforceStatusBarContrast" tools:targetApi="29">false</item>
     </style>
+
+    <style name="Theme.Milan" parent="Theme.Milan.Base" />
 </resources>

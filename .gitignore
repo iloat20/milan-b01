@@ -24,3 +24,21 @@ spike-test.err.log
 .probe-session.json
 release.log
 release.err.log
+
+# 构建/验证日志一律不进仓库：之前 build-agp9.log、build-latest.log 等零散文件漏在了根目录。
+*.log
+
+# 签名密钥库与口令一律不进仓库
+keystore/
+*.jks
+*.keystore
+
+# 发布产物与归档只留在本机 dist，不进仓库
+MILAN-B01-*.apk
+dist/
+
+# 截图/参考素材：只保留 docs/shots 顶层精选图，生成物与原始参考不进仓库
+docs/shots/icons/
+docs/shots/refs/
+docs/refs/
+.workbuddy/

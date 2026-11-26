@@ -1,0 +1,198 @@
+package com.milan.b01.data
+
+import android.content.Context
+import androidx.core.content.edit
+
+private val K = StatusMirrorKeys
+
+/**
+ * 车况快照的读写与内存缓存。
+ *
+ * 快照是"车现在是什么样"，与控车相位分开：[ControlPhaseStore] 写相位时会让这里的
+ * 缓存失效，下一次 [peek] 才会读到新相位。
+ *
+ * [peek] 必须是同步的：Quick Settings 的 TileService 与 Glance 的 RemoteViews
+ * 都只能同步取数，异步化会破坏首帧。因此这里用 SharedPreferences + 1 秒内存缓存，
+ * 而不是 DataStore。
+ */
+internal object StatusSnapshotStore {
+
+    private data class CacheEntry(val atMs: Long, val snapshot: StatusSnapshot?)
+
+    private val cacheLock = Any()
+
+    @Volatile
+    private var cacheEntry: CacheEntry? = null
+
+    /**
+     * 在进程启动的 IO 线程预热 SharedPreferences。
+     *
+     * [peek] 仍要在主线程同步取数；第一次 `getSharedPreferences` 会触发磁盘加载，
+     * 这里先把文件读进内存，后续磁贴/首页读到的就是内存里的同一份。
+     */
+    fun warm(context: Context) {
+        val prefs = K.prefs(context)
+        LegacyControlKeyMigrator.migrate(prefs)
+        prefs.all
+        invalidate()
+    }
+
+    /** 清空镜像（设置里的“清空本地缓存”）。 */
+    fun clear(context: Context) {
+        K.prefs(context).edit { clear() }
+        invalidate()
+    }
+
+    fun invalidate() {
+        synchronized(cacheLock) { cacheEntry = null }
+    }
+
+    fun write(context: Context, snapshot: StatusSnapshot) {
+        K.prefs(context).edit {
+            putString(K.KEY_NAME, snapshot.name)
+            putString(K.KEY_VIN, snapshot.vin)
+            putInt(K.KEY_SOC, snapshot.soc ?: -1)
+            putInt(K.KEY_RANGE, snapshot.rangeKm ?: -1)
+            putBoolean(K.KEY_CHARGING, snapshot.charging)
+            putInt(K.KEY_CHARGE_STATE, snapshot.chargeState ?: -1)
+            // 后备箱同样是三态：未知时删键，不要存 false 冒充"关着"。
+            val trunk = snapshot.trunkOpen
+            if (trunk == null) remove(K.KEY_TRUNK) else putInt(K.KEY_TRUNK, if (trunk) 1 else 0)
+            val ac = snapshot.acOn
+            if (ac == null) remove(K.KEY_AC_ON) else putInt(K.KEY_AC_ON, if (ac) 1 else 0)
+            val window = snapshot.windowOpen
+            if (window == null) remove(K.KEY_WINDOW) else putInt(K.KEY_WINDOW, if (window) 1 else 0)
+            val sentry = snapshot.sentryOn
+            if (sentry == null) remove(K.KEY_SENTRY) else putInt(K.KEY_SENTRY, if (sentry) 1 else 0)
+            val locked = snapshot.locked
+            if (locked == null) remove(K.KEY_LOCKED) else putInt(K.KEY_LOCKED, if (locked) 1 else 0)
+            putLong(K.KEY_UPDATED, snapshot.updatedAtMs)
+            // 明细用字符串存：null 就删键，避免用 0 冒充"没上报"。
+            snapshot.odometerKm?.let { putString(K.KEY_ODOMETER, it.toString()) } ?: remove(K.KEY_ODOMETER)
+            snapshot.insideTempC?.let { putString(K.KEY_INSIDE_TEMP, it.toString()) } ?: remove(K.KEY_INSIDE_TEMP)
+            snapshot.gear?.let { putString(K.KEY_GEAR, it) } ?: remove(K.KEY_GEAR)
+            snapshot.chargeRemainMinutes?.let { putString(K.KEY_REMAIN, it.toString()) } ?: remove(K.KEY_REMAIN)
+            snapshot.speedKmh?.let { putString(K.KEY_SPEED, it.toString()) } ?: remove(K.KEY_SPEED)
+            snapshot.latitude?.let { putString(K.KEY_LAT, it.toString()) } ?: remove(K.KEY_LAT)
+            snapshot.longitude?.let { putString(K.KEY_LON, it.toString()) } ?: remove(K.KEY_LON)
+            // 四条胎压固定位置、逗号分隔，缺项留空——小组件和首页都按 4 个位置消费。
+            putString(
+                K.KEY_TYRES,
+                (0 until K.TYRE_COUNT).joinToString(",") { i ->
+                    snapshot.tyrePressures.getOrNull(i)?.toString().orEmpty()
+                },
+            )
+            remove(K.KEY_ERROR)
+            remove(K.KEY_ERROR_AT)
+        }
+        invalidate()
+    }
+
+    fun writeError(context: Context, message: String, atMs: Long) {
+        K.prefs(context).edit {
+            putString(K.KEY_ERROR, message)
+            // **不推进 KEY_UPDATED**：那是"最后一次成功数据"的时间。
+            // 失败只记录错误与错误时间，否则界面会把旧数据标成刚刚同步。
+            putLong(K.KEY_ERROR_AT, atMs)
+        }
+        invalidate()
+    }
+
+    fun peek(context: Context): StatusSnapshot? {
+        val now = System.currentTimeMillis()
+        cacheEntry?.let { cached ->
+            if (now - cached.atMs <= K.CACHE_TTL_MS) return cached.snapshot
+        }
+        val prefs = K.prefs(context)
+        // 迁移放在缓存锁之外：它只碰 SharedPreferences，不碰 cacheEntry。
+        // 这样 warm（迁移 → 失效）与 peek（失效 → 迁移）不会形成锁序反转。
+        LegacyControlKeyMigrator.migrate(prefs)
+        return synchronized(cacheLock) {
+            // 双重检查：等锁期间别的线程可能已经算好；写线程也会在同一把锁上清缓存。
+            cacheEntry?.let { cached ->
+                if (now - cached.atMs <= K.CACHE_TTL_MS) return@synchronized cached.snapshot
+            }
+            if (!prefs.contains(K.KEY_UPDATED)) {
+                cacheEntry = CacheEntry(now, null)
+                return@synchronized null
+            }
+            val vin = prefs.getString(K.KEY_VIN, null).orEmpty()
+            // 主待确认记录过期后，附加集合里的 label 没有独立时间戳；继续计数会让
+            // “另有 N 条待确认”永久禁用所有控车按钮。主记录都不再可信时一并清掉。
+            val verification = ControlVerificationStore.read(prefs, now, vin)
+            val pendingVerifications = prefs.getStringSet(K.controlKey(K.KEY_VERIFY_PENDING, vin), emptySet())
+                .orEmpty()
+            if (verification == null && pendingVerifications.isNotEmpty()) {
+                prefs.edit { remove(K.controlKey(K.KEY_VERIFY_PENDING, vin)) }
+            }
+            val verificationExtraCount = if (verification == null) 0 else pendingVerifications.size
+            val snapshot = StatusSnapshot(
+                vin = vin,
+                name = prefs.getString(K.KEY_NAME, null).orEmpty().ifEmpty { "我的 B01" },
+                soc = prefs.getInt(K.KEY_SOC, -1).takeIf { it >= 0 },
+                rangeKm = prefs.getInt(K.KEY_RANGE, -1).takeIf { it >= 0 },
+                charging = prefs.getBoolean(K.KEY_CHARGING, false),
+                chargeState = prefs.getInt(K.KEY_CHARGE_STATE, -1).takeIf { it >= 0 },
+                trunkOpen = if (prefs.contains(K.KEY_TRUNK)) prefs.getInt(K.KEY_TRUNK, -1).let { it == 1 } else null,
+                acOn = if (prefs.contains(K.KEY_AC_ON)) prefs.getInt(K.KEY_AC_ON, -1).let { it == 1 } else null,
+                windowOpen = if (prefs.contains(K.KEY_WINDOW)) prefs.getInt(K.KEY_WINDOW, -1).let { it == 1 } else null,
+                sentryOn = if (prefs.contains(K.KEY_SENTRY)) prefs.getInt(K.KEY_SENTRY, -1).let { it == 1 } else null,
+                locked = if (prefs.contains(K.KEY_LOCKED)) {
+                    prefs.getInt(K.KEY_LOCKED, -1).let { if (it < 0) null else it == 1 }
+                } else {
+                    null
+                },
+                updatedAtMs = prefs.getLong(K.KEY_UPDATED, 0L),
+                lastControlAtMs = prefs.getLong(K.controlKey(K.KEY_LAST_CONTROL_AT, vin), 0L),
+                odometerKm = prefs.getString(K.KEY_ODOMETER, null)?.toDoubleOrNull(),
+                insideTempC = prefs.getString(K.KEY_INSIDE_TEMP, null)?.toDoubleOrNull(),
+                gear = prefs.getString(K.KEY_GEAR, null),
+                tyrePressures = (0 until K.TYRE_COUNT).map { i ->
+                    prefs.getString(K.KEY_TYRES, null)
+                        ?.split(',')
+                        ?.getOrNull(i)
+                        ?.toDoubleOrNull()
+                },
+                chargeRemainMinutes = prefs.getString(K.KEY_REMAIN, null)?.toDoubleOrNull(),
+                speedKmh = prefs.getString(K.KEY_SPEED, null)?.toDoubleOrNull(),
+                latitude = prefs.getString(K.KEY_LAT, null)?.toDoubleOrNull(),
+                longitude = prefs.getString(K.KEY_LON, null)?.toDoubleOrNull(),
+                error = prefs.getString(K.KEY_ERROR, null),
+                pendingLabel = prefs.getString(K.controlKey(K.KEY_PENDING, vin), null)
+                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L) <= K.PENDING_TTL_MS },
+                pendingAtMs = prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
+                queuedLabel = prefs.getString(K.controlKey(K.KEY_QUEUED, vin), null)
+                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_QUEUED_AT, vin), 0L) <= K.PENDING_TTL_MS },
+                uncertainLabel = prefs.getString(K.controlKey(K.KEY_UNCERTAIN, vin), null)
+                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L) <= K.UNCERTAIN_TTL_MS },
+                verification = verification,
+                verificationExtraCount = verificationExtraCount,
+                controlMessage = prefs.getString(K.controlKey(K.KEY_CONTROL_MESSAGE, vin), null),
+                controlFailed = prefs.getBoolean(K.controlKey(K.KEY_CONTROL_FAILED, vin), false),
+            )
+            val effect = prefs.getString(K.KEY_EFFECT, null)
+                ?.takeIf { now - prefs.getLong(K.KEY_EFFECT_AT, 0L) <= K.EFFECT_TTL_MS }
+            val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
+            // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
+            // 旧版本没有 effect VIN，按兼容策略继续应用。
+            val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
+            val result = if (effect == null || !effectMatches) snapshot else applyEffect(snapshot, effect)
+            cacheEntry = CacheEntry(now, result)
+            result
+        }
+    }
+
+    private fun applyEffect(snapshot: StatusSnapshot, label: String): StatusSnapshot = when (label) {
+        "车窗通风" -> snapshot.copy(windowOpen = true)
+        "车窗全关" -> snapshot.copy(windowOpen = false)
+        "开哨兵" -> snapshot.copy(sentryOn = true)
+        "关哨兵" -> snapshot.copy(sentryOn = false)
+        "开空调", "极速降温", "极速升温", "极速通风" -> snapshot.copy(acOn = true)
+        "关空调" -> snapshot.copy(acOn = false)
+        "开后备箱" -> snapshot.copy(trunkOpen = true)
+        "关后备箱" -> snapshot.copy(trunkOpen = false)
+        "上锁" -> snapshot.copy(locked = true)
+        "解锁" -> snapshot.copy(locked = false)
+        else -> snapshot
+    }
+}

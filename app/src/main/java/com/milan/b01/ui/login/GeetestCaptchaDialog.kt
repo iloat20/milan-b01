@@ -2,6 +2,8 @@ package com.milan.b01.ui.login
 
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -24,7 +26,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -48,12 +51,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.milan.b01.protocol.GeetestChallenge
 import com.milan.b01.protocol.GeetestResult
+import org.json.JSONObject
 import com.milan.b01.ui.theme.MilanSurface
+import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.delay
 
 private val Muted = Color(0xFF8A8F98)
 private val Faint = Color(0xFF6C727C)
-private val Accent = Color(0xFF4C8DFF)
+private val Accent = Color.White
 private val Warn = Color(0xFFFF9AA2)
 
 /**
@@ -62,6 +67,7 @@ private val Warn = Color(0xFFFF9AA2)
  * 用原生 WebView 加载极验轻量 JS（gt4.js），不引入第三方 AAR；滑块结果通过
  * `AndroidBridge.onSuccess` 回传，转成 [GeetestResult] 后由登录流程带参重试。
  */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun GeetestCaptchaDialog(
     challenge: GeetestChallenge,
@@ -89,6 +95,8 @@ fun GeetestCaptchaDialog(
             usePlatformDefaultWidth = false,
             dismissOnBackPress = true,
             dismissOnClickOutside = false,
+            backgroundBlurRadius = 24.dp,
+            windowShape = RoundedCornerShape(22.dp),
         ),
     ) {
         Surface(
@@ -132,7 +140,7 @@ fun GeetestCaptchaDialog(
                         }
                     } else {
                         if (loading) {
-                            CircularProgressIndicator(Modifier.size(32.dp), color = Accent, strokeWidth = 2.5.dp)
+                            LoadingIndicator(Modifier.size(32.dp), color = Accent)
                         }
                         GeetestWebView(
                             reloadKey = reloadKey,
@@ -157,7 +165,7 @@ fun GeetestCaptchaDialog(
 @Composable
 private fun Spacer() = androidx.compose.foundation.layout.Spacer(Modifier.height(2.dp))
 
-@SuppressLint("SetJavaScriptEnabled")
+@SuppressLint("SetJavaScriptEnabled", "JavascriptInterface")
 @Composable
 private fun GeetestWebView(
     reloadKey: Int,
@@ -180,14 +188,20 @@ private fun GeetestWebView(
         factory = { context ->
             WebView(context).apply {
                 setBackgroundColor(AndroidColor.TRANSPARENT)
-                CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                // 极验不需要第三方 Cookie；页面挂着 JS 桥，能少一点都不留。
+                CookieManager.getInstance().setAcceptThirdPartyCookies(this, false)
                 settings.apply {
                     javaScriptEnabled = true
                     domStorageEnabled = true
                     useWideViewPort = true
                     loadWithOverviewMode = true
                     cacheMode = WebSettings.LOAD_DEFAULT
-                    mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    // 之前是 ALWAYS_ALLOW：https 页面可加载 http 资源，中间人就能往一个挂着
+                    // AndroidBridge 的页面里注入脚本。验证码本身走 https，收紧为 NEVER_ALLOW。
+                    mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                    allowFileAccess = false
+                    allowContentAccess = false
+                    setGeolocationEnabled(false)
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
@@ -199,9 +213,24 @@ private fun GeetestWebView(
                     override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
                         Log.e("GeetestCaptcha", "Resource error: ${error?.description} for ${request?.url}")
                     }
+
+                    /** 只允许 https 跳转：挡住 file:/content:/intent: 等本地协议被页面拉起。 */
+                    override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                    ): Boolean = request?.url?.scheme != "https"
                 }
                 addJavascriptInterface(bridge, "AndroidBridge")
                 loadDataWithBaseURL("https://appuser.leapmotor.cn", html, "text/html", "UTF-8", null)
+            }
+        },
+        onRelease = { webView ->
+            // Dialog 关闭后必须销毁 WebView，否则每次风控登录都会泄漏一个实例。
+            ignoreFailure {
+                webView.stopLoading()
+                webView.removeJavascriptInterface("AndroidBridge")
+                webView.loadUrl("about:blank")
+                webView.destroy()
             }
         },
     )
@@ -214,36 +243,51 @@ private class GeetestBridge(
     private val onError: (String) -> Unit,
     private val onClose: () -> Unit,
 ) {
-    @JavascriptInterface
-    fun onReady(): Unit {
-        onReady.invoke()
-    }
+    // @JavascriptInterface 默认在 WebView 的 JavaBridge 线程回调，不是主线程。
+    // Compose 的 MutableState 只能在主线程写；之前 onReady/onError 直接从桥线程改
+    // loading/error，可能抛 snapshot 线程检查或让 UI 闪一下回旧值。
+    private val mainHandler = Handler(Looper.getMainLooper())
 
-    @JavascriptInterface
-    fun onSuccess(resultJson: String): Unit {
-        try {
-            onSuccess.invoke(GeetestResult.fromValidateJson(resultJson, requestId))
-        } catch (e: Exception) {
-            onError.invoke("解析验证结果失败：${e.message}")
+    private fun onMain(action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post(action)
         }
     }
 
     @JavascriptInterface
-    fun onError(errorJson: String): Unit {
-        onError.invoke(errorJson)
+    fun onReady(): Unit = onMain { onReady.invoke() }
+
+    @JavascriptInterface
+    fun onSuccess(resultJson: String) {
+        val result = try {
+            GeetestResult.fromValidateJson(resultJson, requestId)
+        } catch (e: Exception) {
+            onMain { onError.invoke("解析验证结果失败：${e.message}") }
+            return
+        }
+        onMain { onSuccess.invoke(result) }
     }
 
     @JavascriptInterface
-    fun onClose(): Unit {
-        onClose.invoke()
+    fun onError(errorJson: String) {
+        onMain { onError.invoke(errorJson) }
     }
+
+    @JavascriptInterface
+    fun onClose(): Unit = onMain { onClose.invoke() }
 }
 
 private fun buildGeetestHtml(captchaId: String, riskType: String): String {
     val cleanRiskType = riskType.trim()
+    // 服务端返回的 riskType 之前直接拼进 JS 字符串，含引号就能跳出赋值语句。
+    // 统一走 JSON 字符串转义（org.json 的 quote），页面脚本拿到的一定是合法字面量。
     val riskAssignment = if (cleanRiskType.isNotEmpty()) {
-        "config.riskType = \"$cleanRiskType\"; config.risk_type = \"$cleanRiskType\";"
+        val quoted = JSONObject.quote(cleanRiskType)
+        "config.riskType = $quoted; config.risk_type = $quoted;"
     } else ""
+    val quotedCaptchaId = JSONObject.quote(captchaId.trim())
 
     return """
         <!DOCTYPE html>
@@ -278,7 +322,7 @@ private fun buildGeetestHtml(captchaId: String, riskType: String): String {
                         return;
                     }
                     var config = {
-                        captchaId: "$captchaId",
+                        captchaId: $quotedCaptchaId,
                         product: "float",
                         language: "zho",
                         protocol: "https://",

@@ -1,0 +1,299 @@
+package com.milan.b01.data
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/** 小组件镜像：锁止三态不能被"未知"写成已上锁；执行中要能自动过期。 */
+@RunWith(RobolectricTestRunner::class)
+class StatusMirrorTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+
+    @Test
+    fun `unknown lock state stays unknown`() {
+        StatusMirror.write(context, StatusSnapshot(locked = null, updatedAtMs = 1_000L))
+        assertNull(StatusMirror.peek(context)?.locked)
+
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = 2_000L))
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+
+        StatusMirror.write(context, StatusSnapshot(locked = false, updatedAtMs = 3_000L))
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+
+        StatusMirror.write(context, StatusSnapshot(locked = null, updatedAtMs = 4_000L))
+        assertNull(StatusMirror.peek(context)?.locked)
+    }
+
+    @Test
+    fun `unknown ac state stays unknown`() {
+        // 空调三态：未上报时不能落成 false，否则小组件会把"不知道"画成"空调已关闭"。
+        StatusMirror.write(context, StatusSnapshot(acOn = null, updatedAtMs = 1_000L))
+        assertNull(StatusMirror.peek(context)?.acOn)
+
+        StatusMirror.write(context, StatusSnapshot(acOn = true, updatedAtMs = 2_000L))
+        assertEquals(true, StatusMirror.peek(context)?.acOn)
+
+        StatusMirror.write(context, StatusSnapshot(acOn = false, updatedAtMs = 3_000L))
+        assertEquals(false, StatusMirror.peek(context)?.acOn)
+
+        StatusMirror.write(context, StatusSnapshot(acOn = null, updatedAtMs = 4_000L))
+        assertNull(StatusMirror.peek(context)?.acOn)
+    }
+
+    @Test
+    fun `confirmed unlock persists control state but leaves other fields alone`() {
+        StatusMirror.write(
+            context,
+            StatusSnapshot(locked = true, soc = 50, rangeKm = 300, updatedAtMs = 1_000L),
+        )
+
+        StatusMirror.noteSuccess(context, "解锁")
+
+        // effect 有效期内先显示乐观值。
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals(50, StatusMirror.peek(context)?.soc)
+        assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
+
+        // 模拟 20 秒 effect 过期：控制字段已经写进快照，不再闪回“已上锁”；
+        // SOC/续航没有被这次控车刷新改写；控车时间仍保留，供小组件显示“控车 HH:mm”。
+        context.getSharedPreferences(StatusMirror.PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("control_effect_at", 0L)
+            .commit()
+        StatusMirror.warm(context)
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals(50, StatusMirror.peek(context)?.soc)
+        assertEquals(300, StatusMirror.peek(context)?.rangeKm)
+        assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
+    }
+
+    @Test
+    fun `new command clears the previous optimistic effect`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+        assertEquals("解锁", StatusMirror.activeEffect(context, "VIN-A"))
+
+        // 下一条“上锁”没有拿到执行证据：不能再让上一条的 effect 冒充这次的结果。
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        assertNull(StatusMirror.activeEffect(context, "VIN-A"))
+
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+        StatusMirror.markUncertain(context, "上锁")
+        assertNull(StatusMirror.activeEffect(context, "VIN-A"))
+    }
+
+    @Test
+    fun `successful command on one vin does not contaminate another vehicle`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+
+        // 20 秒 effect 内切到 B 车：B 的真实锁止状态不能被 A 的 effect 翻掉。
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-B", locked = true, updatedAtMs = 2_000L))
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+        assertEquals(null, StatusMirror.activeEffect(context, "VIN-B"))
+        assertEquals("解锁", StatusMirror.activeEffect(context, "VIN-A"))
+
+        // 迟到的 A 车成功回执也不能把控制字段写进 B 车快照。
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+    }
+
+    @Test
+    fun `failure text survives a restart as a failed banner`() {
+        StatusMirror.write(context, StatusSnapshot(updatedAtMs = 1_000L))
+
+        StatusMirror.finishControl(context, "操作密码不正确，请重新输入后再试。", failed = true)
+
+        val snapshot = StatusMirror.peek(context)
+        assertEquals("操作密码不正确，请重新输入后再试。", snapshot?.controlMessage)
+        assertTrue(snapshot?.controlFailed == true)
+
+        StatusMirror.clearControlMessage(context)
+        assertNull(StatusMirror.peek(context)?.controlMessage)
+        assertTrue(StatusMirror.peek(context)?.controlFailed == false)
+    }
+
+    @Test
+    fun `stale pending expires after two minutes`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.beginControl(context, "解锁")
+        assertEquals("解锁", StatusMirror.peek(context)?.pendingLabel)
+
+        context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit()
+            .putLong("control_pending_at", System.currentTimeMillis() - 3 * 60_000L)
+            .commit()
+        StatusMirror.warm(context)
+
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+    }
+
+    @Test
+    fun `queued becomes running then clears`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+
+        // 入队之后：只能叫"已排队"，不能叫"执行中"——Worker 可能还没被系统调度起来。
+        StatusMirror.queueControl(context, "解锁")
+        assertEquals("解锁", StatusMirror.peek(context)?.queuedLabel)
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+
+        // Worker 真正开始：两个相位互斥，排队标记必须被清掉。
+        StatusMirror.beginControl(context, "解锁")
+        assertEquals("解锁", StatusMirror.peek(context)?.pendingLabel)
+        assertNull(StatusMirror.peek(context)?.queuedLabel)
+
+        // 结束：两个都清掉，否则小组件会一直停在"执行中/已排队"。
+        StatusMirror.finishControl(context, null)
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+        assertNull(StatusMirror.peek(context)?.queuedLabel)
+    }
+
+    @Test
+    fun `stale queued marker expires too`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.queueControl(context, "上锁")
+
+        context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit()
+            .putLong("control_queued_at", System.currentTimeMillis() - 3 * 60_000L)
+            .commit()
+        StatusMirror.warm(context)
+
+        assertNull(StatusMirror.peek(context)?.queuedLabel)
+    }
+
+    @Test
+    fun `sent unconfirmed is recorded as waiting and expires`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+
+        val verification = StatusMirror.peek(context)?.verification
+        assertEquals("上锁", verification?.label)
+        assertEquals(VerificationPhase.WAITING, verification?.phase)
+        assertEquals(UnconfirmedReason.NO_CONFIRMATION, verification?.reason)
+
+        // WAITING 超过 30 分钟自动失效：裁决链路挂了也不能把按钮永久置灰。
+        context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit()
+            .putLong("control_verify_since", System.currentTimeMillis() - 31 * 60_000L)
+            .commit()
+        StatusMirror.warm(context)
+
+        assertNull(StatusMirror.peek(context)?.verification)
+    }
+
+    @Test
+    fun `expired primary verification releases hidden extras instead of locking controls forever`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markSentUnconfirmed(context, "开空调", UnconfirmedReason.NO_CONFIRMATION)
+        assertEquals(1, StatusMirror.peek(context)?.verificationExtraCount)
+
+        // 主记录超过 30 分钟；附加集合没有独立时间戳，不能继续返回 1 条把按钮永久置灰。
+        context.getSharedPreferences("milan_tile_prefs", Context.MODE_PRIVATE).edit()
+            .putLong("control_verify_since", System.currentTimeMillis() - 31 * 60_000L)
+            .commit()
+        StatusMirror.warm(context)
+
+        val released = StatusMirror.peek(context)
+        assertNull(released?.verification)
+        assertEquals(0, released?.verificationExtraCount)
+    }
+
+    @Test
+    fun `finish control keeps the verification until it is cleared`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_RECEIPT_ID)
+
+        // 收尾只撤"执行中/已排队"，待确认是另一件事，不能被顺手清掉。
+        StatusMirror.finishControl(context, null)
+        assertEquals(VerificationPhase.WAITING, StatusMirror.peek(context)?.verification?.phase)
+
+        StatusMirror.clearVerification(context)
+        assertNull(StatusMirror.peek(context)?.verification)
+    }
+
+    @Test
+    fun `two waiting commands are both kept and the second is promoted after the first clears`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markSentUnconfirmed(context, "开空调", UnconfirmedReason.NO_RECEIPT_ID)
+
+        val both = StatusMirror.peek(context)
+        // 主卡仍是第一条，但第二条不能丢：数量必须能让按钮继续置灰。
+        assertEquals("上锁", both?.verification?.label)
+        assertEquals(1, both?.verificationExtraCount)
+        // 第二条自己的“执行中”不能挂在另一条 WAITING 上直到 TTL。
+        assertNull(both?.pendingLabel)
+
+        StatusMirror.clearVerification(context, "上锁")
+        val promoted = StatusMirror.peek(context)
+        assertEquals("开空调", promoted?.verification?.label)
+        assertEquals(0, promoted?.verificationExtraCount)
+        assertEquals(VerificationPhase.WAITING, promoted?.verification?.phase)
+
+        StatusMirror.clearVerification(context, "开空调")
+        assertNull(StatusMirror.peek(context)?.verification)
+    }
+
+    @Test
+    fun `resolution of a hidden waiting command does not clear the visible one`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markSentUnconfirmed(context, "开空调", UnconfirmedReason.NO_CONFIRMATION)
+
+        StatusMirror.markVerificationResult(context, "开空调", VerificationPhase.UNVERIFIED)
+        // 第二条结案只是从附加集合移除；当前“上锁”仍应保持 WAITING。
+        assertEquals("上锁", StatusMirror.peek(context)?.verification?.label)
+        assertEquals(VerificationPhase.WAITING, StatusMirror.peek(context)?.verification?.phase)
+        assertEquals(0, StatusMirror.peek(context)?.verificationExtraCount)
+    }
+
+    @Test
+    fun `control copy is isolated between two vins`() {
+        StatusMirror.clear(context)
+        val vinA = "LPAB1234567890626"
+        val vinB = "LPAB1234567890627"
+
+        StatusMirror.write(
+            context,
+            StatusSnapshot(vin = vinA, locked = false, updatedAtMs = 1_000L),
+        )
+        StatusMirror.queueControl(context, "上锁", vinA)
+        assertEquals("上锁", StatusMirror.peek(context)?.queuedLabel)
+
+        StatusMirror.write(
+            context,
+            StatusSnapshot(vin = vinB, locked = false, updatedAtMs = 2_000L),
+        )
+        StatusMirror.beginControl(context, "开空调", vinB)
+        val b = StatusMirror.peek(context)
+        assertEquals(vinB, b?.vin)
+        assertEquals("开空调", b?.pendingLabel)
+        assertNull(b?.queuedLabel)
+
+        // 切回 A：B 的执行中文案不能串到 A；A 自己未完成的排队仍要保留。
+        StatusMirror.write(
+            context,
+            StatusSnapshot(vin = vinA, locked = false, updatedAtMs = 3_000L),
+        )
+        val a = StatusMirror.peek(context)
+        assertEquals("上锁", a?.queuedLabel)
+        assertNull(a?.pendingLabel)
+    }
+
+    @Test
+    fun `starting a new command clears the previous verification card`() {
+        StatusMirror.write(context, StatusSnapshot(locked = true, updatedAtMs = System.currentTimeMillis()))
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markVerificationResult(context, "上锁", VerificationPhase.FAILED)
+
+        StatusMirror.beginControl(context, "开空调")
+
+        assertNull(StatusMirror.peek(context)?.verification)
+        assertEquals("开空调", StatusMirror.peek(context)?.pendingLabel)
+    }
+}

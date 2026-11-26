@@ -300,7 +300,7 @@ com.milan.b01
 │   ├── analytics/          AnalyticsScreen、AnalyticsViewModel
 │   └── settings/           SettingsScreen、SecurityScreen、SettingsViewModel
 └── system/
-    ├── widget/             StatusWidget、WidgetRenderer、WidgetSyncWorker、WidgetActionActivity
+    ├── widget/             StatusWidget、WidgetRenderer、WidgetSyncWorker
     ├── tile/               LockTileService、ClimateTileService、TileActionCoordinator
     └── worker/             AnalyticsSyncWorker、CommandWorker
 ```
@@ -379,7 +379,7 @@ DataStore 设置项：电价、电池容量、刷新间隔、小组件快捷操�
 - 4×2，深色，电量环 + 续航 + 锁车状态 + 4 个快捷操作 + 更新时间。
 - 数据来自 `WidgetSnapshotStore`（DataStore/Room 快照），由 `WidgetSyncWorker` 更新。
 - 刷新：WorkManager 周期任务（最小 15 分钟）+ App 内车况/控车后触发一次。
-- 敏感操作（解锁、开后备箱）点击后打开 `WidgetActionActivity` 完成生物识别，再执行。
+- 敏感操作（解锁、开后备箱）按产品决定与其它动作一样直接下发，不做二次鉴权。
 - 未登录/过期/离线分别展示对应空态，不显示旧数据为在线。
 
 **磁贴**

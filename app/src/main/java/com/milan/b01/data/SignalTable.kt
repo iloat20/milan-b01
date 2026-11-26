@@ -127,14 +127,35 @@ object SignalTable {
         while (keys.hasNext()) {
             val key = keys.next()
             val value = signalMap.opt(key)?.toString() ?: continue
-            val name = MAP[key]
-            when {
-                name != null -> out.putIfAbsent(name, value)
-                !key.all { it.isDigit() } -> out.putIfAbsent(key, value)
-                key == VERIFIED_LONGITUDE_SIGNAL -> out.putIfAbsent("longitude", value)
-                key == VERIFIED_LATITUDE_SIGNAL -> out.putIfAbsent("latitude", value)
-            }
+            putDecoded(out, key, value)
         }
         return out
+    }
+
+    /**
+     * 已解码好的 `Map` 直接复用。
+     *
+     * 车况接口本来就把信号表解析成 `Map<String, String>`；首页每 30 秒刷新一次，
+     * 没必要为了适配 `JSONObject` 再逐项 put 进去、再逐项取出来。
+     */
+    fun decode(signalMap: Map<String, String>): Map<String, String> {
+        val out = LinkedHashMap<String, String>(signalMap.size)
+        for ((key, value) in signalMap) {
+            putDecoded(out, key, value)
+        }
+        return out
+    }
+
+    private fun putDecoded(out: MutableMap<String, String>, key: String, value: String) {
+        val name = MAP[key]
+        when {
+            name != null -> out.putIfAbsent(name, value)
+            !key.all { it.isDigit() } -> out.putIfAbsent(key, value)
+            key == VERIFIED_LONGITUDE_SIGNAL -> out.putIfAbsent("longitude", value)
+            key == VERIFIED_LATITUDE_SIGNAL -> out.putIfAbsent("latitude", value)
+            // 未登记的数字信号原样保留：SOH、循环次数、单体温度如果真在 payload 里，
+            // 不能因为还没映射就从诊断入口消失；界面按数字 ID 展示。
+            else -> out.putIfAbsent(key, value)
+        }
     }
 }

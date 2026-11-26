@@ -2,17 +2,24 @@ package com.milan.b01.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 
-private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore("milan_settings")
+private val Context.settingsStore: DataStore<Preferences> by preferencesDataStore(
+    name = "milan_settings",
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+)
 
 /** 用户可调参数：车辆参数、刷新节奏、数据保留。 */
 data class AppSettings(
@@ -25,7 +32,13 @@ data class AppSettings(
 ) {
     companion object {
         const val DEFAULT_PRICE = 0.6
-        const val DEFAULT_BATTERY = 50.0
+        /**
+         * 默认电池容量 67 kWh。
+         *
+         * 当前数据页不再用容量 × SOC 增量折算电量或电耗，这个值只作为车辆参数保存，
+         * 不参与任何展示统计；保留字段是为了兼容已有设置与后续诊断。
+         */
+        const val DEFAULT_BATTERY = 67.0
         const val DEFAULT_POLL_SECONDS = 30
         const val DEFAULT_BACKGROUND_MINUTES = 15
         const val DEFAULT_RETENTION_DAYS = 60
@@ -52,7 +65,7 @@ class SettingsRepository(private val context: Context) {
             backgroundMinutes = prefs[KEY_BACKGROUND_MINUTES] ?: AppSettings.DEFAULT_BACKGROUND_MINUTES,
             retentionDays = prefs[KEY_RETENTION] ?: AppSettings.DEFAULT_RETENTION_DAYS,
         )
-    }
+    }.flowOn(Dispatchers.IO)
 
     /** 一次性读取当前设置（后台任务、轮询间隔等非 Composable 场景）。 */
     suspend fun snapshot(): AppSettings = settings.first()

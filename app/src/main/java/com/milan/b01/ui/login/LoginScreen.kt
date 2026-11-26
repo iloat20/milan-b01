@@ -1,93 +1,220 @@
 package com.milan.b01.ui.login
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.milan.b01.ui.components.MilanCard
+import com.milan.b01.ui.icons.MilanIcon
+import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanBorder
+import com.milan.b01.ui.theme.MilanPrimary
+import com.milan.b01.ui.theme.MilanRadius
+import com.milan.b01.ui.theme.MilanSecondary
+import com.milan.b01.ui.theme.MilanSpacing
+import com.milan.b01.ui.theme.MilanSuccess
+import com.milan.b01.ui.theme.MilanSurfaceHigh
+import com.milan.b01.ui.theme.MilanTertiary
 
+/**
+ * 登录：纯黑底 + 大字号品牌 + 单卡片表单。
+ *
+ * 视觉上对齐特斯拉 App 的登录页——不放插画、不放阴影，只用字号与留白建立层级，
+ * 主操作永远是底部一颗白色实心按钮。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
     viewModel: LoginViewModel = viewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val busy = state.sending || state.loggingIn
 
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp, vertical = 48.dp),
-        verticalArrangement = Arrangement.Center,
+            .verticalScroll(rememberScrollState())
+            .statusBarsPadding()
+            .padding(horizontal = MilanSpacing.screen)
+            .padding(top = 64.dp, bottom = 40.dp),
     ) {
-        Text("MILAN", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MilanSurfaceHigh),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                MilanIcon(MilanIconKind.Car, size = 24.dp, tint = Color.White, strokeWidth = 1.6.dp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Text(
+                "MILAN",
+                style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 4.sp),
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+            )
+        }
+
+        Spacer(Modifier.height(28.dp))
+        Text(
+            "登录你的零跑账号",
+            style = MaterialTheme.typography.displayMedium.copy(fontSize = 30.sp, letterSpacing = (-0.5).sp),
+            color = Color.White,
+        )
         Spacer(Modifier.height(8.dp))
-        Text("零跑 B01 个人控车", style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(32.dp))
-
-        OutlinedTextField(
-            value = state.phone,
-            onValueChange = viewModel::onPhoneChange,
-            label = { Text("手机号") },
-            singleLine = true,
-            enabled = !state.sending && !state.loggingIn,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            modifier = Modifier.fillMaxWidth(),
+        Text(
+            "手机号 + 短信验证码，凭据只保存在本机。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MilanTertiary,
         )
-        Spacer(Modifier.height(12.dp))
-        Button(
-            onClick = viewModel::sendSms,
-            enabled = !state.sending && !state.loggingIn,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (state.smsSent) "重新发送验证码" else "发送验证码")
+
+        Spacer(Modifier.height(28.dp))
+        MilanCard(padding = 18.dp) {
+            OutlinedTextField(
+                value = state.phone,
+                onValueChange = viewModel::onPhoneChange,
+                label = { Text("手机号") },
+                placeholder = { Text("11 位手机号", color = MilanTertiary) },
+                singleLine = true,
+                enabled = !busy,
+                shape = RoundedCornerShape(MilanRadius.field),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MilanSurfaceHigh)
+                    .clickable(enabled = !busy && state.phone.isNotBlank(), onClick = viewModel::sendSms)
+                    .padding(vertical = 13.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    when {
+                        state.sending -> "发送中…"
+                        state.smsSent -> "重新发送验证码"
+                        else -> "发送验证码"
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (busy || state.phone.isBlank()) MilanTertiary else Color.White,
+                )
+            }
+
+            Spacer(Modifier.height(16.dp))
+            OutlinedTextField(
+                value = state.smsCode,
+                onValueChange = viewModel::onSmsCodeChange,
+                label = { Text("短信验证码") },
+                placeholder = { Text("4–6 位数字", color = MilanTertiary) },
+                singleLine = true,
+                enabled = !state.loggingIn,
+                shape = RoundedCornerShape(MilanRadius.field),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
-        Spacer(Modifier.height(16.dp))
-        OutlinedTextField(
-            value = state.smsCode,
-            onValueChange = viewModel::onSmsCodeChange,
-            label = { Text("短信验证码") },
-            singleLine = true,
-            enabled = !state.loggingIn,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(12.dp))
-        Button(
+        Spacer(Modifier.height(18.dp))
+        PrimaryButton(
+            text = if (state.loggingIn) "登录中…" else "登录",
+            enabled = !busy && state.phone.isNotBlank() && state.smsCode.isNotBlank(),
+            loading = state.loggingIn,
             onClick = { viewModel.login() },
-            enabled = !state.loggingIn && !state.sending,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("登录")
+        )
+
+        state.error?.let { error ->
+            Spacer(Modifier.height(14.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF2A1416))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MilanIcon(MilanIconKind.Close, size = 14.dp, tint = Color(0xFFFFB4B0), strokeWidth = 1.8.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFFFFB4B0),
+                )
+            }
         }
 
-        Spacer(Modifier.height(24.dp))
-        if (state.sending || state.loggingIn) {
-            CircularProgressIndicator(Modifier.height(24.dp))
-            Spacer(Modifier.height(12.dp))
-        }
         if (state.status.isNotBlank()) {
-            Text(state.status, style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(6.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MilanSuccess),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    state.status,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MilanSecondary,
+                )
+            }
         }
-        state.error?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+
+        if (busy) {
+            Spacer(Modifier.height(18.dp))
+            LoadingIndicator(
+                color = MilanPrimary,
+                modifier = Modifier.size(24.dp),
+            )
         }
+
+        Spacer(Modifier.height(36.dp))
+        Text(
+            "个人自用客户端 · 接口由零跑官方 App 提供",
+            style = MaterialTheme.typography.labelSmall,
+            color = MilanTertiary,
+        )
     }
 
     state.challenge?.let { challenge ->
@@ -97,5 +224,50 @@ fun LoginScreen(
             onDismiss = { viewModel.dismissChallenge() },
             onError = { message -> viewModel.reportCaptchaError(message) },
         )
+    }
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MilanPrimary,
+    unfocusedBorderColor = MilanBorder,
+    focusedLabelColor = MilanPrimary,
+    unfocusedLabelColor = MilanTertiary,
+    cursorColor = MilanPrimary,
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+)
+
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun PrimaryButton(
+    text: String,
+    enabled: Boolean,
+    loading: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(52.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (enabled) Color.White else MilanSurfaceHigh)
+            .clickable(enabled = enabled && !loading, onClick = onClick),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (loading) {
+            LoadingIndicator(
+                color = Color.Black,
+                modifier = Modifier.size(20.dp),
+            )
+        } else {
+            Text(
+                text,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = if (enabled) Color.Black else MilanTertiary,
+            )
+        }
     }
 }

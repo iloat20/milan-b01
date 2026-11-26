@@ -1,0 +1,51 @@
+package com.milan.b01.domain
+
+import com.milan.b01.data.StatusSnapshot
+import com.milan.b01.data.UnconfirmedReason
+import com.milan.b01.data.VerificationPhase
+
+/**
+ * 桌面镜像端口：小组件 / 磁贴 / 首页共读的那份"控车展示状态"。
+ *
+ * 存在的理由只有一条：`domain` 不该为了写一条展示文案去拿 `Context`、更不该直接摸
+ * `StatusMirror` 这个静态单例。端口让 UseCase 只表达"现在是什么相位"，
+ * 具体落到 SharedPreferences 还是内存缓存，由外层决定。
+ *
+ * 实现放在 `app/di`（组合根）：`data` 不允许反向依赖 `domain`，桥接只发生在外层。
+ * 所有方法都是同步的——磁贴与 Glance 需要在主线程同步拿到首帧，异步化会破坏这个契约。
+ */
+interface ControlMirror {
+
+    /** 当前快照；没有写入过车况时返回 null。 */
+    fun peek(): StatusSnapshot?
+
+    /** 最近一次成功控车的乐观效果（如"上锁"）；无效果或不属于 [vin] 时返回 null。 */
+    fun activeEffect(vin: String?): String?
+
+    /** 已落库入队，但 Worker 还没被系统调度起来。 */
+    fun queue(label: String, vin: String)
+
+    /** 本进程内正在下发、等回执。 */
+    fun begin(label: String, vin: String)
+
+    /** 终态：成功（[failed] = false）或确定失败。 */
+    fun finish(message: String?, vin: String, failed: Boolean)
+
+    /** 网关/遥测确认执行成功，写入乐观效果。 */
+    fun noteSuccess(label: String, vin: String)
+
+    /** "发了但不知道结果"，等剩余车况裁决；按钮应置灰。 */
+    fun markUncertain(label: String, vin: String)
+
+    /** 已发出、车辆未回报执行证据；与 [markUncertain] 的区别是这条确定发出过。 */
+    fun markSentUnconfirmed(label: String, reason: UnconfirmedReason, vin: String)
+
+    /** 裁决出终态，更新"待确认"卡片。 */
+    fun markVerificationResult(label: String, phase: VerificationPhase, vin: String)
+
+    /** 所有待裁决行都结案，撤掉"结果确认中"。 */
+    fun resolveUncertain(vin: String)
+
+    /** [label] 为 null 表示清空该车全部待确认记录。 */
+    fun clearVerification(label: String?, vin: String)
+}

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+ 的系统启动屏：底色与内容黑保持一致，退出动画也不会露出白底。 -->
+    <style name="Theme.Milan" parent="Theme.Milan.Base">
+        <item name="android:windowSplashScreenBackground">@color/milan_background</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenAnimationDuration">200</item>
+    </style>
+</resources>

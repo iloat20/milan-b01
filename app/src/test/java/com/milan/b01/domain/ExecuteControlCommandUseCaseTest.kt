@@ -1,0 +1,321 @@
+package com.milan.b01.domain
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.milan.b01.app.di.StatusMirrorControlMirror
+import com.milan.b01.data.ControlEventOutcome
+import com.milan.b01.data.ControlEventStore
+import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.ControlQueueStatus
+import com.milan.b01.data.ControlFailure
+import com.milan.b01.data.ControlFailureKind
+import com.milan.b01.data.ControlReceipt
+import com.milan.b01.data.ConfirmationSource
+import com.milan.b01.data.MilanDatabase
+import com.milan.b01.data.OpPasswordStore
+import com.milan.b01.data.SessionRepository
+import com.milan.b01.data.StatusCache
+import com.milan.b01.data.StatusMirror
+import com.milan.b01.data.UnconfirmedReason
+import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleRepository
+import com.milan.b01.data.VehicleStatus
+import com.milan.b01.data.VerificationPhase
+import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.GatewayAuth
+import com.milan.b01.protocol.OldAuth
+import com.milan.b01.security.StringCipher
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+/**
+ * 首页交互路径的回执分支。
+ *
+ * 关键回归：假发送端返回 [ControlReceipt.AcceptedUnconfirmed] 时，
+ * 队列不得出现 SUCCEEDED，镜像不得出现乐观状态，界面结果是"待确认"。
+ */
+@RunWith(RobolectricTestRunner::class)
+class ExecuteControlCommandUseCaseTest {
+
+    private val context: Context = ApplicationProvider.getApplicationContext()
+    private lateinit var database: MilanDatabase
+    private lateinit var queue: ControlQueue
+    private lateinit var session: SessionRepository
+    private lateinit var useCase: ExecuteControlCommandUseCase
+    private var nextReceipt: ControlReceipt =
+        ControlReceipt.AcceptedUnconfirmed(null, UnconfirmedReason.NO_CONFIRMATION)
+    private var nextError: Exception? = null
+    private var senderStarted: CompletableDeferred<Unit>? = null
+    private var senderGate: CompletableDeferred<Unit>? = null
+
+    private object MemoryCipher : StringCipher {
+        override fun encrypt(plain: String): String = "memory:$plain"
+        override fun decrypt(stored: String): String = stored.removePrefix("memory:")
+    }
+
+    @Before
+    fun setUp() = runBlocking {
+        database = Room.inMemoryDatabaseBuilder(context, MilanDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        queue = ControlQueue(context, database)
+        queue.clear()
+        session = SessionRepository(context, MemoryCipher)
+        session.clear()
+        val vehicles = VehicleRepository(session)
+        useCase = ExecuteControlCommandUseCase(
+            mirror = StatusMirrorControlMirror(context),
+            session = session,
+            vehicles = vehicles,
+            opPassword = OpPasswordStore(context),
+            queue = queue,
+            backgroundTasks = object : BackgroundTasks {
+                override fun enqueueControl(pendingId: Long, label: String) = Unit
+                override fun cancelAllControl() = Unit
+                override fun cancelStatusRefresh() = Unit
+                override fun refreshStatusNow() = Unit
+                override fun applyStatusSchedule() = Unit
+            },
+            surfaceNotifier = SurfaceNotifier {},
+            sender = ControlSender { _, _, _, _ ->
+                senderStarted?.complete(Unit)
+                senderGate?.await()
+                nextError?.let { throw it }
+                nextReceipt
+            },
+            // Robolectric 里 Glance 的 updateAll 会挂起：桌面刷新不是本测试要验证的东西。
+            events = ControlEventStore(context, database),
+        )
+        // peek() 需要一份已写入的车况；否则镜像整体为 null，验证不了待确认标记。
+        StatusCache(context).write(telemetry(), "我的 B01")
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun `unconfirmed receipt parks the row and writes no optimistic state`() = runBlocking {
+        nextReceipt = ControlReceipt.AcceptedUnconfirmed("msg-1", UnconfirmedReason.NO_CONFIRMATION)
+
+        val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+
+        assertTrue(outcome is ControlOutcome.Unconfirmed)
+        val row = queue.all().single()
+        assertEquals(ControlQueueStatus.SENT_UNCONFIRMED, row.status)
+        val verification = StatusMirror.peek(context)?.verification
+        assertEquals("上锁", verification?.label)
+        assertEquals(VerificationPhase.WAITING, verification?.phase)
+        assertEquals(UnconfirmedReason.NO_CONFIRMATION, verification?.reason)
+        // 没有执行证据，就不能把门锁翻成"已上锁"。
+        assertNull(StatusMirror.activeEffect(context))
+        assertEquals(
+            ControlEventOutcome.UNCONFIRMED,
+            database.controlEvents().since(VEHICLE.vin, 0L).single().outcome,
+        )
+    }
+
+    @Test
+    fun `the same command is ignored while waiting for confirmation`() = runBlocking {
+        nextReceipt = ControlReceipt.AcceptedUnconfirmed("msg-1", UnconfirmedReason.NO_CONFIRMATION)
+        useCase.executeInline(VEHICLE, LOCK, "password")
+
+        nextReceipt = ControlReceipt.Confirmed("msg-2", "已完成", ConfirmationSource.GATEWAY)
+        val second = useCase.executeInline(VEHICLE, AC_ON, "password")
+
+        assertTrue(second is ControlOutcome.Ignored)
+        assertEquals(1, queue.all().size)
+        assertEquals(ControlQueueStatus.SENT_UNCONFIRMED, queue.all().single().status)
+    }
+
+    @Test
+    fun `gateway confirmation writes succeeded and the optimistic effect`() = runBlocking {
+        nextReceipt = ControlReceipt.Confirmed("msg-1", "已完成", ConfirmationSource.GATEWAY)
+
+        val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+
+        assertTrue(outcome is ControlOutcome.Completed)
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.all().single().status)
+        assertEquals("上锁", StatusMirror.activeEffect(context))
+        assertNull(StatusMirror.peek(context)?.verification)
+        assertEquals(
+            ControlEventOutcome.CONFIRMED,
+            database.controlEvents().since(VEHICLE.vin, 0L).single().outcome,
+        )
+    }
+
+    @Test
+    fun `telemetry confirmation closes as executed`() = runBlocking {
+        nextReceipt = ControlReceipt.Confirmed(null, "车辆状态已确认", ConfirmationSource.TELEMETRY)
+
+        val outcome = useCase.executeInline(VEHICLE, TRUNK_OPEN, "password")
+
+        assertTrue(outcome is ControlOutcome.Completed)
+        assertEquals(ControlQueueStatus.EXECUTED, queue.all().single().status)
+        assertEquals("开后备箱", StatusMirror.activeEffect(context))
+    }
+
+    @Test
+    fun `an exception still closes as failed`() = runBlocking {
+        nextError = IllegalStateException("控车请求发送失败")
+
+        val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+
+        assertTrue(outcome is ControlOutcome.Failed)
+        assertEquals(ControlQueueStatus.FAILED, queue.all().single().status)
+        assertNull(StatusMirror.peek(context)?.verification)
+    }
+
+    @Test
+    fun `typed failure keeps its actionable reason visible`() = runBlocking {
+        nextReceipt = ControlReceipt.Failed(
+            ControlFailure(
+                kind = ControlFailureKind.PASSWORD_INVALID,
+                userMessage = "操作密码不正确，请重新输入后再试。",
+            ),
+        )
+
+        val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+
+        assertTrue(outcome is ControlOutcome.Failed)
+        val failure = (outcome as ControlOutcome.Failed).failure
+        assertEquals(ControlFailureKind.PASSWORD_INVALID, failure.kind)
+        assertTrue(failure.needsPassword)
+        assertEquals(ControlQueueStatus.FAILED, queue.all().single().status)
+        assertEquals("操作密码不正确，请重新输入后再试。", StatusMirror.peek(context)?.controlMessage)
+        assertTrue(StatusMirror.peek(context)?.controlFailed == true)
+        assertNull(StatusMirror.activeEffect(context))
+        assertEquals(
+            ControlEventOutcome.FAILED,
+            database.controlEvents().since(VEHICLE.vin, 0L).single().outcome,
+        )
+    }
+
+    @Test
+    fun `unknown delivery is parked as unconfirmed instead of failed`() = runBlocking {
+        nextReceipt = ControlReceipt.Failed(
+            ControlFailure(
+                kind = ControlFailureKind.DELIVERY_UNKNOWN,
+                userMessage = "可能已发出，但没收到平台响应。",
+            ),
+        )
+
+        val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+
+        assertTrue(outcome is ControlOutcome.Unconfirmed)
+        assertEquals(ControlQueueStatus.SENT_UNCONFIRMED, queue.all().single().status)
+        assertEquals(VerificationPhase.WAITING, StatusMirror.peek(context)?.verification?.phase)
+        assertNull(StatusMirror.activeEffect(context))
+    }
+
+    @Test
+    fun `system enqueue pins the current session epoch on the queue row`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+
+        val decision = useCase.enqueue(AC_ON)
+        assertTrue(decision is ControlDecision.Accepted)
+        val accepted = decision as ControlDecision.Accepted
+        val currentEpoch = session.session.first()?.sessionEpoch
+        assertEquals(currentEpoch, queue.sessionEpoch(accepted.pendingId))
+    }
+
+    @Test
+    fun `extra pending verification blocks a new command`() = runBlocking {
+        // 当前一条已经裁决为“未生效”，但镜像里还剩另一条等待确认的指令。
+        // 这时从系统入口直接 enqueue 也必须被拒绝，不能只看当前 verification 的 phase。
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markSentUnconfirmed(context, "开空调", UnconfirmedReason.NO_CONFIRMATION)
+        StatusMirror.markVerificationResult(context, "上锁", VerificationPhase.FAILED)
+        assertEquals(1, StatusMirror.peek(context)?.verificationExtraCount)
+
+        val decision = useCase.enqueue(AC_ON)
+
+        assertTrue(decision is ControlDecision.Ignored)
+        assertTrue(queue.all().isEmpty())
+    }
+
+    @Test
+    fun `late confirmation after same-account relogin only closes the old queue row`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        senderStarted = CompletableDeferred()
+        senderGate = CompletableDeferred()
+        nextReceipt = ControlReceipt.Confirmed("msg-1", "已完成", ConfirmationSource.GATEWAY)
+
+        var outcome: ControlOutcome? = null
+        val job = launch(Dispatchers.Default) {
+            outcome = useCase.executeInline(VEHICLE, LOCK, "password")
+        }
+        senderStarted!!.await()
+
+        // 同账号重新登录：accountId 和 VIN 都没变，但上一段会话的请求已经失效。
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        senderGate!!.complete(Unit)
+        job.join()
+
+        assertTrue(outcome is ControlOutcome.Completed)
+        // 旧队列行照常结案，便于之后清理；但事件账本和镜像不能写进新会话。
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.all().single().status)
+        assertTrue(database.controlEvents().since(VEHICLE.vin, 0L).isEmpty())
+        assertNull(StatusMirror.activeEffect(context))
+    }
+
+    private fun oldAuth(account: String = "account-A") = OldAuth(
+        accountId = account,
+        token = "T".repeat(64),
+        refreshToken = "refresh-old",
+        tokenExpired = "3600",
+        tokenObtainedAtMs = 1_700_000_000_000L,
+    )
+
+    private fun gatewayAuth(account: String = "account-A") = GatewayAuth(
+        accountId = account,
+        accessToken = "access-token",
+        refreshToken = "gateway-refresh",
+        signKey = ByteArray(32) { it.toByte() },
+        expiresAtMs = 1_700_003_600_000L,
+    )
+
+    private fun telemetry() = VehicleStatus(
+        vin = VIN,
+        capturedAtMs = 1_000L,
+        soc = 55.0,
+        rangeKm = 300.0,
+        odometerKm = 12_000.0,
+        insideTempC = 22.0,
+        gear = "P",
+        locked = false,
+        chargeState = 0,
+        chargeRemainMinutes = null,
+        speedKmh = 0.0,
+        tyrePressures = listOf(null, null, null, null),
+        latitude = null,
+        longitude = null,
+        signals = emptyMap(),
+    )
+
+    private companion object {
+        const val VIN = "LPAB1234567890626"
+        val VEHICLE = Vehicle(vin = VIN, carType = "B01", nickname = "我的 B01")
+        val LOCK = ControlCommands.byLabel("上锁")!!
+        val AC_ON = ControlCommands.byLabel("开空调")!!
+        val TRUNK_OPEN = ControlCommands.byLabel("开后备箱")!!
+    }
+}

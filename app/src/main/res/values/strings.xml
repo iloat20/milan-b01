@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MILAN</string>
-    <string name="widget_description">B01 车况小组件</string>
     <string name="control_widget_description">MILAN 快捷控制：上锁、解锁、空调</string>
     <string name="control_widget_label">MILAN 快捷控制</string>
+    <string name="control_widget_error">小组件加载失败\n点开 MILAN 后重试</string>
 </resources>

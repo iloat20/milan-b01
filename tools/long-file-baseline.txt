@@ -1,0 +1,17 @@
+# 超长文件基线（阈值 400 行，按总行数计）
+# 规则见 ArchitectureRulesTest「超长文件只减不增」：只允许变短，不允许变长，也不允许新增。
+# 格式：相对 com/milan/b01 的路径|当前行数
+data/HistoryDatabase.kt|520
+data/StatusCache.kt|55
+data/VehicleRepository.kt|530
+protocol/AuthApi.kt|232
+ui/components/MilanUi.kt|417
+ui/control/ControlFeedback.kt|427
+ui/data/DataScreen.kt|244
+ui/data/DataViewModel.kt|415
+ui/home/HomeCards.kt|479
+ui/home/HomeScreen.kt|410
+ui/home/HomeViewModel.kt|469
+ui/icons/MilanIcons.kt|475
+ui/profile/ProfileScreen.kt|486
+widget/ControlWidget.kt|493

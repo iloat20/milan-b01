@@ -1,18 +1,25 @@
 package com.milan.b01.widget
 
 import android.content.Context
+import android.util.Log
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
+import androidx.glance.ColorFilter
+import androidx.glance.Image
+import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.action.ActionParameters
 import androidx.glance.action.actionParametersOf
+import androidx.glance.action.actionStartActivity
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
+import androidx.glance.appwidget.LinearProgressIndicator
+import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.ActionCallback
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
@@ -20,6 +27,7 @@ import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
+import androidx.glance.layout.Box
 import androidx.glance.layout.Column
 import androidx.glance.layout.Row
 import androidx.glance.layout.Spacer
@@ -27,33 +35,61 @@ import androidx.glance.layout.fillMaxSize
 import androidx.glance.layout.fillMaxWidth
 import androidx.glance.layout.height
 import androidx.glance.layout.padding
+import androidx.glance.layout.size
 import androidx.glance.layout.width
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
+import com.milan.b01.R
+import com.milan.b01.app.MainActivity
+import com.milan.b01.data.ChargeState
 import com.milan.b01.data.StatusMirror
+import com.milan.b01.data.StatusSnapshot
+import com.milan.b01.data.VerificationPhase
+import com.milan.b01.app.di.AppUseCases
+import com.milan.b01.domain.ControlDecision
 import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.ui.control.ControlFeedback
+import com.milan.b01.ui.control.ControlFeedbackCopy
+import com.milan.b01.ui.control.ControlFeedbackPhase
+import com.milan.b01.ui.control.controlFeedback
 import com.milan.b01.work.ControlWorker
+import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val Bg = ColorProvider(Color(0xFF101215))
-private val Chip = ColorProvider(Color(0xFF1A1D21))
-private val ChipActive = ColorProvider(Color(0xFF1B2A42))
-private val Primary = ColorProvider(Color(0xFF4C8DFF))
-private val Green = ColorProvider(Color(0xFF42D392))
-private val Strong = ColorProvider(Color(0xFFF5F7FA))
-private val Muted = ColorProvider(Color(0xFF8A8F98))
-private val Dim = ColorProvider(Color(0xFF6C727C))
+/* 颜色与圆角全部来自 [WidgetTokens]（即 `ui/theme` 的令牌），这里只保留布局语义上的短别名。 */
+private val Bg = WidgetTokens.background
+private val Primary = WidgetTokens.primary
+private val Green = WidgetTokens.success
+private val Track = WidgetTokens.track
+private val Muted = WidgetTokens.secondary
+private val Dim = WidgetTokens.tertiary
+private val Danger = WidgetTokens.error
 
 /**
- * 4×2 快捷控制小组件：一个门锁开关 + 开后备箱 + 空调。
+ * 4×2 控车小组件（理想式信息优先）：续航/更新时间 + 状态与后备箱/空调摘要 + 四个一级动作。
  *
- * 点击不打开 App，直接把指令交给 [ControlWorker]，与磁贴共用同一条后台链路。
+ * 按特斯拉首页的控车路径重排，不再放车辆主视觉：
+ * - 四个动作固定为 车锁 / 空调 / 充电 / 哨兵，只有图标没有文字；四个动作都直接下发，
+ *   其中解锁/开关充电/开关哨兵按产品要求不做二次鉴权；
+ * - 顶部明确显示“车况 HH:mm”或“控车 HH:mm”，让用户知道这次看到的是整份车况还是刚控车后的控制字段；
+ * - 控车成功仍只翻转锁止/充电/空调/哨兵等控制字段，SOC、续航、位置保持原值；
+ * - 待确认指令才拉一次车况做裁决，避免把“可能已下发”当成成功。
  */
-class ControlWidget : GlanceAppWidget() {
+class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
+
+    /**
+     * 固定 4×2 单尺寸。
+     *
+     * 之前用 `SizeMode.Exact` 读 `LocalSize` 算电量条宽度，但部分启动器/首次绑定阶段只给
+     * `DpSize.Unspecified`，`width.value` 是 NaN，`width(NaN.dp)` 会让 Glance 组合直接失败，
+     * 桌面就只剩“无法显示内容”。这里改成固定 4×2，电量条宽度也固定按 250dp - 28dp 内边距
+     * 计算，不再依赖 `LocalSize`；`widget_error` 兜底布局保证即使组合失败也不会变成系统占位。
+     */
+    override val sizeMode: SizeMode = SizeMode.Single
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         provideContent { Content() }
@@ -65,114 +101,370 @@ class ControlWidget : GlanceAppWidget() {
         val snapshot = StatusMirror.peek(context)
         val locked = snapshot?.locked
         val acOn = snapshot?.acOn == true
-        val lockCommand = if (locked == true) "解锁" else "上锁"
-        val acCommand = if (acOn) "关空调" else "开空调"
+        val trunkOpen = snapshot?.trunkOpen
+        val pending = snapshot?.pendingLabel
+        val queued = snapshot?.queuedLabel
+        // 待裁决：指令可能已经到车端，也可能没有。此时按钮必须置灰——再点一次就是"可能下发两遍"。
+        val uncertain = snapshot?.uncertainLabel
+        // 已发出但车辆没确认：确定发出过，同样不能允许再点。
+        val verification = snapshot?.verification?.takeIf { it.phase == VerificationPhase.WAITING }
+        val sentryOn = snapshot?.sentryOn
+        val lockCommand = ControlWidgetCopy.lockCommandLabel(locked)
+        val charging = snapshot?.charging == true
+        val chargeCommand = if (ChargeState.isKnown(snapshot?.chargeState)) {
+            if (charging) "停止充电" else "开始充电"
+        } else {
+            null
+        }
+        val acCommand = when (snapshot?.acOn) {
+            true -> "关空调"
+            false -> "开空调"
+            null -> null
+        }
+        val sentryCommand = when (sentryOn) {
+            true -> "关哨兵"
+            false -> "开哨兵"
+            null -> null
+        }
+        // 有指令在途（排队/执行/待裁决）时整排按钮都不可点：
+        // 以前只判了 uncertain，导致"已排队/执行中"期间界面看着能点，点了才被 enqueue 拒掉，
+        // 用户以为是自己没点上（与首页四宫格 actionsEnabled 的判定保持一致）。
+        val actionsEnabled = pending == null && queued == null && uncertain == null &&
+            verification == null && (snapshot?.verificationExtraCount ?: 0) == 0
+        // 电量条按 SOC 填充；没有快照时只留空轨道，不画一个 0% 的假进度。
+        // 用 Glance 的原生 LinearProgressIndicator，而不是自己算 px/dp：
+        // 启动器给的 4×2 实际宽度可能是 280dp 而不是标称 250dp，固定宽度会少填一截。
+        val socFraction = (snapshot?.soc ?: 0).coerceIn(0, 100) / 100f
+        // 小组件与首页/磁贴共用同一套相位判定；这里只负责把相位压成一行。
+        val feedback = snapshot?.controlFeedback()
+        val status = ControlWidgetCopy.statusText(
+            pending = pending,
+            queued = queued,
+            uncertain = uncertain,
+            unconfirmed = verification?.label,
+            extraUnconfirmed = snapshot?.verificationExtraCount ?: 0,
+            message = snapshot?.controlMessage,
+            charging = snapshot?.charging == true,
+            chargeState = snapshot?.chargeState,
+            locked = locked,
+            error = snapshot?.error,
+            feedback = feedback,
+        )
+        val statusTone = statusColor(
+            active = (pending ?: queued ?: uncertain ?: verification?.label) != null ||
+                (snapshot?.verificationExtraCount ?: 0) > 0,
+            message = snapshot?.controlMessage,
+            charging = snapshot?.charging == true,
+            chargeState = snapshot?.chargeState,
+            locked = locked,
+            error = snapshot?.error,
+        )
+        // 后备箱/空调是控车后最先被翻转的字段，单独一行摘要；没有上报时留空，不猜。
+        val detail = ControlWidgetCopy.vehicleDetail(trunkOpen, snapshot?.acOn)
+        val freshness = freshnessLabel(snapshot)
 
         Column(
             modifier = GlanceModifier
                 .fillMaxSize()
                 .background(Bg)
-                .padding(14.dp),
+                .cornerRadius(WidgetTokens.radiusCard)
+                .padding(horizontal = 14.dp, vertical = 5.dp),
+            // 桌面给的高度常常比 4×2 的标称值高，内容垂直居中才不会上挤下空。
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            // 顶部整块点击打开 App；只有下面的四个动作会直接下发，避免点续航误操作。
+            Column(
+                modifier = GlanceModifier
+                    .fillMaxWidth()
+                    .clickable(actionStartActivity<MainActivity>()),
+            ) {
+                // 续航留在左边，车况整体（时间/锁止/后备箱空调摘要）放右边：
+                // 一眼先看能跑多远，再看车现在怎么样；右侧三行共用一个右边界，不散在卡片中间。
+                Row(
+                    modifier = GlanceModifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            snapshot?.rangeKm?.toString() ?: "--",
+                            style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Primary),
+                            maxLines = 1,
+                        )
+                        Spacer(GlanceModifier.width(3.dp))
+                        Text(
+                            "km",
+                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Dim),
+                            modifier = GlanceModifier.padding(top = 8.dp),
+                        )
+                    }
+                    Spacer(GlanceModifier.defaultWeight())
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (freshness != null) {
+                            Text(
+                                freshness,
+                                style = TextStyle(fontSize = 9.sp, color = Dim),
+                                maxLines = 1,
+                            )
+                        }
+                        Spacer(GlanceModifier.height(2.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // 状态点与状态文字同色：绿色=已锁/在充电，红色=失败，灰色=未锁/未同步。
+                            Box(
+                                modifier = GlanceModifier
+                                    .size(6.dp)
+                                    .background(statusTone)
+                                    .cornerRadius(3.dp),
+                            ) {}
+                            Spacer(GlanceModifier.width(5.dp))
+                            Text(
+                                status,
+                                style = TextStyle(
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = statusTone,
+                                ),
+                                maxLines = 1,
+                            )
+                        }
+                        if (detail != null) {
+                            Spacer(GlanceModifier.height(2.dp))
+                            Text(
+                                detail,
+                                style = TextStyle(fontSize = 10.sp, color = Dim),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(GlanceModifier.height(4.dp))
+
+            // 细电量条：容器只负责 3dp 高度，填充比例交给 LinearProgressIndicator 按实际宽度绘制。
+            LinearProgressIndicator(
+                socFraction,
+                GlanceModifier
+                    .fillMaxWidth()
+                    .height(3.dp),
+                Green,
+                Track,
+            )
+
+            Spacer(GlanceModifier.height(6.dp))
+
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    snapshot?.name ?: "我的 B01",
-                    style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = Strong),
-                    modifier = GlanceModifier.defaultWeight(),
-                    maxLines = 1,
-                )
-                Text(
-                    when {
-                        locked == true -> "已上锁"
-                        locked == false -> "未上锁"
-                        else -> "未同步"
-                    },
-                    style = TextStyle(
-                        fontSize = 10.sp,
-                        color = when (locked) {
-                            true -> Green
-                            false -> Primary
-                            null -> Dim
-                        },
-                    ),
-                )
-                Spacer(GlanceModifier.width(8.dp))
-                Text(
-                    timeText(snapshot?.updatedAtMs ?: 0L),
-                    style = TextStyle(fontSize = 10.sp, color = Dim),
-                )
-            }
-
-            Spacer(GlanceModifier.height(10.dp))
-
-            Row(modifier = GlanceModifier.fillMaxWidth()) {
-                ActionChip(
-                    label = lockCommand,
+                ActionTile(
+                    iconRes = if (locked == true) R.drawable.ic_tesla_unlock else R.drawable.ic_tesla_lock,
                     command = lockCommand,
-                    background = if (locked == true) ChipActive else Chip,
-                    foreground = if (locked == true) Green else Primary,
-                    modifier = GlanceModifier.defaultWeight(),
+                    label = ControlWidgetCopy.lockActionLabel(locked),
+                    active = locked == true,
+                    enabled = actionsEnabled && lockCommand != null,
                 )
-                Spacer(GlanceModifier.width(8.dp))
-                ActionChip(
-                    label = "后备箱",
-                    command = "开后备箱",
-                    background = Chip,
-                    foreground = Strong,
-                    modifier = GlanceModifier.defaultWeight(),
-                )
-                Spacer(GlanceModifier.width(8.dp))
-                ActionChip(
-                    label = acCommand,
+                Spacer(GlanceModifier.defaultWeight())
+                ActionTile(
+                    iconRes = R.drawable.ic_tesla_climate,
                     command = acCommand,
-                    background = if (acOn) ChipActive else Chip,
-                    foreground = if (acOn) Primary else Strong,
-                    modifier = GlanceModifier.defaultWeight(),
+                    label = when (snapshot?.acOn) {
+                        true -> "关空调"
+                        false -> "开空调"
+                        null -> "空调未知"
+                    },
+                    active = acOn,
+                    enabled = actionsEnabled && acCommand != null,
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                ActionTile(
+                    iconRes = R.drawable.ic_tesla_bolt,
+                    command = chargeCommand,
+                    label = when {
+                        !ChargeState.isKnown(snapshot?.chargeState) -> "充电未知"
+                        charging -> "停止充电"
+                        else -> "开始充电"
+                    },
+                    active = charging,
+                    enabled = actionsEnabled && chargeCommand != null,
+                )
+                Spacer(GlanceModifier.defaultWeight())
+                ActionTile(
+                    iconRes = R.drawable.ic_tesla_sentry,
+                    command = sentryCommand,
+                    label = when (sentryOn) {
+                        true -> "关闭哨兵"
+                        false -> "开启哨兵"
+                        null -> "哨兵未知"
+                    },
+                    active = sentryOn == true,
+                    enabled = actionsEnabled && sentryCommand != null,
                 )
             }
         }
+    }
+
+    /**
+     * 更新时间只回答“屏幕上的状态有多新”：
+     * - 控车成功后 `lastControlAtMs` 比整份车况新，显示“控车 HH:mm”；
+     * - 后台/首页拉完车况后 `updatedAtMs` 更新，显示“车况 HH:mm”。
+     *
+     * 不把两个时间混成一个“刚刚更新”，否则只翻转了锁止字段也会被读成整份车况刚同步。
+     */
+    private fun freshnessLabel(snapshot: StatusSnapshot?): String? {
+        if (snapshot == null) return null
+        val controlAt = snapshot.lastControlAtMs
+        val dataAt = snapshot.updatedAtMs
+        val at = maxOf(controlAt, dataAt)
+        if (at <= 0L) return null
+        val prefix = if (controlAt > dataAt) "控车" else "车况"
+        val formatter = SimpleDateFormat("HH:mm", Locale.getDefault())
+        return "$prefix ${formatter.format(Date(at))}"
+    }
+
+    private fun statusColor(
+        active: Boolean,
+        message: String?,
+        charging: Boolean,
+        chargeState: Int?,
+        locked: Boolean?,
+        error: String?,
+    ): ColorProvider = when {
+        active -> Muted
+        !message.isNullOrBlank() -> Danger
+        charging -> Green
+        chargeState == ChargeState.COMPLETED -> Green
+        locked == true -> Green
+        locked == false -> Muted
+        !error.isNullOrBlank() -> Danger
+        else -> Dim
     }
 
     @Composable
-    private fun ActionChip(
+    private fun ActionTile(
+        iconRes: Int,
+        command: String?,
         label: String,
-        command: String,
-        background: ColorProvider,
-        foreground: ColorProvider,
-        modifier: GlanceModifier,
+        active: Boolean = false,
+        enabled: Boolean = true,
+        iconSize: Dp = 24.dp,
     ) {
-        Column(
-            modifier = modifier
-                .height(52.dp)
-                .background(background)
-                .cornerRadius(14.dp)
-                .clickable(
-                    actionRunCallback<ControlAction>(
-                        actionParametersOf(KEY_COMMAND to command),
-                    ),
-                )
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                label,
-                style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = foreground),
-                maxLines = 1,
+        // 特斯拉式：不要圆角图标床，也不放文字；单色图标直接落在黑底上，48×48dp 仍是整列点击区。
+        val base = GlanceModifier.width(48.dp).height(48.dp)
+        val modifier = if (enabled && command != null) {
+            base.clickable(
+                actionRunCallback<ControlAction>(
+                    actionParametersOf(KEY_COMMAND to command),
+                ),
+            )
+        } else {
+            base
+        }
+        val tint = when {
+            !enabled -> Dim
+            active -> Primary
+            else -> Muted
+        }
+        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+            // Glance 没有 "enabled" 语义：禁用态 = 不挂点击回调 + 颜色压暗。
+            // 状态未知（command == null）时也不挂回调，避免点出反向动作。
+            Image(
+                provider = ImageProvider(iconRes),
+                contentDescription = command ?: label,
+                modifier = GlanceModifier.size(iconSize),
+                colorFilter = ColorFilter.tint(tint),
             )
         }
     }
+}
 
-    private fun timeText(atMs: Long): String =
-        if (atMs <= 0) "--:--" else SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(atMs))
+internal object ControlWidgetCopy {
+
+    /**
+     * 按钮只写“下一步动作”，不写当前状态。
+     *
+     * 未上锁时返回“锁车”而不是“上锁”，避免和顶部状态“未上锁”读成同一件事；
+     * 状态未知时返回“门锁未知”，并由 `lockCommandLabel` 返回 null，按钮不挂点击回调。
+     */
+    fun lockActionLabel(locked: Boolean?): String = when (locked) {
+        true -> "解锁"
+        false -> "锁车"
+        null -> "门锁未知"
+    }
+
+    fun lockCommandLabel(locked: Boolean?): String? = when (locked) {
+        true -> "解锁"
+        false -> "上锁"
+        null -> null
+    }
+
+    /** 后备箱动作：开着就关，关着就开；状态未知时禁用，避免点出反向动作。 */
+    fun trunkActionLabel(trunkOpen: Boolean?): String = when (trunkOpen) {
+        true -> "关后备箱"
+        false -> "开后备箱"
+        null -> "后备箱未知"
+    }
+
+    fun trunkCommandLabel(trunkOpen: Boolean?): String? = when (trunkOpen) {
+        true -> "关后备箱"
+        false -> "开后备箱"
+        null -> null
+    }
+
+    /** 状态行下的二级摘要：只放能从快照确认的后备箱/空调，缺失时留空。 */
+    fun vehicleDetail(trunkOpen: Boolean?, acOn: Boolean?): String? {
+        val parts = buildList {
+            trunkOpen?.let { add(if (it) "后备箱未关" else "后备箱已关") }
+            acOn?.let { add(if (it) "空调开" else "空调关") }
+        }
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+    }
+
+    /**
+     * 状态行只回答“车现在怎么样”，优先级从“正在执行”到“最近一次车况”。
+     * 状态行只有一行位置，长文案只保留到第一个冒号前，避免把续航或更新时间挤掉。
+     */
+    fun statusText(
+        pending: String? = null,
+        queued: String? = null,
+        uncertain: String? = null,
+        unconfirmed: String? = null,
+        extraUnconfirmed: Int = 0,
+        message: String? = null,
+        charging: Boolean = false,
+        chargeState: Int? = null,
+        locked: Boolean? = null,
+        error: String? = null,
+        /** 统一出口算好的相位；为空时由下面几个旧参数回退构造，保证旧调用方不用改。 */
+        feedback: ControlFeedback? = null,
+    ): String {
+        val phase = feedback ?: when {
+            pending != null -> ControlFeedback(ControlFeedbackPhase.RUNNING, label = pending)
+            queued != null -> ControlFeedback(ControlFeedbackPhase.QUEUED, label = queued)
+            uncertain != null -> ControlFeedback(ControlFeedbackPhase.UNCERTAIN, label = uncertain)
+            unconfirmed != null -> ControlFeedback(ControlFeedbackPhase.UNCONFIRMED, label = unconfirmed)
+            extraUnconfirmed > 0 -> ControlFeedback(ControlFeedbackPhase.UNCONFIRMED, extraCount = extraUnconfirmed)
+            !message.isNullOrBlank() -> ControlFeedback(ControlFeedbackPhase.INFO, message = message)
+            else -> null
+        }
+        ControlFeedbackCopy.widgetStatus(phase)?.let { return it }
+        // 没有控车相位时，状态行只回答“车现在怎么样”。
+        return when {
+            charging -> "充电中"
+            chargeState == ChargeState.COMPLETED -> "已充满"
+            locked == true -> "已上锁"
+            locked == false -> "未上锁"
+            !error.isNullOrBlank() -> "同步失败"
+            else -> "未同步"
+        }
+    }
 }
 
 internal val KEY_COMMAND = ActionParameters.Key<String>("command")
 
-/** 小组件按钮：把指令交给后台 [ControlWorker]，完成后刷新小组件状态。 */
+/**
+ * 小组件按钮：先去重（同一条指令在途就忽略），再由 [ExecuteControlCommandUseCase] 标记"执行中"并入队，
+ * 点完立刻有反馈；具体结果由 [ControlWorker] 收尾后刷新小组件。
+ */
 class ControlAction : ActionCallback {
     override suspend fun onAction(
         context: Context,
@@ -181,11 +473,20 @@ class ControlAction : ActionCallback {
     ) {
         val label = parameters[KEY_COMMAND] ?: return
         val command = ControlCommands.byLabel(label) ?: return
-        ControlWorker.enqueue(context, command)
-        ControlWidget().updateAll(context)
+        try {
+            val decision = AppUseCases.of(context).executeControl.enqueue(command)
+            // 只有真的接下了才重绘：被忽略时界面保持原样，避免闪一下"执行中"又回去。
+            if (decision is ControlDecision.Accepted) ControlWidget().updateAll(context)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Glance 回调不同版本兜异常行为不一致；这里保住进程，桌面保留上一帧快照。
+            Log.e("Milan", "widget enqueue failed", e)
+        }
     }
 }
 
 class ControlWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ControlWidget()
 }
+

@@ -1,143 +1,467 @@
 package com.milan.b01.ui.home
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.milan.b01.data.SessionRepository
-import com.milan.b01.data.SettingsRepository
-import com.milan.b01.data.HistoryRepository
-import com.milan.b01.data.StatusCache
+import com.milan.b01.data.AppSettings
+import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.Vehicle
-import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.data.VerificationPhase
+import com.milan.b01.data.VerificationState
+import com.milan.b01.app.di.AppUseCases
+import com.milan.b01.domain.ControlOutcome
+import com.milan.b01.domain.SurfacePushThrottle
+import com.milan.b01.domain.VehicleStatusResult
 import com.milan.b01.protocol.ControlCommand
-import androidx.glance.appwidget.updateAll
-import com.milan.b01.tile.AcTileService
-import com.milan.b01.tile.LockTileService
-import com.milan.b01.tile.StatusTileService
-import com.milan.b01.widget.StatusWidget
+import com.milan.b01.util.ignoreFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
-data class HomeUiState(
-    val loading: Boolean = true,
-    val refreshing: Boolean = false,
-    val vehicle: Vehicle? = null,
-    val status: VehicleStatus? = null,
-    val error: String? = null,
-    val updatedAtMs: Long = 0L,
-    val runningCommand: String? = null,
-    val controlMessage: String? = null,
-)
+class HomeViewModel(
+    private val useCases: AppUseCases,
+    private val mirror: HomeMirror,
+) : ViewModel() {
 
-class HomeViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val session = SessionRepository(application)
-    private val vehicles = VehicleRepository(session)
-    private val cache = StatusCache(application)
-    private val history = HistoryRepository(application)
+    /**
+     * 车况刷新用 60 秒推送节流：30 秒一轮轮询里，车况没实质变化就不重建小组件。
+     * 节流对象由本页持有（而不是住进 UseCase），窗口才能和后台 Worker 互不干扰。
+     */
+    private val statusRefresh = useCases.createStatusRefresh(SurfacePushThrottle(WIDGET_PUSH_INTERVAL_MS))
 
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
     private var pollJob: Job? = null
 
-    fun start() {
-        if (pollJob?.isActive == true) return
-        pollJob = viewModelScope.launch {
-            load(initial = true)
-            while (isActive) {
-                delay(pollIntervalMs())
-                load(initial = false)
+    /**
+     * 首页 ViewModel 跟着 Activity 存活：退出登录后它不会被销毁，下一次登录还会复用同一个实例。
+     * 因此必须监听会话归零，把上一位用户的车辆、状态、控车标记清掉，否则新账号会先看到旧车。
+     */
+    private var signedOut = false
+
+    /**
+     * 会话代次：每次“有会话 → 无会话”跳变时 +1。
+     *
+     * 仅靠 [signedOut] 挡不住“登出后立刻又登录”的窗口：旧账号的请求在重新登录后返回时，
+     * `signedOut` 已经恢复 false，旧结果就会写进新账号的首页。请求/控车启动时记下代次，
+     * 回来后比对；代次不一致说明它属于上一段会话。
+     */
+    private var sessionEpoch = 0L
+
+    /** 正在读操作密码/启动控车；同步占位，挡住两次点击同时穿过 [control] 的检查。 */
+    private var controlStarting = false
+
+    /** 首页刷新代次：轮询/下拉/切车都会发起请求，只有最后发起的那次结果能写 UI。 */
+    private var loadToken = 0L
+
+    // 首帧本地预载；退出登录会 cancel，再登录必须能重新创建，否则 start() 只会 join 一个已取消的 Job。
+    private var seedJob: Job? = null
+    init {
+        viewModelScope.launch {
+            var hadSession = false
+            try {
+                useCases.session.session.collect { stored ->
+                    if (stored != null) {
+                        hadSession = true
+                        signedOut = false
+                    } else if (hadSession) {
+                        hadSession = false
+                        signedOut = true
+                        resetAfterSignOut()
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // DataStore 读失败时根导航会降级到登录页，这里同样不能继续展示旧账号数据。
+                signedOut = true
+                resetAfterSignOut()
+            }
+        }
+        // 轮询间隔由 settings 流更新；循环里不再每轮读 DataStore。
+        viewModelScope.launch {
+            try {
+                useCases.settings.settings.collect { current ->
+                    if (!signedOut) {
+                        val seconds = current.pollSeconds.coerceIn(5, 600)
+                        if (_state.value.pollSeconds != seconds) {
+                            _state.update { it.copy(pollSeconds = seconds) }
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // 设置读取失败时沿用当前间隔。
             }
         }
     }
-
-    fun stop() {
+    private fun resetAfterSignOut() {
+        sessionEpoch++
+        loadToken++
+        controlStarting = false
         pollJob?.cancel()
         pollJob = null
+        seedJob?.cancel()
+        seedJob = null
+        _state.value = HomeUiState()
     }
 
-    fun refresh() = viewModelScope.launch { load(initial = false) }
+    /** 首页唯一入口，见 [HomeIntent]。并发判断仍在这里做，Intent 只表达"发生了什么"。 */
+    fun onIntent(intent: HomeIntent) {
+        when (intent) {
+            HomeIntent.Start -> start()
+            HomeIntent.Stop -> stop()
+            HomeIntent.Refresh -> refresh()
+            is HomeIntent.Control -> control(intent.command)
+            is HomeIntent.SubmitOpPassword -> submitOpPassword(intent.password)
+            HomeIntent.CancelOpPassword -> cancelOpPassword()
+            HomeIntent.DismissControlMessage -> dismissControlMessage()
+            HomeIntent.DismissVerification -> dismissVerification()
+        }
+    }
 
-    /** 下发一条控车指令；成功后立刻刷新一次车况。 */
-    fun control(command: ControlCommand) {
-        val target = _state.value.vehicle ?: return
-        if (_state.value.runningCommand != null) return
-        _state.value = _state.value.copy(runningCommand = command.label, controlMessage = null)
+    private fun start() {
+        if (pollJob?.isActive == true) return
+        signedOut = false
+        val seed = seedJob ?: viewModelScope.launch { seedFromCache() }.also { seedJob = it }
+        pollJob = viewModelScope.launch {
+            seed.join()
+            val seconds = pollIntervalSeconds()
+            _state.update { it.copy(pollSeconds = seconds) }
+            load()
+            while (isActive) {
+                delay(_state.value.pollSeconds.coerceIn(5, 600) * 1000L)
+                load()
+            }
+        }
+    }
+
+    private fun stop() {
+        pollJob?.cancel()
+        pollJob = null
+        if (_state.value.refreshing) _state.update { it.copy(refreshing = false) } // 离页清掉假转圈
+    }
+
+    private fun refresh() = viewModelScope.launch {
+        if (!signedOut) load(showRefreshIndicator = true)
+    }
+
+    /**
+     * 下发一条控车指令；成功后只更新控车相关字段，不整份拉车况。
+     *
+     * 服务端要求带 `oppwd`，本地没有操作密码时先把指令挂起，等界面弹窗收密码再发。
+     * 去重、执行中标记、结果收尾都在 [com.milan.b01.domain.ExecuteControlCommandUseCase] 里，
+     * 与小组件/磁贴用的是同一套规则。
+     */
+    private fun control(command: ControlCommand) {
+        if (signedOut || controlStarting) return
+        if (_state.value.vehicle == null) return
+        if (_state.value.runningCommand != null || _state.value.pendingCommand != null) return
+        // 上一条还在等裁决：可能已经下发成功，再点一次就是下发两遍。
+        _state.value.uncertainCommand?.let {
+            _state.update { current -> current.copy(controlMessage = "$it 结果确认中，请稍候", controlFailed = false) }
+            return
+        }
+        // 上一条已发出但车辆没确认：再点一次可能下发两遍，等它结案。
+        _state.value.verification?.takeIf { it.phase == VerificationPhase.WAITING }?.let {
+            _state.update { current -> current.copy(controlMessage = "${it.label} 待车辆确认，请稍候", controlFailed = false) }
+            return
+        }
+        if (_state.value.verificationExtraCount > 0) {
+            _state.update {
+                it.copy(controlMessage = "还有待确认的控车指令，请先刷新车况", controlFailed = false)
+            }
+            return
+        }
+        // 读操作密码是挂起操作；用同步占位挡住第二次点击，避免两条协程各自弹一次密码框、
+        // 后一条把前一条覆盖掉（用户只看到第二个动作）。
+        controlStarting = true
+        val epoch = sessionEpoch
         viewModelScope.launch {
-            val message = try {
-                withContext(Dispatchers.IO) {
-                    vehicles.sendControl(target.vin, target.carType, command)
+            try {
+                val password = runCatching { useCases.executeControl.savedPassword() }.getOrNull()
+                // 读密码期间可能已经登出/换号；旧会话的指令不能挂到新账号的首页上。
+                if (signedOut || epoch != sessionEpoch) return@launch
+                if (password.isNullOrBlank()) {
+                    _state.update { current ->
+                        if (current.runningCommand != null || current.pendingCommand != null) {
+                            current
+                        } else {
+                            current.copy(pendingCommand = command, controlMessage = null, controlFailed = false)
+                        }
+                    }
+                } else {
+                    send(command, password, epoch)
                 }
-            } catch (e: Exception) {
-                e.message ?: "${command.label}失败"
+            } finally {
+                // 只有仍属于同一段会话时才释放；resetAfterSignOut 已经复位过，旧协程不能把
+                // 新会话刚刚占上的“启动中”抢回 false。
+                if (epoch == sessionEpoch) controlStarting = false
             }
-            _state.value = _state.value.copy(runningCommand = null, controlMessage = message)
-            load(initial = false)
         }
     }
 
-    fun dismissControlMessage() {
-        _state.value = _state.value.copy(controlMessage = null)
-    }
-
-    private suspend fun load(initial: Boolean) {
-        if (!initial) _state.value = _state.value.copy(refreshing = true)
-        try {
-            val target = resolveVehicle()
-            if (target == null) {
-                _state.value = _state.value.copy(loading = false, refreshing = false, error = "账号下没有可用的车辆")
-                return
+    /** 弹窗里确认操作密码：保存到本机后立即下发挂起的指令。 */
+    private fun submitOpPassword(password: String) {
+        if (signedOut) return
+        val command = _state.value.pendingCommand ?: return
+        val clean = password.trim()
+        if (clean.isBlank()) return
+        _state.update { it.copy(pendingCommand = null) }
+        controlStarting = true
+        val epoch = sessionEpoch
+        viewModelScope.launch {
+            try {
+                // 存不下（Keystore 不可用）也不阻塞这次下发，只是下次还要重新输入。
+                ignoreFailure { useCases.executeControl.rememberPassword(clean) }
+                if (epoch != sessionEpoch) return@launch
+                send(command, clean, epoch)
+            } finally {
+                if (epoch == sessionEpoch) controlStarting = false
             }
-            val status = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
-            withContext(Dispatchers.IO) {
-                cache.write(status, target.nickname.ifBlank { "我的 B01" })
-                history.record(status)
-                runCatching { StatusWidget().updateAll(getApplication()) }
-                StatusTileService.refresh(getApplication())
-                AcTileService.refresh(getApplication())
-                LockTileService.refresh(getApplication())
-            }
-            _state.value = _state.value.copy(
-                loading = false,
-                refreshing = false,
-                vehicle = target,
-                status = status,
-                error = null,
-                updatedAtMs = status.capturedAtMs,
-            )
-        } catch (e: Exception) {
-            _state.value = _state.value.copy(
-                loading = false,
-                refreshing = false,
-                error = e.message ?: "读取车况失败",
-            )
         }
     }
 
-    private suspend fun resolveVehicle(): Vehicle? {
-        _state.value.vehicle?.let { return it }
-        val stored = session.session.first()
-        val list = withContext(Dispatchers.IO) { vehicles.listVehicles() }
-        val picked = list.firstOrNull { it.vin == stored?.selectedVin } ?: list.firstOrNull() ?: return null
-        session.selectVehicle(picked.vin, picked.carType, picked.nickname)
-        _state.value = _state.value.copy(vehicle = picked)
-        return picked
+    private fun cancelOpPassword() {
+        _state.update { it.copy(pendingCommand = null) }
     }
 
-    /** 首页轮询间隔跟随"我的 → 首页刷新"设置，改动后下一轮生效。 */
-    private suspend fun pollIntervalMs(): Long {
-        val seconds = runCatching { SettingsRepository(getApplication()).snapshot().pollSeconds }
-            .getOrDefault(com.milan.b01.data.AppSettings.DEFAULT_POLL_SECONDS)
-        return seconds.coerceIn(5, 600) * 1000L
+    private suspend fun send(command: ControlCommand, password: String, epoch: Long) {
+        if (epoch != sessionEpoch) return
+        val target = _state.value.vehicle ?: return
+        if (signedOut) return
+        _state.update { it.copy(runningCommand = command.label, controlMessage = null, controlFailed = false) }
+        val outcome = try {
+            useCases.executeControl.executeInline(target, command, password)
+        } finally {
+            // 即使协程被取消（用户切走页面），也要把"下发中"复位，否则按钮会一直禁用。
+            // 已换会话时状态已经整体重置，旧协程不能再动新账号的 runningCommand。
+            if (epoch == sessionEpoch) {
+                _state.update { it.copy(runningCommand = null) }
+            }
+        }
+        if (signedOut || epoch != sessionEpoch) return
+        when (outcome) {
+            ControlOutcome.Completed -> {
+                // 车端遥测滞后几秒，先按指令语义翻转本地信号，否则点了"上锁"仍显示未上锁。
+                _state.update { current ->
+                    current.copy(
+                        controlMessage = null,
+                        controlFailed = false,
+                        status = current.status?.let {
+                            it.copy(signals = StatusMapper.optimisticSignals(it.signals, command.label))
+                        },
+                    )
+                }
+                // 不再等 4 秒：RefreshVehicleStatusUseCase 会叠加
+                // StatusMirror.activeEffect，旧遥测回来也不会把刚翻转的锁止/空调状态冲掉。
+                // 这里立即拉一次，SOC/续航/位置等慢变量也能尽早换成本次回执后的值。
+            }
+
+            is ControlOutcome.Ignored -> _state.update {
+                it.copy(controlMessage = outcome.reason, controlFailed = false)
+            }
+
+            is ControlOutcome.Queued -> _state.update {
+                // 确定没送达但已回到队列：不是失败，也不翻转车状态，等网络恢复后 Worker 补发。
+                it.copy(controlMessage = outcome.message, controlFailed = false)
+            }
+
+            is ControlOutcome.Unconfirmed -> {
+                // 不翻转任何车状态：拿到"执行确认"之前，门锁/空调仍是遥测里的旧值。
+                // 提示卡从镜像读取（与小组件/磁贴同一份记录），并保持到裁决出终态。
+                _state.update { current ->
+                    current.copy(
+                        controlMessage = null,
+                        controlFailed = false,
+                        verification = mirror.peek()?.verification,
+                        verificationExtraCount = mirror.peek()?.verificationExtraCount ?: 0,
+                    )
+                }
+            }
+
+            is ControlOutcome.Failed -> {
+                // 分类器已经给出"是否需要重新输入密码"，不再靠文案里有没有"密码"来猜。
+                if (outcome.failure.needsPassword) useCases.executeControl.forgetPassword()
+                _state.update {
+                    it.copy(controlMessage = outcome.message, controlFailed = true)
+                }
+            }
+        }
+        // 控车结束只更新"控车相关"的本地状态（上面的乐观信号 + 镜像），
+        // 不再整份拉车况：SOC/续航/位置保持原值，避免一次点击把所有信息都刷新一遍。
+        // 完整车况仍由 start() 的轮询和用户下拉负责。
+    }
+
+    private fun dismissControlMessage() {
+        val vin = _state.value.vehicle?.vin ?: _state.value.status?.vin.orEmpty()
+        mirror.clearControlMessage(vin)
+        _state.update { it.copy(controlMessage = null, controlFailed = false) }
+    }
+
+    /** 用户看过"未生效/无法确认"的终态：撤掉提示卡，下次操作不再重复出现。 */
+    private fun dismissVerification() {
+        val label = _state.value.verification?.label
+        when {
+            label == null -> _state.update { it.copy(verification = null) }
+            else -> {
+                // 只清当前这条：若还有另一条 WAITING 藏在附加集合里，StatusMirror 会把它顶上来。
+                // 以前无参 clear 会把整组待确认标记一起清掉，后台第二指令的结论就再也画不出来。
+                val vin = _state.value.vehicle?.vin ?: _state.value.status?.vin.orEmpty()
+                mirror.clearVerification(label, vin)
+                val snapshot = mirror.peek()
+                _state.update {
+                    it.copy(
+                        verification = snapshot?.verification,
+                        verificationExtraCount = snapshot?.verificationExtraCount ?: 0,
+                    )
+                }
+            }
+        }
+    }
+
+    /**
+     * 首帧先吃本地缓存。
+     *
+     * 以前 [HomeUiState.loading] 初始就是 true、`start()` 又先走一次网络请求，
+     * 而取车况要先拉车辆列表、再拉车况，两跳网络之前首页只有骨架屏——用户看到的
+     * "空白一会"就是这段。这里用会话里的 vin + 镜像快照先组一份车况，
+     * 把骨架换成真界面、控车按钮随即可用；网络返回后 [load] 会正常覆盖。
+     *
+     * 只在网络还没回来时填充（`vehicle/status` 仍为空），避免慢的缓存读把新数据冲掉。
+     */
+    private suspend fun seedFromCache() {
+        if (signedOut) return
+        val epoch = sessionEpoch
+        val stored = runCatching { useCases.session.session.first() }.getOrNull() ?: return
+        if (signedOut || epoch != sessionEpoch) return
+        if (stored.selectedVin.isBlank()) return
+        val snapshot = runCatching { mirror.peekOnIo() }.getOrNull() ?: return
+        // 快照带 vin 时只认当前这台车；旧版本写的快照没有 vin，按同车处理。
+        if (snapshot.vin.isNotBlank() && snapshot.vin != stored.selectedVin) return
+        if (signedOut || epoch != sessionEpoch) return
+        val vehicle = Vehicle(
+            vin = stored.selectedVin,
+            carType = stored.selectedCarType,
+            nickname = stored.selectedNickname.ifBlank { snapshot.name },
+        )
+        _state.update { current ->
+            if (signedOut || epoch != sessionEpoch || current.status != null || current.vehicle != null) {
+                current
+            } else {
+                current.copy(
+                    loading = false,
+                    vehicle = vehicle,
+                    status = StatusMapper.fromSnapshot(snapshot, stored.selectedVin),
+                    updatedAtMs = snapshot.updatedAtMs,
+                    uncertainCommand = snapshot.uncertainLabel,
+                    verification = snapshot.verification,
+                    verificationExtraCount = snapshot.verificationExtraCount,
+                    controlMessage = snapshot.controlMessage,
+                    controlFailed = snapshot.controlFailed,
+                )
+            }
+        }
+    }
+
+    private suspend fun load(showRefreshIndicator: Boolean = false) {
+        if (showRefreshIndicator) _state.update { it.copy(refreshing = true) }
+        if (signedOut) {
+            if (showRefreshIndicator) _state.update { it.copy(refreshing = false) }
+            return
+        }
+        val epoch = sessionEpoch
+        val token = ++loadToken
+        val result = statusRefresh.execute(_state.value.vehicle)
+        // 退出登录可能刚好发生在车辆列表/车况请求返回之前；这一份结果属于上一位用户，不能落库到 UI。
+        // 只看 signedOut 不够：用户可能已经重新登录，signedOut 又变回 false；代次才能识别旧请求。
+        // 同一会话内也要看 loadToken：下拉刷新可能比 30 秒轮询先返回，旧响应不能覆盖新响应。
+        if (signedOut || epoch != sessionEpoch || token != loadToken) return
+        // 同一次结果里的控车相位必须来自同一份镜像快照；分 5 次 peek 可能被后台写入插队。
+        val mirrorSnapshot = mirror.peek()
+        when (result) {
+            is VehicleStatusResult.Loaded -> _state.update {
+                it.copy(
+                    loading = false,
+                    refreshing = false,
+                    vehicle = result.snapshot.vehicle,
+                    status = result.snapshot.effective,
+                    error = null,
+                    updatedAtMs = result.snapshot.observed.capturedAtMs,
+                    // 每轮刷新后同步"待裁决"标记：它由 UseCase 里的裁决流程写入/清除。
+                    uncertainCommand = mirrorSnapshot?.uncertainLabel,
+                    verification = mirrorSnapshot?.verification,
+                    verificationExtraCount = mirrorSnapshot?.verificationExtraCount ?: 0,
+                    controlMessage = it.controlMessage ?: mirrorSnapshot?.controlMessage,
+                    controlFailed = if (it.controlMessage != null) {
+                        it.controlFailed
+                    } else {
+                        mirrorSnapshot?.controlFailed == true
+                    },
+                )
+            }
+
+            VehicleStatusResult.NotLoggedIn -> _state.update {
+                it.copy(
+                    loading = false,
+                    refreshing = false,
+                    error = "登录已失效，请重新登录",
+                    vehicle = null,
+                    status = null,
+                    updatedAtMs = 0,
+                    uncertainCommand = null,
+                    verification = null,
+                    verificationExtraCount = 0,
+                    controlMessage = null,
+                    controlFailed = false,
+                    runningCommand = null,
+                    pendingCommand = null,
+                )
+            }
+
+            is VehicleStatusResult.NoVehicle -> _state.update {
+                it.copy(
+                    loading = false,
+                    refreshing = false,
+                    error = result.message,
+                    // 车都没选/列表为空时不能留下上一台车的状态，否则卡片仍可点、点了却静默返回。
+                    vehicle = null,
+                    status = null,
+                    updatedAtMs = 0,
+                    uncertainCommand = null,
+                    verification = null,
+                    verificationExtraCount = 0,
+                    controlMessage = null,
+                    controlFailed = false,
+                    runningCommand = null,
+                    pendingCommand = null,
+                )
+            }
+
+            is VehicleStatusResult.Failed -> _state.update {
+                it.copy(loading = false, refreshing = false, error = result.message)
+            }
+        }
+    }
+
+    /** 进入页面读一次轮询间隔；之后只由 settings 流更新。 */
+    private suspend fun pollIntervalSeconds(): Int =
+        runCatching { useCases.settings.snapshot().pollSeconds }
+            .getOrDefault(AppSettings.DEFAULT_POLL_SECONDS)
+            .coerceIn(5, 600)
+
+    private companion object {
+        /** 即使车况没变化，也至少这个间隔把时间戳推给小组件/磁贴一次。 */
+        const val WIDGET_PUSH_INTERVAL_MS = 60_000L
     }
 }

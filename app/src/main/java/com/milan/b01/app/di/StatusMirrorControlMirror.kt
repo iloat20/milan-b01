@@ -1,0 +1,44 @@
+package com.milan.b01.app.di
+
+import android.content.Context
+import com.milan.b01.data.StatusMirror
+import com.milan.b01.data.StatusSnapshot
+import com.milan.b01.data.UnconfirmedReason
+import com.milan.b01.data.VerificationPhase
+import com.milan.b01.domain.ControlMirror
+
+/**
+ * [ControlMirror] 的生产实现：把调用原样委托给已验证的 [StatusMirror]。
+ *
+ * 放在 `app.di` 而不是 `data`：`data` 不允许 import `domain`，而这里恰好是唯一
+ * "两者都允许知道"的位置。薄壳不引入新逻辑，回滚只需换回静态调用。
+ */
+class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
+
+    override fun peek(): StatusSnapshot? = StatusMirror.peek(context)
+
+    override fun activeEffect(vin: String?): String? = StatusMirror.activeEffect(context, vin)
+
+    override fun queue(label: String, vin: String) = StatusMirror.queueControl(context, label, vin)
+
+    override fun begin(label: String, vin: String) = StatusMirror.beginControl(context, label, vin)
+
+    override fun finish(message: String?, vin: String, failed: Boolean) =
+        StatusMirror.finishControl(context, message, failed, vin)
+
+    override fun noteSuccess(label: String, vin: String) = StatusMirror.noteSuccess(context, label, vin)
+
+    override fun markUncertain(label: String, vin: String) =
+        StatusMirror.markUncertain(context, label, vin)
+
+    override fun markSentUnconfirmed(label: String, reason: UnconfirmedReason, vin: String) =
+        StatusMirror.markSentUnconfirmed(context, label, reason, vin)
+
+    override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) =
+        StatusMirror.markVerificationResult(context, label, phase, vin)
+
+    override fun resolveUncertain(vin: String) = StatusMirror.resolveUncertain(context, vin)
+
+    override fun clearVerification(label: String?, vin: String) =
+        StatusMirror.clearVerification(context, label, vin)
+}
