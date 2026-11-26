@@ -1,7 +1,6 @@
 package com.milan.b01.app
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,7 +8,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
-import com.milan.b01.BuildConfig
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
@@ -19,11 +17,7 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // release 版车辆位置/电量/门锁状态属于敏感画面：禁止截屏与最近任务预览。
-        // debug 保留截屏，便于联调取证。
-        if (!BuildConfig.DEBUG) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        // 允许系统截屏/录屏与最近任务预览；车况画面不再做 FLAG_SECURE 拦截。
         applyEdgeToEdge()
         setContent {
             MilanTheme {

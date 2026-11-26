@@ -17,6 +17,14 @@
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
 
+## 0.3.92 已验证的行为
+
+- **截图**：`MainActivity` 删除 release 分支的 `FLAG_SECURE`，不再给窗口加截屏/最近任务预览拦截；系统截屏、录屏和最近任务预览可用。代价是车况、位置等画面不再有系统级遮挡，按用户明确要求开放。
+- **分割线**：首页五条折叠行删除 1px hairline；个人页 6 处 `MilanDivider` 与组件本身删除；数据页里程说明、充电习惯、充电记录与本地采样列表之间的分隔线全部删除，改由留白和卡片边距分组。
+- **Tab 栏**：底部 `TabBar` 顶部 1dp `MilanBorder` 线删除；宽屏 `NavigationRail` 本身没有画线，保留表面色差。
+- **测试**：`pwsh tools/verify.ps1` 为 core 76 + app 356 = 432 tests，lint 0。截图测试重新生成 `milan-shell-360dp`、`home-tesla-folded-360dp`、`data-charging-merged-360dp`。
+- 具体 APK 大小、SHA-256 与构建来源见 [`docs/releases/0.3.92.md`](releases/0.3.92.md)。
+
 ## 0.3.91 已验证的行为
 
 - **控车队列**：PENDING 指令按动作分级硬 TTL（敏感 2 分钟、上锁/关窗 30 分钟、空调/充电 10 分钟、其他 5 分钟）；超时进入 `EXPIRED` 终态。Worker 重试前先看 `markRetry` 影响行数，已取消/已删除的行不再空转。

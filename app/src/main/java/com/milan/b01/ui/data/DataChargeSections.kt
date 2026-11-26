@@ -132,9 +132,8 @@ internal fun ChargeSection(state: DataUiState) {
         subtitle = if (week.isEmpty()) null else "近 ${state.windowDays} 天 ${week.size} 次",
     ) {
         val recent = week.take(6)
-        recent.forEachIndexed { index, session ->
+        recent.forEach { session ->
             key(session.startMs) {
-                if (index > 0) Divider()
                 ChargeRow(session)
             }
         }
@@ -201,9 +200,8 @@ internal fun ServerChargeSection(state: DataUiState) {
             modifier = Modifier.fillMaxWidth(),
         )
         Spacer(Modifier.height(14.dp))
-        shown.forEachIndexed { index, session ->
+        shown.forEach { session ->
             key(session.startMs) {
-                if (index > 0) Divider()
                 ServerChargeRow(session)
             }
         }

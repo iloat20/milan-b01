@@ -53,7 +53,6 @@ import com.milan.b01.ui.icons.MilanActionIcon
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanError
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
@@ -301,17 +300,6 @@ fun MilanSegmentedControl(
             )
         }
     }
-}
-
-/** 细分割线。 */
-@Composable
-fun MilanDivider(modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(MilanBorder.copy(alpha = 0.6f)),
-    )
 }
 
 /** 未就绪的占位条。 */

@@ -52,7 +52,6 @@ internal fun ChargingHabitCard(state: DataUiState) {
             )
         }
         Spacer(Modifier.height(12.dp))
-        Divider()
         FactRow("慢充", "${summary.acCount} 次 · ${formatNumber(summary.acEnergyKwh)} kWh")
         FactRow("快充", "${summary.dcCount} 次 · ${formatNumber(summary.dcEnergyKwh)} kWh")
         if (summary.unknownCount > 0) {

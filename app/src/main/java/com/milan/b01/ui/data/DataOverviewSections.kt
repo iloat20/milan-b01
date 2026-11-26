@@ -207,16 +207,6 @@ internal fun ColumnScope.FactRow(label: String, value: String) {
 }
 
 @Composable
-internal fun Divider() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(Color(0xFF23262B)),
-    )
-}
-
-@Composable
 internal fun ReportSections(report: EnergyReport, state: DataUiState, onToggleRawFields: () -> Unit) {
     if (report.composition.isNotEmpty()) {
         Spacer(Modifier.height(14.dp))
@@ -241,8 +231,6 @@ internal fun ReportSections(report: EnergyReport, state: DataUiState, onToggleRa
             )
         }
         Spacer(Modifier.height(12.dp))
-        Divider()
-        Spacer(Modifier.height(10.dp))
         MileageConsistencyNote(state.mileage)
     }
     if (report.rawFields.isNotEmpty()) {

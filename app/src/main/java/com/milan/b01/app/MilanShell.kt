@@ -45,7 +45,6 @@ import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.profile.ProfileScreen
 import com.milan.b01.ui.theme.MilanBackground
-import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.components.rememberWideLayout
 
@@ -162,12 +161,6 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
             .background(MilanBackground)
             .testTag("milan-shell-tabbar"),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(MilanBorder.copy(alpha = 0.7f)),
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()

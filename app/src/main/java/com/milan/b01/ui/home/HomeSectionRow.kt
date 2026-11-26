@@ -14,9 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -31,7 +29,7 @@ import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanWarning
 
 /**
- * 特斯拉式无卡片折叠行：整行透明，只靠图标、标题、副标题和 1px hairline 分隔。
+ * 特斯拉式无卡片折叠行：整行透明，只靠图标、标题、副标题和留白分组，不画分割线。
  * 展开后的具体卡片直接落在纯黑背景上，不再套第二层玻璃容器。
  */
 @Composable
@@ -47,16 +45,7 @@ internal fun HomeSectionRow(
 ) {
     Column(
         modifier = modifier
-            .fillMaxWidth()
-            .drawBehind {
-                val y = size.height - 0.5.dp.toPx()
-                drawLine(
-                    color = Color.White.copy(alpha = 0.07f),
-                    start = Offset(0f, y),
-                    end = Offset(size.width, y),
-                    strokeWidth = 1.dp.toPx(),
-                )
-            },
+            .fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier

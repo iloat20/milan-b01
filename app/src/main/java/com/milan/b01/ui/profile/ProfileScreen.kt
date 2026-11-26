@@ -43,12 +43,10 @@ import com.milan.b01.data.SettingsRepository
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.LogoutUseCase
 import com.milan.b01.ui.components.MilanCard
-import com.milan.b01.ui.components.MilanDivider
 import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.SectionHeader
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.util.AppScopes
 import com.milan.b01.util.ignoreFailure
 import com.milan.b01.ui.theme.MilanError
@@ -143,7 +141,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 value = String.format(Locale.US, "%.1f kWh", settings.batteryKwh),
                 onClick = { editing = EditTarget.Battery },
             )
-            MilanDivider(Modifier.padding(horizontal = 16.dp))
             SettingsRow(
                 label = "电价",
                 value = String.format(Locale.US, "%.2f 元/kWh", settings.electricityPrice),
@@ -173,7 +170,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                     }
                 },
             )
-            MilanDivider(Modifier.padding(horizontal = 16.dp))
             SettingsRow(
                 label = "后台刷新",
                 value = if (settings.backgroundEnabled) "已开启" else "已关闭",
@@ -185,8 +181,7 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 },
             )
             if (settings.backgroundEnabled) {
-                MilanDivider(Modifier.padding(horizontal = 16.dp))
-                SettingsRow(
+                    SettingsRow(
                     label = "后台间隔",
                     value = "${settings.backgroundMinutes} 分钟",
                     onClick = {
@@ -199,7 +194,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                     },
                 )
             }
-            MilanDivider(Modifier.padding(horizontal = 16.dp))
             SettingsRow(
                 label = "数据保留",
                 value = "${settings.retentionDays} 天",
@@ -229,7 +223,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
                 value = "刷新车况",
                 onClick = { useCases.backgroundTasks.refreshStatusNow() },
             )
-            MilanDivider(Modifier.padding(horizontal = 16.dp))
             SettingsRow(
                 label = "清空本地缓存",
                 value = "车况快照与历史",
@@ -252,7 +245,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
         SectionHeader("关于")
         MilanCard(padding = 4.dp) {
             SettingsRow(label = "版本", value = "v${BuildConfig.VERSION_NAME}")
-            MilanDivider(Modifier.padding(horizontal = 16.dp))
             SettingsRow(label = "隐私说明", value = "查看", onClick = { showAbout = true })
         }
 
