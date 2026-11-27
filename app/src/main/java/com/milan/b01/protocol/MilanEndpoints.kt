@@ -19,13 +19,20 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 internal object MilanEndpoints {
 
     /**
-     * 只允许官方根域，以及服务端确实会返回的 appregion/appcenter 主机前缀。
+     * 只允许官方根域，以及服务端确实会返回/客户端实际使用的官方主机。
      * 旧实现接受任意 `*.leapmotor.com` 子域；一旦某个子域被第三方接管/配置错误，
      * token、VIN 和控车签名都会被发到非预期主机。
+     *
+     * 国内路由实际使用：`appRegion=vehicle.leapmotor.com`，`appCenter=appgateway.leapmotor.com`。
+     * P2-3 曾只保留 appregion/appcenter 前缀，导致车况刷新被自己的白名单拒绝；这里把实际
+     * 主机显式补回，仍拒绝任意未知子域。
      */
     private val TRUSTED_HOSTS = listOf(
         Regex("^(leapmotor\\.com|leapmotor\\.cn)$"),
         Regex("^(appregion|appcenter|app-center)(-[a-z0-9]+)?\\.leapmotor\\.(com|cn)$"),
+        // 国内实际路由：appRegion=vehicle，appCenter=appgateway；固定网关/登录/隐私也在这里显式列出。
+        // 不再用“任意 *.leapmotor.com”兜底，新增主机必须逐条审查后加入。
+        Regex("^(vehicle|appgateway|app-gw-global-master|appuser|apptec)\\.leapmotor\\.(com|cn)$"),
     )
 
     /**

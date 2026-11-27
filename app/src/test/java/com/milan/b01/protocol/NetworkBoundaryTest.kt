@@ -29,6 +29,23 @@ class NetworkBoundaryTest {
             "https://app-center.leapmotor.com",
             MilanEndpoints.requireBaseUrl("https://APP-CENTER.leapmotor.com/", "center"),
         )
+        // 国内路由真实主机：P2-3 收窄后曾把这两个官方主机误拒，导致车况刷新全挂。
+        assertEquals(
+            "https://vehicle.leapmotor.com",
+            MilanEndpoints.requireBaseUrl("https://vehicle.leapmotor.com", "vehicle_status"),
+        )
+        assertEquals(
+            "https://appgateway.leapmotor.com",
+            MilanEndpoints.requireBaseUrl("https://appgateway.leapmotor.com", "center"),
+        )
+        assertEquals(
+            "https://app-gw-global-master.leapmotor.com",
+            MilanEndpoints.requireBaseUrl("https://app-gw-global-master.leapmotor.com", "route"),
+        )
+        assertEquals(
+            "https://appuser.leapmotor.cn",
+            MilanEndpoints.requireBaseUrl("https://appuser.leapmotor.cn", "login"),
+        )
     }
 
     @Test
@@ -41,6 +58,7 @@ class NetworkBoundaryTest {
             "https://appregion.leapmotor.com?a=1",
             "https://appregion.leapmotor.com#fragment",
             "https://appregion.leapmotor.com.evil.example",
+            "https://vehicle.leapmotor.com.evil.example",
             "https://leapmotor.com@evil.example",
             "https://evil-leapmotor.com",
             "https://evil.leapmotor.com",
