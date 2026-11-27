@@ -1,0 +1,19 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!--
+      特斯拉式实心“鸣笛”glyph：老式喇叭的侧影。
+      左侧是喇叭碗，右侧是吹管，下方是握环；整枚用一个外轮廓 + 一个 evenOdd 孔，
+      跟锁/风扇/闪电一样是单色实心填充，不是线稿，也不是音量图标。
+    -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.1"
+        android:strokeLineJoin="round"
+        android:strokeLineCap="round"
+        android:pathData="M1.95,5.94 L1.95,17.91 L3.13,18.95 L4.02,18.80 L5.50,16.29 L8.75,13.33 L9.78,13.77 L10.08,15.84 L11.56,17.62 L12.89,18.06 L16.43,18.06 L18.80,16.58 L19.54,15.40 L19.39,13.63 L19.98,13.03 L21.61,13.48 L22.05,12.89 L22.05,11.26 L21.31,10.37 L19.69,11.11 L10.23,10.97 L6.83,8.75 L4.46,5.20 L3.28,4.90 Z M11.56,14.07 L12.59,13.03 L15.55,12.74 L16.88,13.18 L17.91,14.81 L16.43,16.43 L13.77,16.58 L11.70,15.40 Z" />
+</vector>

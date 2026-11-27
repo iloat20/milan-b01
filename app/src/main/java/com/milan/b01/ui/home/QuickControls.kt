@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.milan.b01.data.ChargeState
+import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState
@@ -39,7 +39,7 @@ private fun GridConfigurationScope.quickColumns() {
     repeat(columns) { column(1.fr) }
 }
 
-/** 一排四个高频动作：锁、空调、充电、寻车。手机上就是单行四项，极窄容器才退回 2×2。 */
+/** 一排四个高频动作：锁、空调、后备箱、寻车。手机上就是单行四项，极窄容器才退回 2×2。 */
 @Composable
 internal fun QuickControls(
     status: VehicleStatus,
@@ -64,11 +64,9 @@ internal fun QuickControls(
         false -> ControlCommands.byLabel("开空调")
         null -> null
     }
-    val charging = status.isCharging
-    val chargeCommand = if (ChargeState.isKnown(status.chargeState)) {
-        ControlCommands.byLabel(if (charging) "停止充电" else "开始充电")
-    } else {
-        null
+    val trunkOpen = StatusMapper.trunkOpen(status.signals)
+    val trunkCommand = trunkOpen?.let { open ->
+        ControlCommands.byLabel(if (open) "关后备箱" else "开后备箱")
     }
     val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
     val awaiting = verification?.takeIf { it.phase == VerificationPhase.WAITING }
@@ -120,20 +118,20 @@ internal fun QuickControls(
             onClick = { acCommand?.let(onControl) },
         )
         QuickAction(
-            kind = MilanIconKind.Bolt,
-            label = if (charging) "停止充电" else "充电",
+            kind = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
+            label = "后备箱",
             hint = hintFor(
-                chargeCommand,
-                when {
-                    !ChargeState.isKnown(status.chargeState) -> "状态未同步"
-                    charging -> "充电中"
-                    else -> status.chargeLabel
+                trunkCommand,
+                when (trunkOpen) {
+                    true -> "已打开"
+                    false -> "已关闭"
+                    null -> "状态未同步"
                 },
             ),
-            busy = chargeCommand != null && running == chargeCommand.label,
-            enabled = chargeCommand != null && actionsEnabled,
+            busy = trunkCommand != null && running == trunkCommand.label,
+            enabled = trunkCommand != null && actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
-            onClick = { chargeCommand?.let(onControl) },
+            onClick = { trunkCommand?.let(onControl) },
         )
         QuickAction(
             kind = MilanIconKind.Horn,

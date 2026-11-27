@@ -68,7 +68,7 @@ private fun actionIconRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Trunk -> null
     MilanIconKind.TrunkClosed -> null
     MilanIconKind.Window -> R.drawable.ic_action_window
-    MilanIconKind.Horn -> R.drawable.ic_action_horn
+    MilanIconKind.Horn -> R.drawable.ic_tesla_horn
     MilanIconKind.Snowflake -> R.drawable.ic_action_climate
     MilanIconKind.Bolt -> R.drawable.ic_action_bolt
     else -> null
@@ -78,9 +78,12 @@ private fun actionIconRes(kind: MilanIconKind): Int? = when (kind) {
 private fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Lock -> R.drawable.ic_tesla_lock
     MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
+    MilanIconKind.Trunk,
+    MilanIconKind.TrunkClosed -> R.drawable.ic_tesla_trunk
     MilanIconKind.Snowflake -> R.drawable.ic_tesla_climate
     MilanIconKind.Bolt -> R.drawable.ic_tesla_bolt
     MilanIconKind.Shield -> R.drawable.ic_tesla_sentry
+    MilanIconKind.Horn -> R.drawable.ic_tesla_horn
     else -> null
 }
 

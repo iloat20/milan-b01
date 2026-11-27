@@ -53,15 +53,15 @@ class QuickControlsLayoutTest {
         tyrePressures = emptyList(),
         latitude = null,
         longitude = null,
-        // 布局测试要有明确的空调/充电状态，否则三态逻辑会如实显示“状态未知”，
-        // 四格就不是“解锁/空调/充电/寻车”这四个可操作动作了。
-        signals = mapOf("acSwitch" to "0"),
+        // 布局测试要有明确的空调/后备箱状态，否则三态逻辑会如实显示“状态未知”，
+        // 四格就不是“解锁/空调/后备箱/寻车”这四个可操作动作了。
+        signals = mapOf("acSwitch" to "0", "bbcmBackDoorStatus" to "0"),
     )
 
     private val descriptions = listOf(
         "解锁，已上锁",
         "空调，已关闭",
-        "充电，未充电",
+        "后备箱，已关闭",
         "寻车，鸣笛",
     )
 
