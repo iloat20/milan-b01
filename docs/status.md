@@ -1,21 +1,30 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-27 11:51（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.3.99-release.apk`）
+最后验证：2026-11-27 12:44（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.0-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.3.99` / `versionCode 102` |
-| 生成时 HEAD | `e901632` |
+| 版本 | `0.4.0` / `versionCode 103` |
+| 生成时 HEAD | `981ff3c` |
 | 发布清单 | — |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **453 个，453 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 78（纯 JVM）+ `:app` 375（Robolectric） |
+| 单测 | **473 个，473 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 86（纯 JVM）+ `:app` 387（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.3.99-release.apk`，3,157,287 bytes，SHA-256 `480ff7e384f9ed08516aee7f404f7e7c6db1c838127bd5750c891436a2afdd2b` |
+| APK | `dist/MILAN-B01-0.4.0-release.apk`，3,171,167 bytes，SHA-256 `ff1773f6f7be6d04fcebae56f517398a346290ea9c2fb267614698e8dcfd5f8f` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+
+## 0.4.0 已验证的行为
+
+- **座舱只读模型**：空调卡新增风量/自动-手动/制冷-制热-通风/内外循环/前风挡除霜摘要，以及四个座椅的加热/通风档位；缺失信号逐项保持 `--`，不回落成默认值。座椅行只在至少一个座椅信号存在时出现。
+- **精确空调**：`设定空调 22°C 3 档 制冷` 这类参数化指令走 cmdid 170，温度 16–32、风量 1–7、模式自动/制冷/制热/通风；label 与 state 可往返，进程被杀后的补发仍能还原。
+- **座椅加热/通风**：cmdid 301/370，位置 `left_front/right_front/left_rear/right_rear`，档位 0–3；单目标下发、信号能力门禁、P 挡门禁。协议与 `leapauto` 的 `buildSeatHeating/buildSeatVentilation` 交叉验证。
+- **登录短信代次**：换号作废旧码、重发清空旧输入并提示“请使用最新验证码”，旧请求晚到不会把“已发送”写到新号。
+- **测试**：`:core` 86 + `:app` 387 = 473 通过 / 0 失败；`lintDebug` 0 error / 0 warning。具体 APK 大小、SHA-256 与构建来源见 [`docs/releases/0.4.0.md`](releases/0.4.0.md)。
+- **明确不做**：公告、3D 车模、保养、应用内更新、多选批量座椅、预约空调、独立副驾温度、每实例小组件配置；前风挡除霜本轮只读，方向盘/后视镜/遮阳帘/电池预热暂缓。
 
 ## 0.3.93 已验证的行为
 
