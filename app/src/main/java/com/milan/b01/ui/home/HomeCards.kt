@@ -38,9 +38,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.milan.b01.data.SeatClimate
+import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.SeatKind
+import com.milan.b01.protocol.SeatPosition
 import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanCardIcon
@@ -211,7 +215,10 @@ internal fun ClimateCard(
 ) {
     val on = acOn(status)
     val setTemp = acTemp(status)
-    val airVolume = acAirVolume(status)
+    val climate = remember(status.signals) { StatusMapper.climate(status.signals) }
+    var showClimateDialog by remember { mutableStateOf(false) }
+    var seatDialog by remember { mutableStateOf<SeatPosition?>(null) }
+    val seatsEnabled = running == null && isParked(status)
     MilanCard(padding = HomeDensity.card) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -247,12 +254,22 @@ internal fun ClimateCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MilanTertiary,
                 )
-                airVolume?.let {
+                if (on == true) {
+                    climate.line?.let {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MilanTertiary,
+                        )
+                    }
+                }
+                if (climate.defrost == true) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "风量 $it 档",
+                        "前风挡除霜中",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MilanTertiary,
+                        color = MilanWarningText,
                     )
                 }
             }
@@ -288,6 +305,95 @@ internal fun ClimateCard(
                 )
             }
         }
+        // 精确设定是 0.9.5 里最有价值的一条：MILAN 过去只能在 24°C 和极速三档之间二选一。
+        TextButton(
+            onClick = { showClimateDialog = true },
+            enabled = running == null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "调节温度与风量",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (running == null) MilanSecondary else MilanTertiary,
+            )
+            Spacer(Modifier.width(4.dp))
+            MilanIcon(MilanIconKind.Chevron, size = 12.dp, tint = MilanTertiary)
+        }
+        if (climate.anySeatKnown) {
+            Text("座椅", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                SeatPosition.entries.forEach { position ->
+                    val seat = climate.seat(position) ?: return@forEach
+                    if (!seat.isKnown) return@forEach
+                    SeatChip(
+                        position = position,
+                        seat = seat,
+                        enabled = seatsEnabled,
+                        modifier = Modifier.weight(1f),
+                        onClick = { seatDialog = position },
+                    )
+                }
+            }
+        }
+    }
+    if (showClimateDialog) {
+        ClimateControlDialog(
+            climate = climate,
+            onDismiss = { showClimateDialog = false },
+            onConfirm = { command ->
+                showClimateDialog = false
+                onControl(command)
+            },
+        )
+    }
+    seatDialog?.let { position ->
+        SeatControlDialog(
+            position = position,
+            seat = climate.seat(position),
+            onDismiss = { seatDialog = null },
+            onConfirm = { command ->
+                seatDialog = null
+                onControl(command)
+            },
+        )
+    }
+}
+
+/** 座椅瓦片：只读展示档位；行驶中禁点，避免把座椅动作误发到行驶场景。 */
+@Composable
+private fun SeatChip(
+    position: SeatPosition,
+    seat: SeatClimate,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val active = (seat.heatLevel ?: 0) > 0 || (seat.ventLevel ?: 0) > 0
+    val text = when {
+        (seat.heatLevel ?: 0) > 0 -> "加热 ${seat.heatLevel}"
+        (seat.ventLevel ?: 0) > 0 -> "通风 ${seat.ventLevel}"
+        seat.heatLevel == 0 || seat.ventLevel == 0 -> "关"
+        else -> "--"
+    }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(MilanRadius.tile))
+            .background(MilanSurfaceHigh)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+    ) {
+        Text(position.label, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = when {
+                !enabled -> MilanTertiary
+                active -> MilanText
+                else -> MilanSecondary
+            },
+        )
     }
 }
 

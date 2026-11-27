@@ -1,5 +1,7 @@
 package com.milan.b01.data
 
+import com.milan.b01.protocol.ControlCommands
+
 /**
  * 控车队列的硬 TTL。
  *
@@ -24,17 +26,25 @@ object ControlCommandTtl {
     fun expiresAt(commandLabel: String, enqueuedAtMs: Long): Long =
         enqueuedAtMs + ttlMs(commandLabel)
 
-    fun ttlMs(commandLabel: String): Long = when (commandLabel) {
-        "解锁", "开后备箱", "关后备箱", "车窗通风", "解锁充电枪", "关哨兵" ->
-            SENSITIVE_TTL_MS
-
-        "上锁", "车窗全关" -> SAFE_DIRECTION_TTL_MS
-
-        "开空调", "关空调", "极速降温", "极速升温", "极速通风",
-        "开始充电", "停止充电" -> CLIMATE_TTL_MS
-
-        "鸣笛寻车", "开哨兵" -> DEFAULT_TTL_MS
-
+    fun ttlMs(commandLabel: String): Long = when {
+        // 参数化的空调/座椅指令不在静态表里，但都属于座舱舒适动作，给同一个 10 分钟窗口。
+        ControlCommands.climateSpec(commandLabel) != null -> CLIMATE_TTL_MS
+        ControlCommands.seatSpec(commandLabel) != null -> CLIMATE_TTL_MS
+        commandLabel in SENSITIVE -> SENSITIVE_TTL_MS
+        commandLabel in SAFE_DIRECTION -> SAFE_DIRECTION_TTL_MS
+        commandLabel in CLIMATE -> CLIMATE_TTL_MS
         else -> DEFAULT_TTL_MS
     }
+
+    private val SENSITIVE = setOf("解锁", "开后备箱", "关后备箱", "车窗通风", "解锁充电枪", "关哨兵")
+    private val SAFE_DIRECTION = setOf("上锁", "车窗全关")
+    private val CLIMATE = setOf(
+        "开空调",
+        "关空调",
+        "极速降温",
+        "极速升温",
+        "极速通风",
+        "开始充电",
+        "停止充电",
+    )
 }

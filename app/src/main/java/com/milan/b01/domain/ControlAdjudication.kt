@@ -6,6 +6,8 @@ import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.PendingControlCommand
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.SeatSpec
 
 /** 一条指令与车端遥测的对照结果。 */
 enum class ControlVerdict {
@@ -67,27 +69,36 @@ object ControlAdjudication {
     )
 
     /** 某一类控车动作在遥测里的对应字段。 */
-    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict = when (commandLabel) {
-        "上锁" -> locked(status, expected = true)
-        "解锁" -> locked(status, expected = false)
+    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict {
+        // 座椅指令是参数化的：先从 label 还原位置/功能/档位，再对照对应信号。
+        ControlCommands.seatSpec(commandLabel)?.let { return seat(status, it) }
+        return when (commandLabel) {
+            "上锁" -> locked(status, expected = true)
+            "解锁" -> locked(status, expected = false)
 
-        "开空调", "极速降温", "极速升温", "极速通风" -> ac(status, expected = true)
-        "关空调" -> ac(status, expected = false)
+            // 精确设定空调会开启空调；温度/风量本身不参与“执行与否”的裁决。
+            "开空调", "极速降温", "极速升温", "极速通风" -> ac(status, expected = true)
+            "关空调" -> ac(status, expected = false)
 
-        "开后备箱" -> trunk(status, expected = true)
-        "关后备箱" -> trunk(status, expected = false)
+            "开后备箱" -> trunk(status, expected = true)
+            "关后备箱" -> trunk(status, expected = false)
 
-        "车窗通风" -> window(status, expected = true)
-        "车窗全关" -> window(status, expected = false)
+            "车窗通风" -> window(status, expected = true)
+            "车窗全关" -> window(status, expected = false)
 
-        "开哨兵" -> sentry(status, expected = true)
-        "关哨兵" -> sentry(status, expected = false)
+            "开哨兵" -> sentry(status, expected = true)
+            "关哨兵" -> sentry(status, expected = false)
 
-        "开始充电" -> charging(status, expected = true)
-        "停止充电" -> charging(status, expected = false)
+            "开始充电" -> charging(status, expected = true)
+            "停止充电" -> charging(status, expected = false)
 
-        // 鸣笛是瞬时动作、充电枪解锁不一定上报：这两类永远等不到"状态证据"。
-        else -> ControlVerdict.UNOBSERVABLE
+            // 鸣笛是瞬时动作、充电枪解锁不一定上报：这两类永远等不到"状态证据"。
+            else -> if (ControlCommands.climateSpec(commandLabel) != null) {
+                ac(status, expected = true)
+            } else {
+                ControlVerdict.UNOBSERVABLE
+            }
+        }
     }
 
     /**
@@ -212,6 +223,17 @@ object ControlAdjudication {
         // -1/新协议值不是“没在充电”的证据：未知枚举既不能判“已开始”，也不能判“已停止”。
         if (!ChargeState.isKnown(status.chargeState)) return ControlVerdict.UNOBSERVABLE
         return compare(status.isCharging, expected)
+    }
+
+    /**
+     * 座椅裁决：档位必须精确相等。
+     *
+     * 车端没有该位置/该功能的信号时只能 UNOBSERVABLE——不能把“没上报”当成“没加热”。
+     */
+    private fun seat(status: VehicleStatus, spec: SeatSpec): ControlVerdict {
+        val actual = StatusMapper.seatLevel(status.signals, spec.position, spec.kind)
+            ?: return ControlVerdict.UNOBSERVABLE
+        return if (actual == spec.level) ControlVerdict.MATCH else ControlVerdict.MISMATCH
     }
 
     private fun compare(actual: Boolean?, expected: Boolean): ControlVerdict = when {

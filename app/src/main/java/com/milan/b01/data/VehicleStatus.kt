@@ -1,5 +1,9 @@
 package com.milan.b01.data
 
+import com.milan.b01.protocol.ClimateMode
+import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.SeatKind
+import com.milan.b01.protocol.SeatPosition
 import kotlin.math.abs
 
 /** 一台车。 */
@@ -253,10 +257,104 @@ object StatusMapper {
     }
 
     /**
+     * 座舱只读模型：只从已命名的原始信号重建，不依赖任何后端 DTO。
+     *
+     * `acOperateMode` 的取值在不同车型上有 `auto/manual/off` 和 `0/1/2` 两种；
+     * 这里只认前一种明确语义，数字留给原始信号页，不猜成自动/手动。
+     */
+    fun climate(signals: Map<String, String>): ClimateStatus {
+        val seats = SeatPosition.entries.associateWith { position ->
+            SeatClimate(
+                heatLevel = seatLevel(signals, position, SeatKind.HEAT),
+                ventLevel = seatLevel(signals, position, SeatKind.VENT),
+            )
+        }
+        return ClimateStatus(
+            setTempC = number(signals, "acSetting")?.takeIf { it in 10.0..40.0 },
+            fanLevel = int(signals, "acAirVolume")?.takeIf { it in 1..7 },
+            auto = when (value(signals, "acOperateMode")?.lowercase()) {
+                "auto" -> true
+                "manual" -> false
+                else -> null
+            },
+            thermalLabel = when (value(signals, "climateMode")?.lowercase()) {
+                "cold" -> "制冷"
+                "hot" -> "制热"
+                "nohotcold" -> "通风"
+                else -> null
+            },
+            recirculationLabel = when (value(signals, "recirculationMode")?.lowercase()) {
+                "in", "inside", "inner" -> "内循环"
+                "out", "outside", "outer" -> "外循环"
+                else -> null
+            },
+            defrost = parseBool(value(signals, "windshieldDefrost")),
+            seats = seats,
+        )
+    }
+
+    /** 某个座椅的加热/通风档位；0=关，1..3=档位，null=没有这个信号。 */
+    fun seatLevel(signals: Map<String, String>, position: SeatPosition, kind: SeatKind): Int? =
+        rawLevel(value(signals, seatSignalKey(position, kind)))
+
+    private fun seatSignalKey(position: SeatPosition, kind: SeatKind): String = when (kind) {
+        SeatKind.HEAT -> when (position) {
+            SeatPosition.DRIVER -> "driverSeatHeating"
+            SeatPosition.PASSENGER -> "passengerSeatHeating"
+            SeatPosition.LEFT_REAR -> "leftRearSeatHeating"
+            SeatPosition.RIGHT_REAR -> "rightRearSeatHeating"
+        }
+
+        SeatKind.VENT -> when (position) {
+            SeatPosition.DRIVER -> "driverSeatVentilation"
+            SeatPosition.PASSENGER -> "passengerSeatVentilation"
+            SeatPosition.LEFT_REAR -> "leftRearSeatVentilation"
+            SeatPosition.RIGHT_REAR -> "rightRearSeatVentilation"
+        }
+    }
+
+    /**
+     * 档位可能是 `2`、`2.0`，也可能是布尔式 `on/off`。
+     *
+     * 超出 0..3 的值不做夹取：4 档/未知枚举说明协议和本地认知不一致，
+     * 宁可显示未知，也不能把它降级成“3 档”去骗用户。
+     */
+    private fun rawLevel(raw: String?): Int? {
+        val clean = raw?.trim()?.takeIf { it.isNotEmpty() && it != "null" } ?: return null
+        val number = clean.toDoubleOrNull()
+        if (number != null) {
+            return number.takeIf { it in 0.0..3.0 && it % 1.0 == 0.0 }?.toInt()
+        }
+        return when (parseBool(clean)) {
+            true -> 1
+            false -> 0
+            null -> null
+        }
+    }
+
+    /**
      * 控车成功后车端遥测可能滞后数秒，先按指令语义翻转本地信号，
      * 避免"点了通风仍显示已关闭"。非状态类指令原样返回。
      */
     fun optimisticSignals(signals: Map<String, String>, label: String): Map<String, String> {
+        ControlCommands.climateSpec(label)?.let { spec ->
+            val thermal = when (spec.mode) {
+                ClimateMode.COOL -> "cold"
+                ClimateMode.HEAT -> "hot"
+                ClimateMode.AUTO, ClimateMode.VENT -> "nohotcold"
+            }
+            return signals + mapOf(
+                "acSwitch" to "1",
+                "acSetting" to "${spec.temperatureC}",
+                "acAirVolume" to "${spec.fanLevel}",
+                "climateMode" to thermal,
+                "acOperateMode" to if (spec.mode == ClimateMode.AUTO) "auto" else "manual",
+                "recirculationMode" to if (spec.mode == ClimateMode.VENT) "out" else "in",
+            )
+        }
+        ControlCommands.seatSpec(label)?.let { spec ->
+            return signals + (seatSignalKey(spec.position, spec.kind) to "${spec.level}")
+        }
         val patch = when (label) {
             "车窗通风" -> WINDOW_STATUS_KEYS.associateWith { "1" } +
                 WINDOW_PERCENT_KEYS.associateWith { "25" }

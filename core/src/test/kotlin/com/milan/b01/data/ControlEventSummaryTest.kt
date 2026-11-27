@@ -65,4 +65,12 @@ class ControlEventSummaryTest {
 
         assertEquals(0, summary.total)
     }
+
+    @Test
+    fun `seat heating and ventilation count as climate`() {
+        assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("主驾座椅加热 2 档"))
+        assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("关闭副驾座椅通风"))
+        assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("设定空调 22°C 3 档 制冷"))
+        assertEquals(ControlEnergyKind.OTHER, ControlEnergyKind.of("车窗通风"))
+    }
 }

@@ -12,6 +12,10 @@ enum class ControlEnergyKind {
             commandType.contains("空调") ||
                 commandType.contains("降温") ||
                 commandType.contains("升温") ||
+                // 座椅加热/通风与空调同属座舱热管理，不能只进 OTHER 备查表；
+                // 否则能耗页会把一整个冬天的座椅加热当成“没有发生”。
+                commandType.contains("座椅加热") ||
+                commandType.contains("座椅通风") ||
                 // “车窗通风”只是开窗，不是空调；只有“极速通风”才属于热管理。
                 commandType.contains("极速通风") -> CLIMATE
 

@@ -110,7 +110,7 @@ class ReplayPendingCommandsUseCase(
                 queue.markFinished(row.id, ControlQueueStatus.CANCELLED)
                 continue
             }
-            val command = ControlCommands.byLabel(row.commandType)
+            val command = ControlCommands.resolve(row.commandType)
             if (command == null) {
                 // 指令表改过名（比如"极速降温"被替换）：这条永远不可能执行成功，直接结案。
                 queue.markFinished(row.id, ControlQueueStatus.FAILED)

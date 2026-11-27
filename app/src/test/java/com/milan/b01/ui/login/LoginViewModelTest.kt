@@ -151,6 +151,39 @@ class LoginViewModelTest {
         assertEquals("13800138000", viewModel.state.value.phone)
     }
 
+    @Test
+    fun `重新获取验证码会清掉旧码并提示使用最新码`() {
+        val auth = FakeAuthRepository()
+        val viewModel = viewModel(auth)
+
+        enterCredentials(viewModel)
+        viewModel.onIntent(LoginIntent.SendSms)
+        assertEquals("验证码已发送", viewModel.state.value.status)
+
+        viewModel.onIntent(LoginIntent.SendSms)
+
+        assertEquals("验证码已重新发送，请使用最新验证码", viewModel.state.value.status)
+        assertEquals("", viewModel.state.value.smsCode)
+        assertTrue(viewModel.state.value.smsSent)
+    }
+
+    @Test
+    fun `换手机号会作废旧号的发送状态与验证码`() {
+        val viewModel = viewModel()
+
+        enterCredentials(viewModel)
+        viewModel.onIntent(LoginIntent.SendSms)
+        assertTrue(viewModel.state.value.smsSent)
+
+        viewModel.onIntent(LoginIntent.PhoneChanged("13900139000"))
+
+        assertEquals("13900139000", viewModel.state.value.phone)
+        assertFalse(viewModel.state.value.smsSent)
+        assertEquals("", viewModel.state.value.smsCode)
+        assertEquals("", viewModel.state.value.status)
+        assertFalse(viewModel.state.value.sending)
+    }
+
     private fun enterCredentials(viewModel: LoginViewModel) {
         viewModel.onIntent(LoginIntent.PhoneChanged("13800138000"))
         viewModel.onIntent(LoginIntent.SmsCodeChanged("123456"))

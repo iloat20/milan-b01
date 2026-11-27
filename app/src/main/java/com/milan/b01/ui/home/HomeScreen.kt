@@ -298,11 +298,19 @@ internal fun acOn(status: VehicleStatus): Boolean? =
 internal fun acTemp(status: VehicleStatus): Double? =
     status.signals["acSetting"]?.trim()?.toDoubleOrNull()?.takeIf { it in 10.0..40.0 }
 
-internal fun acSummary(status: VehicleStatus): String = when (acOn(status)) {
-    // 温度未知时只报开关状态：以前这里回落成 "24°C"，等于替车上编了一个设定温度。
-    true -> acTemp(status)?.let { "运行中 · ${it.toInt()}°C" } ?: "运行中"
-    false -> "已关闭"
-    null -> "状态未知"
+internal fun acSummary(status: VehicleStatus): String {
+    val defrost = StatusMapper.climate(status.signals).defrost == true
+    return when (acOn(status)) {
+        // 温度未知时只报开关状态：以前这里回落成 "24°C"，等于替车上编了一个设定温度。
+        true -> buildList {
+            add("运行中")
+            acTemp(status)?.let { add("${it.toInt()}°C") }
+            if (defrost) add("除霜")
+        }.joinToString(" · ")
+
+        false -> if (defrost) "已关闭 · 除霜中" else "已关闭"
+        null -> "状态未知"
+    }
 }
 
 internal fun chargeSummary(status: VehicleStatus): String {

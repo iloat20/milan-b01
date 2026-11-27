@@ -55,6 +55,15 @@ class LoginViewModel(
     /** 表单被登出清空的代次；在途短信/登录请求返回后不能把结果写回新表单。 */
     private var formEpoch = 0L
 
+    /**
+     * 验证码请求代次。
+     *
+     * 换手机号会作废旧验证码；重新获取会让服务端签发新码。两种情况下，
+     * 旧请求的“已发送”都不能落到新表单上——否则用户会拿一条已失效的码去登录。
+     * 0.9.5 专门为这组竞态补了文案，这里在同一层用代次直接消掉。
+     */
+    private var smsEpoch = 0L
+
     init {
         // 登录页跟着 Activity 存活。退出登录后如果不清表单，下一位用户会看到
         // 上一位用户的手机号和验证码；只在“有会话 -> 无会话”的跳变时清，避免冷启动
@@ -84,9 +93,18 @@ class LoginViewModel(
     fun onIntent(intent: LoginIntent) {
         when (intent) {
             is LoginIntent.PhoneChanged -> {
-                _state.value = _state.value.copy(
-                    phone = intent.value.filter(Char::isDigit).take(11),
+                val current = _state.value
+                val next = intent.value.filter(Char::isDigit).take(11)
+                // 换号即作废旧码：旧号收到的验证码不属于新号，不能继续显示“已发送”。
+                val changed = next != current.phone
+                if (changed) smsEpoch++
+                _state.value = current.copy(
+                    phone = next,
                     error = null,
+                    sending = if (changed) false else current.sending,
+                    smsSent = if (changed) false else current.smsSent,
+                    smsCode = if (changed) "" else current.smsCode,
+                    status = if (changed) "" else current.status,
                 )
             }
 
@@ -117,21 +135,31 @@ class LoginViewModel(
             _state.value = current.copy(error = "请输入 11 位手机号")
             return
         }
+        // 发送中重复点会浪费一条短信，也会让两条回执互相覆盖；UI 层先挡住。
+        if (current.sending) return
+        val phone = current.phone
+        val hadSentBefore = current.smsSent
+        smsEpoch++
+        val requestEpoch = smsEpoch
         _state.value = current.copy(sending = true, error = null, status = "")
         val epoch = formEpoch
         viewModelScope.launch {
-            when (val result = auth.sendSms(current.phone)) {
+            when (val result = auth.sendSms(phone)) {
                 is AuthResult.Success -> {
-                    if (epoch != formEpoch) return@launch
+                    if (epoch != formEpoch || requestEpoch != smsEpoch) return@launch
+                    // 换号后旧请求即使晚到，也不能把“已发送”写到新号码上。
+                    if (_state.value.phone != phone) return@launch
                     _state.value = _state.value.copy(
                         sending = false,
                         smsSent = true,
-                        status = "验证码已发送",
+                        // 服务端每次签发新码都会让旧码失效；重新获取后必须清掉旧输入。
+                        smsCode = if (hadSentBefore) "" else _state.value.smsCode,
+                        status = if (hadSentBefore) "验证码已重新发送，请使用最新验证码" else "验证码已发送",
                     )
                 }
 
                 is AuthResult.Failure -> {
-                    if (epoch != formEpoch) return@launch
+                    if (epoch != formEpoch || requestEpoch != smsEpoch) return@launch
                     _state.value = _state.value.copy(sending = false, error = result.message)
                 }
             }

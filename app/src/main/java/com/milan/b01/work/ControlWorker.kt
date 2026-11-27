@@ -155,7 +155,7 @@ class ControlWorker(
         // 最关键的幂等闸门：只有 PENDING 才允许进入发送段。
         if (row.status != ControlQueueStatus.PENDING) return Result.success()
 
-        val command = ControlCommands.byLabel(row.commandType)
+        val command = ControlCommands.resolve(row.commandType)
             ?: return fail(pendingId, "未知指令 ${row.commandType}", row.vehicleId)
 
         val session = SessionRepository(applicationContext)
