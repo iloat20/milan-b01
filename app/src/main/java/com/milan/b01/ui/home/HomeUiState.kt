@@ -7,6 +7,21 @@ import com.milan.b01.data.VerificationState
 import com.milan.b01.protocol.ControlCommand
 
 /**
+ * 当前这份车况的来源。
+ *
+ * 只表达“这次页面拿到的数据是从哪来的”，不推断车辆在线/离线：
+ * - [CLOUD]：本进程内至少成功拉过一次云端车况（后续变旧由新鲜度说明）；
+ * - [CACHE]：冷启动先用本地镜像把页面画出来，网络还没回来或本轮刷新失败。
+ *
+ * 不把网络失败写成“车辆离线”：协议里分不开休眠、弱网和鉴权失败，
+ * 冒充通道状态会让用户去做错误的判断。
+ */
+enum class HomeStatusSource(val label: String) {
+    CLOUD("云端"),
+    CACHE("缓存"),
+}
+
+/**
  * 首页 UI 状态。
  *
  * 从 `HomeViewModel` 抽出：模型可以被预览/测试直接构造，不必跟着 470 行的
@@ -19,6 +34,8 @@ data class HomeUiState(
     val status: VehicleStatus? = null,
     val error: String? = null,
     val updatedAtMs: Long = 0L,
+    /** 当前车况来源；null 表示还没有任何车况（骨架屏/未登录）。 */
+    val statusSource: HomeStatusSource? = null,
     /** 首页轮询间隔（秒），用于判断"这份车况有多旧"；跟随"我的 → 首页刷新"设置。 */
     val pollSeconds: Int = AppSettings.DEFAULT_POLL_SECONDS,
     val runningCommand: String? = null,

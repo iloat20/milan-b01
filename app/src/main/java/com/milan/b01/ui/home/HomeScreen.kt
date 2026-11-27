@@ -39,6 +39,7 @@ import com.milan.b01.ui.components.StatusBanner
 import com.milan.b01.ui.components.rememberWideLayout
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSpacing
 import com.milan.b01.ui.theme.MilanTertiary
 import kotlinx.coroutines.delay
@@ -89,6 +90,7 @@ fun HomeScreen(
                     title = state.vehicle?.nickname?.ifBlank { DEFAULT_TITLE } ?: DEFAULT_TITLE,
                     vin = state.vehicle?.vin,
                     updatedAtMs = state.updatedAtMs,
+                    source = state.statusSource.takeIf { state.status != null },
                     pollSeconds = state.pollSeconds,
                     refreshing = state.refreshing,
                     onRefresh = { viewModel.onIntent(HomeIntent.Refresh) },
@@ -206,10 +208,11 @@ fun HomeScreen(
 }
 
 @Composable
-private fun TopBar(
+internal fun TopBar(
     title: String,
     vin: String?,
     updatedAtMs: Long,
+    source: HomeStatusSource?,
     pollSeconds: Int,
     refreshing: Boolean,
     onRefresh: () -> Unit,
@@ -229,6 +232,17 @@ private fun TopBar(
                         "VIN …${vin.takeLast(6)}",
                         style = MaterialTheme.typography.labelSmall,
                         color = MilanTertiary,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text("·", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+                    Spacer(Modifier.width(6.dp))
+                }
+                // 来源只给一个词，不解释通道：缓存比云端更旧，用略亮的次级色提示，不制造焦虑。
+                source?.let {
+                    Text(
+                        it.label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (it == HomeStatusSource.CACHE) MilanSecondary else MilanTertiary,
                     )
                     Spacer(Modifier.width(6.dp))
                     Text("·", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)

@@ -1,7 +1,18 @@
 package com.milan.b01.protocol
 
-/** 一条控车指令：cmdid + state JSON。 */
-data class ControlCommand(val id: String, val state: String, val label: String)
+/**
+ * 一条控车指令：cmdid + state JSON。
+ *
+ * [momentary] 表示瞬时动作：车端没有一个可以回读的目标状态（鸣笛、解锁充电枪）。
+ * 这类指令不能套用“10 分钟待确认”窗口——没有可对照的遥测，等再久也证明不了执行，
+ * 只会把其它控车按钮一起锁死。界面对它只能说“已发送/已执行”，不能声称“已生效”。
+ */
+data class ControlCommand(
+    val id: String,
+    val state: String,
+    val label: String,
+    val momentary: Boolean = false,
+)
 
 /**
  * 控车指令表。
@@ -26,7 +37,7 @@ object ControlCommands {
     val ALL: List<ControlCommand> = listOf(
         ControlCommand("110", """{"value":"lock"}""", "上锁"),
         ControlCommand("110", """{"value":"unlock"}""", "解锁"),
-        ControlCommand("120", """{"value":"true"}""", "鸣笛寻车"),
+        ControlCommand("120", """{"value":"true"}""", "鸣笛寻车", momentary = true),
         ControlCommand("130", """{"value":"true"}""", "开后备箱"),
         ControlCommand("130", """{"value":"false"}""", "关后备箱"),
         ControlCommand("230", """{"value":"0"}""", "车窗全关"),
@@ -40,7 +51,7 @@ object ControlCommands {
         ControlCommand("400", """{"operation":"off"}""", "关哨兵"),
         ControlCommand("193", """{"value":"start"}""", "开始充电"),
         ControlCommand("193", """{"value":"finish"}""", "停止充电"),
-        ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪"),
+        ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪", momentary = true),
     )
 
     fun byLabel(label: String): ControlCommand? = ALL.firstOrNull { it.label == label }

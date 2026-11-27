@@ -39,7 +39,7 @@ private fun GridConfigurationScope.quickColumns() {
     repeat(columns) { column(1.fr) }
 }
 
-/** 一排四个高频动作：锁、空调、充电、哨兵。手机上就是单行四项，极窄容器才退回 2×2。 */
+/** 一排四个高频动作：锁、空调、充电、寻车。手机上就是单行四项，极窄容器才退回 2×2。 */
 @Composable
 internal fun QuickControls(
     status: VehicleStatus,
@@ -70,12 +70,7 @@ internal fun QuickControls(
     } else {
         null
     }
-    val sentry = status.sentryOn
-    val sentryCommand = when (sentry) {
-        true -> ControlCommands.byLabel("关哨兵")
-        false -> ControlCommands.byLabel("开哨兵")
-        null -> null
-    }
+    val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
     val awaiting = verification?.takeIf { it.phase == VerificationPhase.WAITING }
     // 只有一个开关：四个动作共用一个"现在能不能点"的判定，避免出现"锁灰了但充电还能点"。
     val actionsEnabled = running == null && uncertain == null && awaiting == null &&
@@ -141,20 +136,13 @@ internal fun QuickControls(
             onClick = { chargeCommand?.let(onControl) },
         )
         QuickAction(
-            kind = MilanIconKind.Shield,
-            label = if (sentry == true) "关闭哨兵" else "哨兵",
-            hint = hintFor(
-                sentryCommand,
-                when (sentry) {
-                    true -> "已开启"
-                    false -> "已关闭"
-                    null -> "状态未知"
-                },
-            ),
-            busy = sentryCommand != null && running == sentryCommand.label,
-            enabled = sentryCommand != null && actionsEnabled,
+            kind = MilanIconKind.Horn,
+            label = "寻车",
+            hint = hintFor(findCarCommand, "鸣笛"),
+            busy = findCarCommand != null && running == findCarCommand.label,
+            enabled = findCarCommand != null && actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
-            onClick = { sentryCommand?.let(onControl) },
+            onClick = { findCarCommand?.let(onControl) },
         )
     }
 }

@@ -39,6 +39,15 @@ sealed interface ControlOutcome {
     data object Completed : ControlOutcome
 
     /**
+     * 瞬时动作已发出，但车端没有可回读的目标状态。
+     *
+     * 它不是失败，也不能说成功：鸣笛/解锁充电枪只有“发出去”这一个可证明的事实。
+     * 因此不进入 [Unconfirmed] 的 10 分钟裁决窗口，也不写乐观状态；界面显示一句
+     * “已发送，无法确认执行”，随即恢复所有控车按钮。
+     */
+    data class Sent(val message: String) : ControlOutcome
+
+    /**
      * 已发出/已受理，但没拿到执行证据。
      *
      * 它不是失败，也不是成功：首页不翻转车状态，只显示"已发出，待车辆确认"。
@@ -254,6 +263,11 @@ class ExecuteControlCommandUseCase(
                 }
 
                 is ControlReceipt.AcceptedUnconfirmed -> {
+                    // 瞬时动作没有可对照的遥测：进“待确认”只会占住 10 分钟窗口，
+                    // 把其它控车按钮一起锁死，却永远等不到证据。明确说“已发送”后立即结案。
+                    if (command.momentary) {
+                        return sentWithoutProof(pendingId, vehicle.vin, command.label, issuedAtMs, allowed)
+                    }
                     // 已发出但没拿到执行证据：不写 effect、不翻转任何车状态，
                     // 界面进入"已发出，待车辆确认"，等下一次遥测裁决。
                     queue.markSentUnconfirmed(pendingId)
@@ -344,25 +358,31 @@ class ExecuteControlCommandUseCase(
                     retryOrQueue(pendingId, vehicle.vin, command.label, failure, issuedAtMs, allowed)
 
                 ControlFailureKind.DELIVERY_UNKNOWN -> {
-                    queue.markSentUnconfirmed(pendingId)
-                    if (allowed) {
-                        events?.recordBestEffort(
-                            pendingId,
-                            vehicle.vin,
-                            command.label,
-                            ControlEventOutcome.UNCONFIRMED,
-                            atMs = issuedAtMs,
-                        )
-                        ignoreFailure {
-                            mirror.markSentUnconfirmed(
-                                command.label,
-                                UnconfirmedReason.NO_CONFIRMATION,
+                    // 瞬时动作同上：可能已发出，但本来就没有可回读的状态。
+                    // 不能拿“结果未知”把 10 分钟待确认窗口占住。
+                    if (command.momentary) {
+                        sentWithoutProof(pendingId, vehicle.vin, command.label, issuedAtMs, allowed)
+                    } else {
+                        queue.markSentUnconfirmed(pendingId)
+                        if (allowed) {
+                            events?.recordBestEffort(
+                                pendingId,
                                 vehicle.vin,
+                                command.label,
+                                ControlEventOutcome.UNCONFIRMED,
+                                atMs = issuedAtMs,
                             )
+                            ignoreFailure {
+                                mirror.markSentUnconfirmed(
+                                    command.label,
+                                    UnconfirmedReason.NO_CONFIRMATION,
+                                    vehicle.vin,
+                                )
+                            }
+                            surfaceNotifier.refresh()
                         }
-                        surfaceNotifier.refresh()
+                        ControlOutcome.Unconfirmed(UnconfirmedReason.NO_CONFIRMATION)
                     }
-                    ControlOutcome.Unconfirmed(UnconfirmedReason.NO_CONFIRMATION)
                 }
 
                 else -> {
@@ -454,6 +474,34 @@ class ExecuteControlCommandUseCase(
     suspend fun rememberPassword(password: String) = opPassword.save(password)
 
     suspend fun forgetPassword() = ignoreFailure { opPassword.clear() }
+
+    /**
+     * 瞬时动作的终态：请求确实发出去过，但车端没有可回读的目标状态。
+     *
+     * 队列落 `UNVERIFIED` 而不是 `SENT_UNCONFIRMED`：前者是“无法证明”，不会进入裁决轮询；
+     * 后者会占住待确认窗口并把所有控车按钮锁死 10 分钟，对鸣笛/解锁枪没有意义。
+     */
+    private suspend fun sentWithoutProof(
+        pendingId: Long,
+        vin: String,
+        label: String,
+        issuedAtMs: Long,
+        allowed: Boolean,
+    ): ControlOutcome.Sent {
+        val message = "「$label」已发送，无法确认执行"
+        queue.markFinished(pendingId, ControlQueueStatus.UNVERIFIED)
+        if (allowed) {
+            events?.recordBestEffort(
+                pendingId,
+                vin,
+                label,
+                ControlEventOutcome.UNCONFIRMED,
+                atMs = issuedAtMs,
+            )
+            finishControl(message, vin)
+        }
+        return ControlOutcome.Sent(message)
+    }
 
     private suspend fun finishControl(message: String?, vin: String, failed: Boolean = false) {
         // 这里的 SharedPreferences/Glance 失败只影响展示，不能反向把已经确认的控车结果改成失败。

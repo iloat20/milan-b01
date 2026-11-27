@@ -183,8 +183,7 @@ class HomeViewModel(
             }
             return
         }
-        // 读操作密码是挂起操作；用同步占位挡住第二次点击，避免两条协程各自弹一次密码框、
-        // 后一条把前一条覆盖掉（用户只看到第二个动作）。
+        // 读密码是挂起操作：同步占位挡住第二次点击，避免两条协程各弹一次密码框、后一条覆盖前一条。
         controlStarting = true
         val epoch = sessionEpoch
         viewModelScope.launch {
@@ -256,16 +255,20 @@ class HomeViewModel(
                 // 车端遥测滞后几秒，先按指令语义翻转本地信号，否则点了"上锁"仍显示未上锁。
                 _state.update { current ->
                     current.copy(
-                        controlMessage = null,
+                        // 锁存动作由状态翻转给反馈；瞬时动作没有可翻转状态，用短提示证明已发出。
+                        controlMessage = if (command.momentary) "「${command.label}」已执行" else null,
                         controlFailed = false,
                         status = current.status?.let {
                             it.copy(signals = StatusMapper.optimisticSignals(it.signals, command.label))
                         },
                     )
                 }
-                // 不再等 4 秒：RefreshVehicleStatusUseCase 会叠加
-                // StatusMirror.activeEffect，旧遥测回来也不会把刚翻转的锁止/空调状态冲掉。
-                // 这里立即拉一次，SOC/续航/位置等慢变量也能尽早换成本次回执后的值。
+                // 立即拉一次：UseCase 会叠加 activeEffect，旧遥测不会冲掉刚翻转的控制字段。
+            }
+
+            is ControlOutcome.Sent -> _state.update {
+                // 瞬时动作已发出、但无法回读执行结果：不翻转车状态，只给一句会消失的提示。
+                it.copy(controlMessage = outcome.message, controlFailed = false)
             }
 
             is ControlOutcome.Ignored -> _state.update {
@@ -298,9 +301,7 @@ class HomeViewModel(
                 }
             }
         }
-        // 控车结束只更新"控车相关"的本地状态（上面的乐观信号 + 镜像），
-        // 不再整份拉车况：SOC/续航/位置保持原值，避免一次点击把所有信息都刷新一遍。
-        // 完整车况仍由 start() 的轮询和用户下拉负责。
+        // 控车后只更新控制字段；SOC/续航/位置仍由 start() 的轮询和用户下拉刷新。
     }
 
     private fun dismissControlMessage() {
@@ -364,6 +365,7 @@ class HomeViewModel(
                     vehicle = vehicle,
                     status = StatusMapper.fromSnapshot(snapshot, stored.selectedVin),
                     updatedAtMs = snapshot.updatedAtMs,
+                    statusSource = HomeStatusSource.CACHE,
                     uncertainCommand = snapshot.uncertainLabel,
                     verification = snapshot.verification,
                     verificationExtraCount = snapshot.verificationExtraCount,
@@ -383,9 +385,8 @@ class HomeViewModel(
         val epoch = sessionEpoch
         val token = ++loadToken
         val result = statusRefresh.execute(_state.value.vehicle)
-        // 退出登录可能刚好发生在车辆列表/车况请求返回之前；这一份结果属于上一位用户，不能落库到 UI。
-        // 只看 signedOut 不够：用户可能已经重新登录，signedOut 又变回 false；代次才能识别旧请求。
-        // 同一会话内也要看 loadToken：下拉刷新可能比 30 秒轮询先返回，旧响应不能覆盖新响应。
+        // 退出/切车/重登都可能发生在请求返回前：signedOut、代次、loadToken 任一不符，旧结果都不能写 UI。
+        // 同一会话内 loadToken 还能挡住“下拉刷新比 30 秒轮询晚返回”的覆盖。
         if (signedOut || epoch != sessionEpoch || token != loadToken) return
         // 同一次结果里的控车相位必须来自同一份镜像快照；分 5 次 peek 可能被后台写入插队。
         val mirrorSnapshot = mirror.peek()
@@ -398,6 +399,7 @@ class HomeViewModel(
                     status = result.snapshot.effective,
                     error = null,
                     updatedAtMs = result.snapshot.observed.capturedAtMs,
+                    statusSource = HomeStatusSource.CLOUD,
                     // 每轮刷新后同步"待裁决"标记：它由 UseCase 里的裁决流程写入/清除。
                     uncertainCommand = mirrorSnapshot?.uncertainLabel,
                     verification = mirrorSnapshot?.verification,

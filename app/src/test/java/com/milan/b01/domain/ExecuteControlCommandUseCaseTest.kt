@@ -129,6 +129,24 @@ class ExecuteControlCommandUseCaseTest {
     }
 
     @Test
+    fun `momentary command accepted without evidence does not open a verification window`() = runBlocking {
+        nextReceipt = ControlReceipt.AcceptedUnconfirmed("msg-horn", UnconfirmedReason.NO_CONFIRMATION)
+
+        val outcome = useCase.executeInline(VEHICLE, FIND_CAR, "password")
+
+        // 鸣笛没有可回读的目标状态：只能说“已发送”，不能进 10 分钟待确认，
+        // 更不能把门锁/空调/充电按钮一起锁死。
+        assertTrue(outcome is ControlOutcome.Sent)
+        assertEquals(ControlQueueStatus.UNVERIFIED, queue.all().single().status)
+        assertNull(StatusMirror.peek(context)?.verification)
+        assertNull(StatusMirror.activeEffect(context))
+        assertEquals(
+            ControlEventOutcome.UNCONFIRMED,
+            database.controlEvents().since(VEHICLE.vin, 0L).single().outcome,
+        )
+    }
+
+    @Test
     fun `the same command is ignored while waiting for confirmation`() = runBlocking {
         nextReceipt = ControlReceipt.AcceptedUnconfirmed("msg-1", UnconfirmedReason.NO_CONFIRMATION)
         useCase.executeInline(VEHICLE, LOCK, "password")
@@ -317,5 +335,6 @@ class ExecuteControlCommandUseCaseTest {
         val LOCK = ControlCommands.byLabel("上锁")!!
         val AC_ON = ControlCommands.byLabel("开空调")!!
         val TRUNK_OPEN = ControlCommands.byLabel("开后备箱")!!
+        val FIND_CAR = ControlCommands.byLabel("鸣笛寻车")!!
     }
 }
