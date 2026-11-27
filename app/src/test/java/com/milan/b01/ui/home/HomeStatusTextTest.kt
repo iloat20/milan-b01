@@ -3,7 +3,6 @@ package com.milan.b01.ui.home
 import com.milan.b01.data.VehicleStatus
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -159,13 +158,5 @@ class HomeStatusTextTest {
         assertEquals("车身已关", bodyChipText(closed))
         assertEquals("有未关", bodyChipText(openDoor))
         assertEquals("状态未知", bodyChipText(status(emptyMap())))
-    }
-
-    @Test
-    fun `空调关闭或未知时不展示上次风量`() {
-        assertEquals(3, acAirVolume(status(mapOf("acSwitch" to "1", "acAirVolume" to "3"))))
-        assertNull(acAirVolume(status(mapOf("acSwitch" to "0", "acAirVolume" to "3"))))
-        assertNull(acAirVolume(status(mapOf("acAirVolume" to "3"))))
-        assertNull(acAirVolume(status(mapOf("acSwitch" to "1", "acAirVolume" to "9"))))
     }
 }

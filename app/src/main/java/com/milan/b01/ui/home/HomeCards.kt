@@ -320,7 +320,17 @@ internal fun ClimateCard(
             MilanIcon(MilanIconKind.Chevron, size = 12.dp, tint = MilanTertiary)
         }
         if (climate.anySeatKnown) {
-            Text("座椅", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("座椅", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+                Spacer(Modifier.weight(1f))
+                if (!seatsEnabled) {
+                    Text(
+                        if (running != null) "控车中…" else "P 挡驻车后可调",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MilanTertiary,
+                    )
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 SeatPosition.entries.forEach { position ->

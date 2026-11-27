@@ -22,16 +22,6 @@ internal fun bodyChipText(status: VehicleStatus): String = when {
     else -> "状态未知"
 }
 
-/** 风量是运行参数：空调关闭或未知时返回 null，不拿最后一次档位当现状。 */
-internal fun acAirVolume(status: VehicleStatus): Int? {
-    if (acOn(status) != true) return null
-    return status.signals["acAirVolume"]
-        ?.trim()
-        ?.toDoubleOrNull()
-        ?.takeIf { it in 1.0..7.0 }
-        ?.toInt()
-}
-
 /** 只有四类开合都明确关闭时，状态卡才可以收起；任一未知仍展开。 */
 internal fun bodyAllClosed(status: VehicleStatus): Boolean =
     doorsOpen(status) == false &&
