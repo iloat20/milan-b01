@@ -1,17 +1,16 @@
 package com.milan.b01.ui.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
@@ -21,20 +20,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
-import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanCardIcon
+import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanBorder
-import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
@@ -89,9 +85,6 @@ private fun BodyStateCard(status: VehicleStatus) {
                 open = status.windowOpen,
                 modifier = Modifier.weight(1f),
             )
-        }
-        Spacer(Modifier.height(HomeDensity.row))
-        Row(horizontalArrangement = Arrangement.spacedBy(HomeDensity.row)) {
             HomeOpenStateCell(
                 icon = MilanIconKind.TrunkClosed,
                 label = "后备箱",
@@ -131,34 +124,26 @@ private fun BodyControlCard(
     val sentryBusy = sentryCommand != null && running == sentryCommand.label
     MilanCard(padding = HomeDensity.card) {
         HomeCardHead(MilanIconKind.Car, "车身控制")
-        Spacer(Modifier.height(HomeDensity.head))
-        Row(horizontalArrangement = Arrangement.spacedBy(HomeDensity.row)) {
-            ControlTile(
-                label = windowCommand?.label ?: "车窗状态未知",
-                icon = MilanIconKind.Window,
-                busy = windowCommand != null && running == windowCommand.label,
-                enabled = running == null && windowCommand != null,
-                emphasized = running == windowCommand?.label,
-                modifier = Modifier.weight(1f),
-                onClick = { windowCommand?.let(onControl) },
-            )
-            ControlTile(
-                label = trunkCommand?.label ?: "后备箱状态未知",
-                icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
-                busy = trunkCommand != null && running == trunkCommand.label,
-                enabled = running == null && trunkCommand != null,
-                emphasized = running == trunkCommand?.label,
-                modifier = Modifier.weight(1f),
-                onClick = { trunkCommand?.let(onControl) },
-            )
-        }
-        Spacer(Modifier.height(HomeDensity.row))
+        Spacer(Modifier.height(4.dp))
+        BodyActionRow(
+            icon = MilanIconKind.Window,
+            label = windowCommand?.label ?: "车窗状态未知",
+            busy = windowCommand != null && running == windowCommand.label,
+            enabled = running == null && windowCommand != null,
+            onClick = { windowCommand?.let(onControl) },
+        )
+        BodyActionRow(
+            icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
+            label = trunkCommand?.label ?: "后备箱状态未知",
+            busy = trunkCommand != null && running == trunkCommand.label,
+            enabled = running == null && trunkCommand != null,
+            onClick = { trunkCommand?.let(onControl) },
+        )
+        Spacer(Modifier.height(8.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(MilanRadius.tile))
-                .background(MilanSurfaceHigh)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             MilanCardIcon(
@@ -204,6 +189,40 @@ private fun BodyControlCard(
                     uncheckedBorderColor = MilanBorder,
                 ),
             )
+        }
+    }
+}
+
+/** 车身动作行：特斯拉式“图标 + 标题 + chevron”，整行可点，不再用小方块包两层。 */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+private fun BodyActionRow(
+    icon: MilanIconKind,
+    label: String,
+    busy: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(enabled = enabled && !busy, onClick = onClick)
+            .padding(horizontal = 2.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MilanCardIcon(icon, size = 16.dp, tint = if (enabled) MilanSecondary else MilanTertiary)
+        Spacer(Modifier.width(10.dp))
+        Text(
+            if (busy) "执行中" else label,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Medium,
+            color = if (enabled || busy) MilanText else MilanTertiary,
+            modifier = Modifier.weight(1f),
+        )
+        if (busy) {
+            LoadingIndicator(color = MilanText, modifier = Modifier.size(18.dp))
+        } else {
+            MilanIcon(MilanIconKind.Chevron, size = 14.dp, tint = MilanTertiary, strokeWidth = 1.8.dp)
         }
     }
 }

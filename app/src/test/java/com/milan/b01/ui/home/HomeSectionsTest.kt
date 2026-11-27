@@ -71,7 +71,7 @@ class HomeSectionsTest {
         setContent()
 
         compose.onNodeWithText("空调运行中").assertDoesNotExist()
-        compose.onNodeWithText("充电控制").assertDoesNotExist()
+        compose.onNodeWithText("充电功率").assertDoesNotExist()
         compose.onNodeWithText("位置").assertExists()
     }
 
@@ -83,7 +83,7 @@ class HomeSectionsTest {
         compose.onNodeWithText("空调运行中").assertExists()
 
         compose.onNodeWithText("充电").performClick()
-        compose.onNodeWithText("充电控制").assertExists()
+        compose.onNodeWithText("解锁充电枪").assertExists()
         compose.onNodeWithText("空调运行中").assertDoesNotExist()
     }
 

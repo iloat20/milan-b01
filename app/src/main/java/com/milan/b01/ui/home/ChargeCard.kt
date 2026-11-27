@@ -1,5 +1,6 @@
 package com.milan.b01.ui.home
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -8,16 +9,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.milan.b01.data.ChargeState
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
@@ -28,9 +31,9 @@ import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
+import com.milan.b01.ui.theme.MilanSuccessText
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
-import com.milan.b01.ui.theme.MilanSuccessText
 import com.milan.b01.ui.theme.MilanTextSize
 
 /**
@@ -58,7 +61,32 @@ internal fun shouldShowChargeDetail(chargeState: Int?): Boolean =
     chargeState != null && chargeState != ChargeState.IDLE
 
 /**
- * 充电分区 = 状态卡 + 控制卡；纯未充电时只留控制卡。
+ * 充电进度条：和 Hero 的电量条同一套画法，去掉 Material 默认进度条末端的停靠点。
+ */
+@Composable
+private fun ChargeProgress(progress: Float) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(MilanText.copy(alpha = 0.12f))
+            .drawBehind {
+                val width = (size.width * progress).coerceIn(0f, size.width)
+                drawRoundRect(
+                    color = MilanSuccess,
+                    size = Size(width, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f, size.height / 2f),
+                )
+            },
+    )
+}
+
+/**
+ * 充电分区：一张能量卡。
+ *
+ * 特斯拉 App 的充电页只有一个主角（电量/剩余时间）、一条进度和三个电气指标；
+ * 这里不再拆“详情卡 + 控制卡”，也不再给指标套深色格子。
  */
 @Composable
 internal fun ChargeCard(
@@ -68,78 +96,6 @@ internal fun ChargeCard(
     onControl: (ControlCommand) -> Unit,
 ) {
     val showDetail = shouldShowChargeDetail(status.chargeState)
-    if (wide && showDetail) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(HomeDensity.gap),
-        ) {
-            Box(Modifier.weight(1f)) { ChargeStatusCard(status) }
-            Box(Modifier.weight(1f)) { ChargeControlCard(status, running, onControl) }
-        }
-    } else {
-        Column(verticalArrangement = Arrangement.spacedBy(HomeDensity.gap)) {
-            if (showDetail) ChargeStatusCard(status)
-            ChargeControlCard(status, running, onControl)
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ChargeStatusCard(status: VehicleStatus) {
-    MilanCard(padding = HomeDensity.card) {
-        HomeCardHead(
-            icon = MilanIconKind.Bolt,
-            title = "充电详情",
-            trailing = if (status.isCharging) "充电中" else null,
-        )
-        Spacer(Modifier.height(HomeDensity.head))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                status.soc?.let { "${it.toInt()}" } ?: "--",
-                style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Title),
-                color = MilanText,
-            )
-            Text(
-                "%",
-                style = MaterialTheme.typography.labelMedium,
-                color = MilanTertiary,
-                modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
-            )
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            chargeDetail(status),
-            style = MaterialTheme.typography.bodySmall,
-            color = if (status.isCharging) MilanSuccessText else MilanSecondary,
-        )
-        if (status.isCharging && status.soc != null) {
-            Spacer(Modifier.height(8.dp))
-            LinearWavyProgressIndicator(
-                progress = { (status.soc / 100.0).toFloat().coerceIn(0f, 1f) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(4.dp),
-                color = MilanSuccess,
-                trackColor = MilanText.copy(alpha = 0.12f),
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row {
-            Metric("充电功率", chargePowerText(status), Modifier.weight(1f))
-            Metric("电池电压", batteryVoltageText(status), Modifier.weight(1f))
-            Metric("电池温度", batteryTempText(status), Modifier.weight(1f))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ChargeControlCard(
-    status: VehicleStatus,
-    running: String?,
-    onControl: (ControlCommand) -> Unit,
-) {
     val primaryLabel = chargePrimaryLabel(status.chargeState)
     val primary = ControlCommands.byLabel(primaryLabel)
     val unlock = ControlCommands.byLabel("解锁充电枪")
@@ -147,29 +103,75 @@ private fun ChargeControlCard(
         primaryLabel !in chargeDisabledLabels(status.chargeState)
 
     MilanCard(padding = HomeDensity.card) {
-        HomeCardHead(
-            icon = MilanIconKind.Bolt,
-            title = "充电控制",
-            trailing = status.chargeLabel,
+        HomeCardHead(icon = MilanIconKind.Bolt, title = "充电")
+        Spacer(Modifier.height(12.dp))
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        status.soc?.let { "${it.toInt()}" } ?: "--",
+                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Title),
+                        color = MilanText,
+                    )
+                    Text(
+                        "%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MilanTertiary,
+                        modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
+                    )
+                }
+                Text(
+                    if (status.isCharging) chargeDetail(status) else status.chargeLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (status.isCharging) MilanSuccessText else MilanSecondary,
+                )
+            }
+            if (status.rangeKm != null) {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        "${status.rangeKm.toInt()} km",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MilanSecondary,
+                    )
+                    Text("剩余续航", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+                }
+            }
+        }
+
+        if (status.isCharging && status.soc != null) {
+            Spacer(Modifier.height(10.dp))
+            ChargeProgress((status.soc / 100.0).toFloat().coerceIn(0f, 1f))
+        }
+
+        if (showDetail) {
+            Spacer(Modifier.height(14.dp))
+            Row {
+                Metric("充电功率", chargePowerText(status), Modifier.weight(1f))
+                Metric("电池电压", batteryVoltageText(status), Modifier.weight(1f))
+                Metric("电池温度", batteryTempText(status), Modifier.weight(1f))
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+        ControlTile(
+            label = primary?.label ?: primaryLabel,
+            busy = primary != null && running == primary.label,
+            enabled = primaryEnabled,
+            emphasized = primaryEnabled,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { primary?.let(onControl) },
         )
-        Spacer(Modifier.height(HomeDensity.head))
-        Row(horizontalArrangement = Arrangement.spacedBy(HomeDensity.row)) {
-            ControlTile(
-                label = primary?.label ?: primaryLabel,
-                busy = primary != null && running == primary.label,
-                enabled = primaryEnabled,
-                emphasized = primaryEnabled,
-                modifier = Modifier.weight(1f),
-                onClick = { primary?.let(onControl) },
-            )
-            ControlTile(
-                // 卡片宽度固定，5 个字的“解锁充电枪”会折成两行；控制语境下“解锁枪”足够明确。
-                label = "解锁枪",
-                icon = MilanIconKind.Bolt,
-                busy = unlock != null && running == unlock.label,
-                enabled = running == null && unlock != null,
-                modifier = Modifier.weight(1f),
-                onClick = { unlock?.let(onControl) },
+        Spacer(Modifier.height(2.dp))
+        TextButton(
+            onClick = { unlock?.let(onControl) },
+            enabled = running == null && unlock != null,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                "解锁充电枪",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (running == null && unlock != null) MilanSecondary else MilanTertiary,
             )
         }
     }

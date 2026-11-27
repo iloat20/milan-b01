@@ -1,29 +1,24 @@
 package com.milan.b01.ui.home
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
-import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
-import com.milan.b01.ui.theme.MilanWarning
 import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanWarning
 
 /** 首页拆分卡片共用的小标题：图标 + 低对比标题 + 右侧事实，不再重复大标题。 */
 @Composable
@@ -34,12 +29,13 @@ internal fun HomeCardHead(
     trailing: String? = null,
 ) {
     Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        MilanCardIcon(icon, size = 14.dp, tint = MilanTertiary)
+        MilanCardIcon(icon, size = 13.dp, tint = MilanTertiary)
         Spacer(Modifier.width(6.dp))
         Text(
             title,
-            style = MaterialTheme.typography.labelMedium,
-            color = MilanTertiary,
+            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 0.5.sp),
+            fontWeight = FontWeight.Medium,
+            color = MilanSecondary,
             modifier = Modifier.weight(1f),
         )
         trailing?.let {
@@ -49,9 +45,9 @@ internal fun HomeCardHead(
 }
 
 /**
- * 开合状态格：状态只用三态，未知不画成"已关闭"。
+ * 开合状态：四列读数，不再画 2×2 小方块。
  *
- * 底色比卡片再亮一档，让 2×2 的车身状态在没有分割线时也能读出分组。
+ * 状态只用三态，未知不画成"已关闭"；靠字号和留白分组，避免卡片里再套卡片。
  */
 @Composable
 internal fun HomeOpenStateCell(
@@ -66,16 +62,18 @@ internal fun HomeOpenStateCell(
         null -> MilanTertiary
     }
     Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(MilanRadius.tile))
-            .background(MilanSurfaceHigh)
-            .padding(horizontal = HomeDensity.cellHorizontal, vertical = HomeDensity.cellVertical),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            MilanCardIcon(icon, size = 14.dp, tint = accent)
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MilanSecondary)
+            MilanCardIcon(icon, size = 13.dp, tint = accent)
+            Spacer(Modifier.width(4.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MilanTertiary,
+                maxLines = 1,
+            )
         }
         Text(
             when (open) {

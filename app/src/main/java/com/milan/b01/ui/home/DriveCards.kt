@@ -1,49 +1,58 @@
 package com.milan.b01.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.ui.components.Metric
 import com.milan.b01.ui.components.MilanCard
-import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
+import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanTextSize
 
 /**
- * 车辆分区：一张“行驶数据”卡 + 一张“四轮胎压”卡，外加可折叠的原始信号诊断。
+ * 车辆分区：一张卡片同时回答“挡位/里程”和“四轮胎压”。
  *
- * 驻车时不再让 0 km/h 和 P 挡各占一列：只留一行“已驻车 · P 挡 · 总里程”，
- * 把高度让给真正需要看的胎压；行驶中才展开车速/挡位/里程三列。
- * 原始信号只在“车辆状态”展开后出现，且默认收起，不占首屏高度。
+ * 旧版把两件事拆成两张卡、胎压再套 2×2 深色格子，信息被容器切碎；
+ * 现在用一条留白分组，主读数大、单位小，和特斯拉 App 的车辆摘要一致。
  */
 @Composable
 internal fun VehicleFacts(status: VehicleStatus, wide: Boolean = false) {
     Column(verticalArrangement = Arrangement.spacedBy(HomeDensity.gap)) {
-        if (wide) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(HomeDensity.gap),
-            ) {
-                Box(Modifier.weight(1f)) { DriveDataCard(status) }
-                Box(Modifier.weight(1f)) { TirePressureCard(status) }
+        MilanCard(padding = HomeDensity.card) {
+            HomeCardHead(
+                icon = MilanIconKind.Chart,
+                title = "车辆",
+                trailing = if (isParked(status)) "已驻车" else null,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (wide) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp),
+                ) {
+                    DriveSummary(status, Modifier.weight(1f))
+                    TyreSummary(status, Modifier.weight(1f))
+                }
+            } else {
+                DriveSummary(status)
+                Spacer(Modifier.height(18.dp))
+                TyreSummary(status)
             }
-        } else {
-            DriveDataCard(status)
-            TirePressureCard(status)
         }
         // C 方案诊断入口：只在“车辆状态”展开后出现，不占首屏；
         // RawSignals 自己默认折叠，用户需要核对未映射数字信号时再点开。
@@ -54,38 +63,52 @@ internal fun VehicleFacts(status: VehicleStatus, wide: Boolean = false) {
 }
 
 @Composable
-private fun DriveDataCard(status: VehicleStatus) {
-    MilanCard(padding = HomeDensity.card) {
-        if (isParked(status)) {
-            HomeCardHead(MilanIconKind.Chart, "行驶数据", trailing = "已驻车")
-            Spacer(Modifier.height(HomeDensity.head))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MilanCardIcon(MilanIconKind.Car, size = 14.dp, tint = MilanSecondary)
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    gearText(status.gear),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MilanText,
-                    modifier = Modifier.weight(1f),
-                )
+private fun DriveSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
+    if (isParked(status)) {
+        val gear = gearText(status.gear)
+        val gearLetter = gear.removeSuffix(" 挡")
+        Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(
+                        gearLetter,
+                        style = MaterialTheme.typography.displayMedium.copy(
+                            fontSize = MilanTextSize.MetricLarge,
+                            fontWeight = FontWeight.Light,
+                            letterSpacing = (-1).sp,
+                        ),
+                        color = MilanText,
+                    )
+                    if (gearLetter != "--") {
+                        Text(
+                            "挡",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MilanTertiary,
+                            modifier = Modifier.padding(start = 3.dp, bottom = 6.dp),
+                        )
+                    }
+                }
+                Text("当前挡位", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+            }
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
                     odometerText(status),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MilanSecondary,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Medium,
+                    color = MilanText,
                 )
+                Text("总里程", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
             }
-        } else {
-            HomeCardHead(MilanIconKind.Chart, "行驶数据")
-            Spacer(Modifier.height(HomeDensity.head))
-            Row {
-                Metric(
-                    "车速",
-                    status.speedKmh?.let { "${it.toInt()} km/h" } ?: "--",
-                    Modifier.weight(1f),
-                )
-                Metric("档位", gearText(status.gear), Modifier.weight(1f))
-                Metric("总里程", odometerText(status), Modifier.weight(1f))
-            }
+        }
+    } else {
+        Row(modifier = modifier.fillMaxWidth()) {
+            Metric(
+                "车速",
+                status.speedKmh?.let { "${it.toInt()} km/h" } ?: "--",
+                Modifier.weight(1f),
+            )
+            Metric("挡位", gearText(status.gear), Modifier.weight(1f))
+            Metric("总里程", odometerText(status), Modifier.weight(1f))
         }
     }
 }
