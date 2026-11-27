@@ -2,6 +2,7 @@ package com.milan.b01.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -53,6 +55,7 @@ import com.milan.b01.ui.icons.MilanActionIcon
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanError
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
@@ -214,6 +217,8 @@ fun ControlTile(
         modifier = modifier
             .clip(RoundedCornerShape(MilanRadius.tile))
             .background(if (emphasized) MilanSurfacePressed else MilanSurfaceHigh)
+            .border(1.dp, MilanBorder, RoundedCornerShape(MilanRadius.tile))
+            .heightIn(min = 48.dp)
             .alpha(if (enabled) 1f else 0.4f)
             .clickable(enabled = enabled && !busy, onClick = onClick)
             .semantics {

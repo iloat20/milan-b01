@@ -1,0 +1,89 @@
+package com.milan.b01.ui.components
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.milan.b01.ui.icons.MilanCardIcon
+import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanSecondary
+import com.milan.b01.ui.theme.MilanSurfaceHigh
+import com.milan.b01.ui.theme.MilanSurfacePressed
+import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
+
+/**
+ * 特斯拉式圆形控制键：48dp 圆底 + 图标，动作名放圆下方。
+ *
+ * 卡片里的空调/车身动作共用这一颗键：图标先被看见，文字只做解释；
+ * 激活态用更深圆底，按下即执行，不再用一排同样重的文字方块。
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+fun MilanCircleAction(
+    label: String,
+    icon: MilanIconKind,
+    modifier: Modifier = Modifier,
+    busy: Boolean = false,
+    enabled: Boolean = true,
+    active: Boolean = false,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.45f)
+            .clickable(enabled = enabled && !busy, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = if (busy) "$label，执行中" else label
+                if (!enabled || busy) disabled()
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .background(if (active) MilanSurfacePressed else MilanSurfaceHigh),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                LoadingIndicator(color = MilanText, modifier = Modifier.size(20.dp))
+            } else {
+                MilanCardIcon(
+                    icon,
+                    size = 20.dp,
+                    tint = if (enabled) MilanText else MilanTertiary,
+                )
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = if (enabled) MilanSecondary else MilanTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}

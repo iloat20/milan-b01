@@ -42,8 +42,8 @@ import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
-import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.MilanCard
+import com.milan.b01.ui.components.MilanCircleAction
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
@@ -284,17 +284,21 @@ internal fun ClimateCard(
             acCommand?.let { add(it) }
             addAll(quickCommands)
         }
-        // 四个动作并排一行：2×2 会把卡片撑高一张小卡，四枚紧凑瓦片仍有 48dp 触控高度。
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 四个动作做成特斯拉式圆形键：图标在上、动作名在下，状态落在圆底而不是按钮文字上。
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             tiles.forEach { command ->
                 val isToggle = command == acCommand
-                ControlTile(
+                MilanCircleAction(
                     label = command.label,
+                    icon = when (command.label) {
+                        "关空调", "开空调" -> MilanIconKind.Power
+                        "极速降温" -> MilanIconKind.Snowflake
+                        "极速升温" -> MilanIconKind.Thermo
+                        else -> MilanIconKind.Window
+                    },
                     busy = running == command.label,
                     enabled = running == null,
-                    // 空调开着时"关空调"高亮，让当前状态在按钮本身上可见。
-                    emphasized = if (isToggle) on == true else running == command.label,
-                    compact = true,
+                    active = if (isToggle) on == true else false,
                     modifier = Modifier.weight(1f),
                     onClick = { onControl(command) },
                 )

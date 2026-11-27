@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -27,8 +26,8 @@ import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
+import com.milan.b01.ui.components.MilanCircleAction
 import com.milan.b01.ui.icons.MilanCardIcon
-import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanSecondary
@@ -124,22 +123,27 @@ private fun BodyControlCard(
     val sentryBusy = sentryCommand != null && running == sentryCommand.label
     MilanCard(padding = HomeDensity.card) {
         HomeCardHead(MilanIconKind.Car, "车身控制")
-        Spacer(Modifier.height(4.dp))
-        BodyActionRow(
-            icon = MilanIconKind.Window,
-            label = windowCommand?.label ?: "车窗状态未知",
-            busy = windowCommand != null && running == windowCommand.label,
-            enabled = running == null && windowCommand != null,
-            onClick = { windowCommand?.let(onControl) },
-        )
-        BodyActionRow(
-            icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
-            label = trunkCommand?.label ?: "后备箱状态未知",
-            busy = trunkCommand != null && running == trunkCommand.label,
-            enabled = running == null && trunkCommand != null,
-            onClick = { trunkCommand?.let(onControl) },
-        )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            MilanCircleAction(
+                icon = MilanIconKind.Window,
+                label = windowCommand?.label ?: "车窗状态未知",
+                busy = windowCommand != null && running == windowCommand.label,
+                enabled = running == null && windowCommand != null,
+                onClick = { windowCommand?.let(onControl) },
+            )
+            MilanCircleAction(
+                icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
+                label = trunkCommand?.label ?: "后备箱状态未知",
+                busy = trunkCommand != null && running == trunkCommand.label,
+                enabled = running == null && trunkCommand != null,
+                onClick = { trunkCommand?.let(onControl) },
+            )
+        }
+        Spacer(Modifier.height(12.dp))
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -189,40 +193,6 @@ private fun BodyControlCard(
                     uncheckedBorderColor = MilanBorder,
                 ),
             )
-        }
-    }
-}
-
-/** 车身动作行：特斯拉式“图标 + 标题 + chevron”，整行可点，不再用小方块包两层。 */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun BodyActionRow(
-    icon: MilanIconKind,
-    label: String,
-    busy: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = enabled && !busy, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        MilanCardIcon(icon, size = 16.dp, tint = if (enabled) MilanSecondary else MilanTertiary)
-        Spacer(Modifier.width(10.dp))
-        Text(
-            if (busy) "执行中" else label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium,
-            color = if (enabled || busy) MilanText else MilanTertiary,
-            modifier = Modifier.weight(1f),
-        )
-        if (busy) {
-            LoadingIndicator(color = MilanText, modifier = Modifier.size(18.dp))
-        } else {
-            MilanIcon(MilanIconKind.Chevron, size = 14.dp, tint = MilanTertiary, strokeWidth = 1.8.dp)
         }
     }
 }
