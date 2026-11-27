@@ -126,24 +126,6 @@ class HomeCardsScreenshotTest {
 
     @Test
     @Config(qualifiers = "w360dp-h1000dp-mdpi")
-    fun `空调卡座椅行截图`() {
-        val seatStatus = status.copy(
-            signals = status.signals + mapOf(
-                "climateMode" to "cold",
-                "recirculationMode" to "in",
-                "acOperateMode" to "manual",
-                "windshieldDefrost" to "1",
-                "driverSeatHeating" to "2",
-                "passengerSeatVentilation" to "1",
-            ),
-        )
-        renderAndSave("home-climate-seats-360dp.png") {
-            ClimateCard(status = seatStatus, running = null, onControl = {})
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "w360dp-h1000dp-mdpi")
     fun `车身与充电卡片截图`() {
         val openDoor = status.copy(
             signals = status.signals + ("lbcmDriverDoorStatus" to "1"),

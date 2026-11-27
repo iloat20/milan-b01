@@ -48,7 +48,7 @@ enum class ControlFeedbackPhase {
 /**
  * 一条控车反馈的结构化描述。
  *
- * [targets] 预留给座椅这类多目标指令：每个位置一条结果，界面允许“部分成功”，
+ * [targets] 预留给多目标批量指令：每个目标一条结果，界面允许“部分成功”，
  * 不把整条指令折叠成一个总状态。
  */
 data class ControlFeedback(
@@ -135,9 +135,9 @@ fun verificationFeedback(verification: VerificationState): ControlFeedback =
     )
 
 /**
- * 多目标汇总：每个目标一条结果，允许“主驾已确认、副驾待确认、后排未下发”。
+ * 多目标汇总：每个目标一条结果，允许“目标 A 已确认、目标 B 待确认、目标 C 未下发”。
  *
- * 座椅控制接入时，把每个位置的回执用 [com.milan.b01.data.toTargetOutcome] 映射后传进来，
+ * 批量控车接入时，把每个目标的回执用 [com.milan.b01.data.toTargetOutcome] 映射后传进来，
  * 首页/小组件/磁贴会自动按同一套文案渲染。
  */
 fun targetFeedback(

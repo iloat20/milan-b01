@@ -59,46 +59,6 @@ class ClimateCommandsTest {
     }
 
     @Test
-    fun `座椅四个位置与两种功能都能往返`() {
-        SeatPosition.entries.forEach { position ->
-            SeatKind.entries.forEach { kind ->
-                val command = ControlCommands.seat(position, kind, 2)
-                assertEquals(kind.commandId, command.id)
-                assertEquals("${position.label}座椅${kind.label} 2 档", command.label)
-                assertTrue(command.state.contains("\"position\":\"${position.wire}\""))
-                assertTrue(command.state.contains("\"level\":\"2\""))
-                assertFalse(command.momentary)
-
-                val parsed = ControlCommands.seatSpec(command.label)
-                assertEquals(SeatSpec(position, kind, 2), parsed)
-                assertEquals(command, ControlCommands.resolve(command.label))
-            }
-        }
-    }
-
-    @Test
-    fun `零档显示为关闭且 state level 为 0`() {
-        val command = ControlCommands.seat(SeatPosition.DRIVER, SeatKind.HEAT, 0)
-
-        assertEquals("关闭主驾座椅加热", command.label)
-        assertTrue(command.state.contains("\"level\":\"0\""))
-        assertEquals(SeatSpec(SeatPosition.DRIVER, SeatKind.HEAT, 0), ControlCommands.seatSpec(command.label))
-    }
-
-    @Test
-    fun `座椅参数越界或格式不符不生成指令`() {
-        assertNull(ControlCommands.seatSpec("主驾座椅加热 4 档"))
-        assertNull(ControlCommands.seatSpec("主驾座椅加热"))
-        assertNull(ControlCommands.seatSpec("关闭主驾座椅按摩"))
-        try {
-            ControlCommands.seat(SeatPosition.DRIVER, SeatKind.HEAT, 5)
-            throw AssertionError("5 档应当被拒绝")
-        } catch (_: IllegalArgumentException) {
-            // expected
-        }
-    }
-
-    @Test
     fun `静态指令仍走原表且不会被参数化解析吞掉`() {
         assertEquals("上锁", ControlCommands.resolve("上锁")?.label)
         assertEquals("关空调", ControlCommands.resolve("关空调")?.label)

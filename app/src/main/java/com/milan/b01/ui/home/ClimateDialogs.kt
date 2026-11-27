@@ -33,13 +33,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.milan.b01.data.ClimateStatus
-import com.milan.b01.data.SeatClimate
 import com.milan.b01.protocol.ClimateMode
 import com.milan.b01.protocol.ClimateSpec
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
-import com.milan.b01.protocol.SeatKind
-import com.milan.b01.protocol.SeatPosition
 import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanRadius
@@ -130,100 +127,6 @@ internal fun ClimateControlDialog(
                         ),
                     )
                 },
-            ) {
-                Text("下发", color = MilanPrimary, fontWeight = FontWeight.Medium)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消", color = MilanSecondary) }
-        },
-    )
-}
-
-/**
- * 单座椅控：一次只改一个位置、一种功能。
- *
- * 0.9.5 支持多选后批量提交、部分成功；MILAN 主动删掉这层复杂度——
- * 控车队列本来一次只允许一条指令，多选只会制造“部分成功”的假象。
- */
-@Composable
-internal fun SeatControlDialog(
-    position: SeatPosition,
-    seat: SeatClimate?,
-    onDismiss: () -> Unit,
-    onConfirm: (ControlCommand) -> Unit,
-) {
-    val currentSeat = seat ?: return
-    val heatSupported = currentSeat.heatLevel != null
-    val ventSupported = currentSeat.ventLevel != null
-    if (!heatSupported && !ventSupported) return
-    val initialKind = when {
-        (currentSeat.heatLevel ?: 0) > 0 -> SeatKind.HEAT
-        (currentSeat.ventLevel ?: 0) > 0 -> SeatKind.VENT
-        heatSupported -> SeatKind.HEAT
-        else -> SeatKind.VENT
-    }
-    var kind by remember(position) { mutableStateOf(initialKind) }
-    var level by remember(position, kind) {
-        mutableIntStateOf(currentSeat.levelOf(kind) ?: 0)
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            backgroundBlurRadius = 24.dp,
-            windowShape = RoundedCornerShape(MilanRadius.sheet),
-        ),
-        shape = RoundedCornerShape(MilanRadius.sheet),
-        containerColor = MilanSurface,
-        title = { Text("${position.label}座椅", style = MaterialTheme.typography.titleMedium) },
-        text = {
-            Column {
-                Text(
-                    if (heatSupported && ventSupported) {
-                        "加热与通风共用一套档位；一次只下发一个功能。"
-                    } else {
-                        "该车只上报了${if (heatSupported) "加热" else "通风"}信号，不展示未验证的功能。"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MilanSecondary,
-                )
-                Spacer(Modifier.height(16.dp))
-                if (heatSupported || ventSupported) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (heatSupported) {
-                            ChoicePill(
-                                text = SeatKind.HEAT.label,
-                                selected = kind == SeatKind.HEAT,
-                                modifier = Modifier.weight(1f),
-                                onClick = { kind = SeatKind.HEAT },
-                            )
-                        }
-                        if (ventSupported) {
-                            ChoicePill(
-                                text = SeatKind.VENT.label,
-                                selected = kind == SeatKind.VENT,
-                                modifier = Modifier.weight(1f),
-                                onClick = { kind = SeatKind.VENT },
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    (0..3).forEach { candidate ->
-                        ChoicePill(
-                            text = if (candidate == 0) "关" else "$candidate 档",
-                            selected = level == candidate,
-                            modifier = Modifier.weight(1f),
-                            onClick = { level = candidate },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(ControlCommands.seat(position, kind, level)) },
             ) {
                 Text("下发", color = MilanPrimary, fontWeight = FontWeight.Medium)
             }

@@ -38,13 +38,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.milan.b01.data.SeatClimate
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
-import com.milan.b01.protocol.SeatKind
-import com.milan.b01.protocol.SeatPosition
 import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanCardIcon
@@ -217,8 +214,6 @@ internal fun ClimateCard(
     val setTemp = acTemp(status)
     val climate = remember(status.signals) { StatusMapper.climate(status.signals) }
     var showClimateDialog by remember { mutableStateOf(false) }
-    var seatDialog by remember { mutableStateOf<SeatPosition?>(null) }
-    val seatsEnabled = running == null && isParked(status)
     MilanCard(padding = HomeDensity.card) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
@@ -319,33 +314,6 @@ internal fun ClimateCard(
             Spacer(Modifier.width(4.dp))
             MilanIcon(MilanIconKind.Chevron, size = 12.dp, tint = MilanTertiary)
         }
-        if (climate.anySeatKnown) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("座椅", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
-                Spacer(Modifier.weight(1f))
-                if (!seatsEnabled) {
-                    Text(
-                        if (running != null) "控车中…" else "P 挡驻车后可调",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MilanTertiary,
-                    )
-                }
-            }
-            Spacer(Modifier.height(4.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SeatPosition.entries.forEach { position ->
-                    val seat = climate.seat(position) ?: return@forEach
-                    if (!seat.isKnown) return@forEach
-                    SeatChip(
-                        position = position,
-                        seat = seat,
-                        enabled = seatsEnabled,
-                        modifier = Modifier.weight(1f),
-                        onClick = { seatDialog = position },
-                    )
-                }
-            }
-        }
     }
     if (showClimateDialog) {
         ClimateControlDialog(
@@ -354,54 +322,6 @@ internal fun ClimateCard(
             onConfirm = { command ->
                 showClimateDialog = false
                 onControl(command)
-            },
-        )
-    }
-    seatDialog?.let { position ->
-        SeatControlDialog(
-            position = position,
-            seat = climate.seat(position),
-            onDismiss = { seatDialog = null },
-            onConfirm = { command ->
-                seatDialog = null
-                onControl(command)
-            },
-        )
-    }
-}
-
-/** 座椅瓦片：只读展示档位；行驶中禁点，避免把座椅动作误发到行驶场景。 */
-@Composable
-private fun SeatChip(
-    position: SeatPosition,
-    seat: SeatClimate,
-    enabled: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val active = (seat.heatLevel ?: 0) > 0 || (seat.ventLevel ?: 0) > 0
-    val text = when {
-        (seat.heatLevel ?: 0) > 0 -> "加热 ${seat.heatLevel}"
-        (seat.ventLevel ?: 0) > 0 -> "通风 ${seat.ventLevel}"
-        seat.heatLevel == 0 || seat.ventLevel == 0 -> "关"
-        else -> "--"
-    }
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(MilanRadius.tile))
-            .background(MilanSurfaceHigh)
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 8.dp),
-    ) {
-        Text(position.label, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
-        Spacer(Modifier.height(2.dp))
-        Text(
-            text,
-            style = MaterialTheme.typography.labelMedium,
-            color = when {
-                !enabled -> MilanTertiary
-                active -> MilanText
-                else -> MilanSecondary
             },
         )
     }

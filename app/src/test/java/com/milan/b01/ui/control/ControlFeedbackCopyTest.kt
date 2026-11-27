@@ -19,7 +19,7 @@ import org.junit.Test
 
 /**
  * 统一出口的防回归：同一个相位，在首页/小组件/磁贴必须是同一套词。
- * 多目标（座椅）允许部分成功，不能折叠成一个“成功/失败”。
+ * 多目标（批量动作）允许部分成功，不能折叠成一个“成功/失败”。
  */
 class ControlFeedbackCopyTest {
 
@@ -66,22 +66,22 @@ class ControlFeedbackCopyTest {
     }
 
     @Test
-    fun `seat targets can be partially confirmed`() {
+    fun `targets can be partially confirmed`() {
         val feedback = controlFeedback(
-            label = "座椅加热",
+            label = "批量动作",
             targets = listOf(
-                ControlTargetOutcome("主驾", ControlTargetPhase.CONFIRMED),
-                ControlTargetOutcome("副驾", ControlTargetPhase.CONFIRMED),
-                ControlTargetOutcome("左后", ControlTargetPhase.UNCONFIRMED),
-                ControlTargetOutcome("右后", ControlTargetPhase.NOT_SENT),
+                ControlTargetOutcome("目标 A", ControlTargetPhase.CONFIRMED),
+                ControlTargetOutcome("目标 B", ControlTargetPhase.CONFIRMED),
+                ControlTargetOutcome("目标 C", ControlTargetPhase.UNCONFIRMED),
+                ControlTargetOutcome("目标 D", ControlTargetPhase.NOT_SENT),
             ),
         )!!
 
         assertEquals(ControlFeedbackPhase.PARTIAL, feedback.phase)
         val notice = ControlFeedbackCopy.notice(feedback)!!
-        assertEquals("座椅加热：2/4 已确认", notice.title)
-        assertTrue(notice.description.contains("左后：待确认"))
-        assertTrue(notice.description.contains("右后：未下发"))
+        assertEquals("批量动作：2/4 已确认", notice.title)
+        assertTrue(notice.description.contains("目标 C：待确认"))
+        assertTrue(notice.description.contains("目标 D：未下发"))
         assertTrue(notice.description.contains("1 个目标待车辆确认"))
         assertTrue(notice.description.contains("1 个未下发"))
         assertEquals("刷新车况", notice.actionLabel)
@@ -92,15 +92,15 @@ class ControlFeedbackCopyTest {
     @Test
     fun `all targets confirmed is not partial`() {
         val feedback = controlFeedback(
-            label = "座椅加热",
+            label = "批量动作",
             targets = listOf(
-                ControlTargetOutcome("主驾", ControlTargetPhase.CONFIRMED),
-                ControlTargetOutcome("副驾", ControlTargetPhase.CONFIRMED),
+                ControlTargetOutcome("目标 A", ControlTargetPhase.CONFIRMED),
+                ControlTargetOutcome("目标 B", ControlTargetPhase.CONFIRMED),
             ),
         )!!
 
         assertEquals(ControlFeedbackPhase.CONFIRMED, feedback.phase)
-        assertEquals("座椅加热：全部已确认", ControlFeedbackCopy.notice(feedback)!!.title)
+        assertEquals("批量动作：全部已确认", ControlFeedbackCopy.notice(feedback)!!.title)
         assertEquals("2/2 已确认", ControlFeedbackCopy.widgetStatus(feedback))
         assertEquals("已确认", ControlFeedbackCopy.tileSubtitle(feedback))
     }
@@ -108,16 +108,16 @@ class ControlFeedbackCopyTest {
     @Test
     fun `all targets not sent is a failure not a pending confirmation`() {
         val feedback = controlFeedback(
-            label = "座椅加热",
+            label = "批量动作",
             targets = listOf(
-                ControlTargetOutcome("主驾", ControlTargetPhase.NOT_SENT),
-                ControlTargetOutcome("副驾", ControlTargetPhase.NOT_SENT),
+                ControlTargetOutcome("目标 A", ControlTargetPhase.NOT_SENT),
+                ControlTargetOutcome("目标 B", ControlTargetPhase.NOT_SENT),
             ),
         )!!
         val notice = ControlFeedbackCopy.notice(feedback)!!
 
         assertEquals(ControlFeedbackPhase.FAILED, feedback.phase)
-        assertEquals("座椅加热：0/2 已确认", notice.title)
+        assertEquals("批量动作：0/2 已确认", notice.title)
         assertTrue(notice.description.contains("有 2 个目标未下发"))
         assertEquals("知道了", notice.actionLabel)
         assertFalse(notice.refresh)
@@ -132,23 +132,23 @@ class ControlFeedbackCopyTest {
             state = "locked",
             source = ConfirmationSource.GATEWAY,
         )
-        assertEquals(ControlTargetPhase.CONFIRMED, confirmed.toTargetOutcome("主驾").phase)
+        assertEquals(ControlTargetPhase.CONFIRMED, confirmed.toTargetOutcome("目标 A").phase)
 
         val accepted = ControlReceipt.AcceptedUnconfirmed(
             msgId = "2",
             reason = UnconfirmedReason.NO_CONFIRMATION,
         )
-        assertEquals(ControlTargetPhase.UNCONFIRMED, accepted.toTargetOutcome("副驾").phase)
+        assertEquals(ControlTargetPhase.UNCONFIRMED, accepted.toTargetOutcome("目标 B").phase)
 
         val notDelivered = ControlReceipt.Failed(
             ControlFailure(ControlFailureKind.NOT_DELIVERED, "网络不可用"),
         )
-        assertEquals(ControlTargetPhase.NOT_SENT, notDelivered.toTargetOutcome("左后").phase)
+        assertEquals(ControlTargetPhase.NOT_SENT, notDelivered.toTargetOutcome("目标 C").phase)
 
         val rejected = ControlReceipt.Failed(
-            ControlFailure(ControlFailureKind.VEHICLE_REJECTED, "该座椅不支持"),
+            ControlFailure(ControlFailureKind.VEHICLE_REJECTED, "车辆拒绝"),
         )
-        assertEquals(ControlTargetPhase.FAILED, rejected.toTargetOutcome("右后").phase)
+        assertEquals(ControlTargetPhase.FAILED, rejected.toTargetOutcome("目标 D").phase)
     }
 
     @Test

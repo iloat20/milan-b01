@@ -27,9 +27,8 @@ object ControlCommandTtl {
         enqueuedAtMs + ttlMs(commandLabel)
 
     fun ttlMs(commandLabel: String): Long = when {
-        // 参数化的空调/座椅指令不在静态表里，但都属于座舱舒适动作，给同一个 10 分钟窗口。
+        // 参数化的精确空调不在静态表里，但属于座舱舒适动作，给同一个 10 分钟窗口。
         ControlCommands.climateSpec(commandLabel) != null -> CLIMATE_TTL_MS
-        ControlCommands.seatSpec(commandLabel) != null -> CLIMATE_TTL_MS
         commandLabel in SENSITIVE -> SENSITIVE_TTL_MS
         commandLabel in SAFE_DIRECTION -> SAFE_DIRECTION_TTL_MS
         commandLabel in CLIMATE -> CLIMATE_TTL_MS

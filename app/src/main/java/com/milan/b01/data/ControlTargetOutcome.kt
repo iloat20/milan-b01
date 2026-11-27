@@ -1,6 +1,6 @@
 package com.milan.b01.data
 
-/** 多目标控车（例如四个座椅位置）里，单个目标的执行结果。 */
+/** 多目标控车里，单个目标的执行结果。 */
 enum class ControlTargetPhase {
     /** 遥测或网关确认已执行。 */
     CONFIRMED,
@@ -18,7 +18,7 @@ enum class ControlTargetPhase {
 /**
  * 一条多目标指令里某个目标的结果。
  *
- * 参考 App 的座椅控制允许“主驾成功、副驾未确认、后排不支持”，
+ * 多目标指令允许“一个目标成功、另一个待确认、第三个未下发”，
  * 因此界面不能把整条指令折叠成一个总的成功/失败。
  */
 data class ControlTargetOutcome(
