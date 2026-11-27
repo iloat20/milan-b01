@@ -1,21 +1,27 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-27 12:44（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.0-release.apk`）
+最后验证：2026-11-27 13:21（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.1-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.4.0` / `versionCode 103` |
-| 生成时 HEAD | `981ff3c` |
+| 版本 | `0.4.1` / `versionCode 104` |
+| 生成时 HEAD | `fbd7f36` |
 | 发布清单 | — |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **473 个，473 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 86（纯 JVM）+ `:app` 387（Robolectric） |
+| 单测 | **472 个，472 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 86（纯 JVM）+ `:app` 386（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.4.0-release.apk`，3,171,167 bytes，SHA-256 `ff1773f6f7be6d04fcebae56f517398a346290ea9c2fb267614698e8dcfd5f8f` |
+| APK | `dist/MILAN-B01-0.4.1-release.apk`，3,171,335 bytes，SHA-256 `5ded4ca91f89bbf709ef3ae4f7d4fb39ba5f2187711ef98abeeb12565c6e437c` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+
+## 0.4.1 已验证的行为
+
+- **座椅行可读的不可控原因**：座椅信号存在但当前不能下发时，行右侧直接写“P 挡驻车后可调”；有指令执行中写“控车中…”，不再只靠灰色 chip 让用户猜。
+- **删除无生产调用的 `acAirVolume`**：空调风量只由 `ClimateStatus.fanLevel` 读取，避免同一语义两套实现；对应单测随 helper 一起删除。
+- **测试**：`:core` 86 + `:app` 386 = 472 通过 / 0 失败；`lintDebug` 0 error / 0 warning。具体 APK 大小、SHA-256 与构建来源见 [`docs/releases/0.4.1.md`](releases/0.4.1.md)。
 
 ## 0.4.0 已验证的行为
 
