@@ -223,6 +223,7 @@ class DataViewModel internal constructor(
     private var signedOut = false
     /** 当前会话选中的 VIN；用于识别“车已切换但旧报表还新鲜”的情况。 */
     private var selectedVin = ""
+    private var selectedEpoch = -1L
 
     init {
         // 与首页相同：Activity 级 ViewModel 在退出登录后不会销毁。会话归零时立刻丢掉
@@ -234,7 +235,21 @@ class DataViewModel internal constructor(
                     if (stored != null) {
                         hadSession = true
                         signedOut = false
-                        selectedVin = stored.selectedVin
+                        val newVin = stored.selectedVin
+                        val newEpoch = stored.sessionEpoch
+                        if (newVin != selectedVin || newEpoch != selectedEpoch) {
+                            val epochChanged = newEpoch != selectedEpoch
+                            selectedVin = newVin
+                            selectedEpoch = newEpoch
+                            // 换车/换会话后旧报表不再属于当前页面，不能在新车/新账号上继续显示。
+                            if (epochChanged || _state.value.vin != newVin) {
+                                _state.value = DataUiState(
+                                    isLoading = true,
+                                    loadToken = _state.value.loadToken + 1,
+                                )
+                                requestLoad(showLoading = true)
+                            }
+                        }
                     } else if (hadSession) {
                         hadSession = false
                         signedOut = true
@@ -266,9 +281,8 @@ class DataViewModel internal constructor(
     }
 
     fun onIntent(intent: DataIntent) {
-        // 这个页面只有 SignIn 后才会出现；新登录时会话收集可能比首帧晚一拍，
-        // 不能让第一下自动刷新被上一轮登出的 signedOut 标记挡掉。
-        signedOut = false
+        // 会话已经归零时，页面残留的点击不能把 signedOut 翻回 false，更不能触发取数。
+        if (signedOut) return
         when (intent) {
             DataIntent.Refresh -> {
                 // 自动刷新（进入页面/回到前台）不该打断用户刚发起的请求，也不该重置错误提示。

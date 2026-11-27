@@ -233,14 +233,20 @@ object StatusMapper {
      * `closing` 是“正在关”的过渡态，不是“已经关好”：四个窗口都报 closing 时不能当作
      * 全关证据，否则首页会提前显示“车窗已关”，裁决也会把还没到位的指令判成成功。
      */
-    fun windowKnown(signals: Map<String, String>): Boolean =
-        WINDOW_STATUS_KEYS.all {
+    fun windowKnown(signals: Map<String, String>): Boolean {
+        val anyClosing = WINDOW_STATUS_KEYS.any { isClosing(value(signals, it)) }
+        val statusesKnown = WINDOW_STATUS_KEYS.all {
             val raw = value(signals, it)
             parseBool(raw) != null && !isClosing(raw)
-        } ||
-            WINDOW_PERCENT_KEYS.all {
-                value(signals, it)?.removeSuffix("%")?.toDoubleOrNull()?.isFinite() == true
-            }
+        }
+        // 百分比全 0 只有在没有任何窗口处于 closing 时才算“全关”。
+        // 以前用 `statusesKnown || percentsKnown`，四个 status 都是 closing、四个百分比都是 0
+        // 时仍会返回 true，把“正在关”误判成“已经关好”。
+        val percentsKnown = WINDOW_PERCENT_KEYS.all {
+            value(signals, it)?.removeSuffix("%")?.toDoubleOrNull()?.isFinite() == true
+        }
+        return statusesKnown || (percentsKnown && !anyClosing)
+    }
 
     private fun isClosing(raw: String?): Boolean = raw?.trim()?.lowercase() == "closing"
 
@@ -315,6 +321,8 @@ object StatusMapper {
             "关空调" -> mapOf("acSwitch" to "0")
             "开后备箱" -> mapOf("bbcmBackDoorStatus" to "1")
             "关后备箱" -> mapOf("bbcmBackDoorStatus" to "0")
+            "开始充电" -> mapOf("chargeState" to "${ChargeState.CHARGING}")
+            "停止充电" -> mapOf("chargeState" to "${ChargeState.IDLE}")
             "上锁" -> mapOf("driverDoorLockStatus" to "1")
             "解锁" -> mapOf("driverDoorLockStatus" to "0")
             else -> return signals

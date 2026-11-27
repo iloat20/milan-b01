@@ -121,7 +121,7 @@ internal object StatusSnapshotStore {
         val now = System.currentTimeMillis()
         val prefs = K.prefs(context)
         val effect = prefs.getString(K.KEY_EFFECT, null)
-            ?.takeIf { now - prefs.getLong(K.KEY_EFFECT_AT, 0L) <= K.EFFECT_TTL_MS }
+            ?.takeIf { StatusTtl.isFresh(now, prefs.getLong(K.KEY_EFFECT_AT, 0L), K.EFFECT_TTL_MS) }
         val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
         // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
         // 旧版本没有 effect VIN，按兼容策略继续应用。
@@ -138,7 +138,7 @@ internal object StatusSnapshotStore {
     fun peekObserved(context: Context): StatusSnapshot? {
         val now = System.currentTimeMillis()
         cacheEntry?.let { cached ->
-            if (now - cached.atMs <= K.CACHE_TTL_MS) return cached.snapshot
+            if (StatusTtl.isFresh(now, cached.atMs, K.CACHE_TTL_MS)) return cached.snapshot
         }
         val prefs = K.prefs(context)
         // 迁移放在缓存锁之外：它只碰 SharedPreferences，不碰 cacheEntry。
@@ -147,7 +147,7 @@ internal object StatusSnapshotStore {
         return synchronized(cacheLock) {
             // 双重检查：等锁期间别的线程可能已经算好；写线程也会在同一把锁上清缓存。
             cacheEntry?.let { cached ->
-                if (now - cached.atMs <= K.CACHE_TTL_MS) return@synchronized cached.snapshot
+                if (StatusTtl.isFresh(now, cached.atMs, K.CACHE_TTL_MS)) return@synchronized cached.snapshot
             }
             if (!prefs.contains(K.KEY_UPDATED)) {
                 cacheEntry = CacheEntry(now, null)
@@ -196,7 +196,13 @@ internal object StatusSnapshotStore {
                 longitude = prefs.getString(K.KEY_LON, null)?.toDoubleOrNull(),
                 error = prefs.getString(K.KEY_ERROR, null),
                 pendingLabel = prefs.getString(K.controlKey(K.KEY_PENDING, vin), null)
-                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L) <= K.PENDING_TTL_MS },
+                    ?.takeIf {
+                        StatusTtl.isFresh(
+                            now,
+                            prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
+                            K.PENDING_TTL_MS,
+                        )
+                    },
                 pendingAtMs = prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
                 queuedLabel = prefs.getString(K.controlKey(K.KEY_QUEUED, vin), null)
                     ?.takeIf {
@@ -204,10 +210,17 @@ internal object StatusSnapshotStore {
                         val queuedUntil = prefs.getLong(K.controlKey(K.KEY_QUEUED_UNTIL, vin), 0L)
                             .takeIf { until -> until > 0L }
                             ?: (queuedAt + K.PENDING_TTL_MS)
-                        now <= queuedUntil
+                        // 队列的 TTL 由 queuedUntil 表达（可能是 30 分钟），不能再套 2 分钟 PENDING_TTL。
+                        queuedAt > 0L && now >= queuedAt && now <= queuedUntil
                     },
                 uncertainLabel = prefs.getString(K.controlKey(K.KEY_UNCERTAIN, vin), null)
-                    ?.takeIf { now - prefs.getLong(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L) <= K.UNCERTAIN_TTL_MS },
+                    ?.takeIf {
+                        StatusTtl.isFresh(
+                            now,
+                            prefs.getLong(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L),
+                            K.UNCERTAIN_TTL_MS,
+                        )
+                    },
                 verification = verification,
                 verificationExtraCount = verificationExtraCount,
                 controlMessage = prefs.getString(K.controlKey(K.KEY_CONTROL_MESSAGE, vin), null),
@@ -227,6 +240,8 @@ internal object StatusSnapshotStore {
         "关空调" -> snapshot.copy(acOn = false)
         "开后备箱" -> snapshot.copy(trunkOpen = true)
         "关后备箱" -> snapshot.copy(trunkOpen = false)
+        "开始充电" -> snapshot.copy(charging = true, chargeState = ChargeState.CHARGING)
+        "停止充电" -> snapshot.copy(charging = false, chargeState = ChargeState.IDLE)
         "上锁" -> snapshot.copy(locked = true)
         "解锁" -> snapshot.copy(locked = false)
         else -> snapshot

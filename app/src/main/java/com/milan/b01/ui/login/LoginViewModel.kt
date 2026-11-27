@@ -168,6 +168,9 @@ class LoginViewModel(
 
     private fun login(captcha: GeetestResult?) {
         val current = _state.value
+        // 连续点“登录”/极验回调重复触发时只能有一个登录请求；否则两次都会写 session，
+        // 后一次把前一次的 token/refreshToken 轮换作废。
+        if (current.loggingIn) return
         if (!current.phone.matches(PHONE)) {
             _state.value = current.copy(error = "请输入 11 位手机号")
             return

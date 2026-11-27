@@ -43,6 +43,7 @@ class NetworkBoundaryTest {
             "https://appregion.leapmotor.com.evil.example",
             "https://leapmotor.com@evil.example",
             "https://evil-leapmotor.com",
+            "https://evil.leapmotor.com",
             "ftp://appregion.leapmotor.com",
         )
         rejected.forEach { value ->

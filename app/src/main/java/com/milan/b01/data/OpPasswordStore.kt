@@ -1,5 +1,6 @@
 package com.milan.b01.data
 
+import android.annotation.SuppressLint
 import android.content.Context
 import androidx.core.content.edit
 import com.milan.b01.security.KeystoreCipher
@@ -46,8 +47,12 @@ class OpPasswordStore(
         }
     }
 
+    // 必须拿 commit() 的布尔结果判断是否落盘；KTX 的 edit(commit = true) 会丢掉这个结果。
+    @SuppressLint("UseKtx")
     suspend fun clear() = withContext(Dispatchers.IO) {
-        prefs.edit(commit = true) { remove(KEY_CIPHER) }
+        // 这里必须检查 commit() 的返回值：登出时若清除失败，旧密码会留给下一次登录后的
+        // 后台控车使用。`edit(commit = true)` 只提交、不返回结果，失败会被静默吞掉。
+        check(prefs.edit().remove(KEY_CIPHER).commit()) { "清除操作密码失败" }
     }
 
     private companion object {

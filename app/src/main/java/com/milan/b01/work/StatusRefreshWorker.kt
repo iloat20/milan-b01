@@ -16,6 +16,7 @@ import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.domain.VehicleStatusResult
 import com.milan.b01.util.ignoreFailure
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,8 +89,13 @@ class StatusRefreshWorker(
                     val workManager = WorkManager.getInstance(context)
                     // 未登录的冷启动不应重新排一条每 15–60 分钟空跑一次的周期任务。
                     // 会话读取失败（isFailure）保持旧的保守行为，不能因为一次 I/O 异常把后台刷新停掉。
-                    val sessionRead = runCatching { SessionRepository(context).session.first() }
-                    val hasSession = if (sessionRead.isSuccess) sessionRead.getOrNull() != null else null
+                    val hasSession = try {
+                        SessionRepository(context).session.first() != null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
                     if (!StatusRefreshSchedule.shouldEnqueue(hasSession)) {
                         workManager.cancelUniqueWork(PERIODIC_NAME)
                         return@launch

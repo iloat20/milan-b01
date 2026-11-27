@@ -249,6 +249,44 @@ class StatusMapperTest {
     }
 
     @Test
+    fun `closing statuses plus zero percentages are still not closed evidence`() {
+        val closing = mapOf(
+            "driverWindowStatus" to "closing",
+            "rightFrontWindowStatus" to "closing",
+            "leftRearWindowStatus" to "closing",
+            "rightRearWindowStatus" to "closing",
+            "leftFrontWindowPercent" to "0",
+            "rightFrontWindowPercent" to "0",
+            "leftRearWindowPercent" to "0",
+            "rightRearWindowPercent" to "0",
+        )
+        // 百分比全 0 不能绕过 closing 过渡态；否则首页会提前显示“车窗已关”。
+        assertEquals(false, StatusMapper.windowKnown(closing))
+        assertNull(StatusMapper.windowOpen(closing))
+    }
+
+    @Test
+    fun `charging commands flip the optimistic charge state both ways`() {
+        val started = StatusMapper.optimisticSignals(emptyMap(), "开始充电")
+        assertEquals("1", started["chargeState"])
+        assertEquals(true, StatusMapper.map(
+            vin = "VIN",
+            capturedAtMs = 0L,
+            signals = started,
+            capturedAtSource = CapturedAtSource.SERVER,
+        ).isCharging)
+
+        val stopped = StatusMapper.optimisticSignals(mapOf("chargeState" to "1"), "停止充电")
+        assertEquals("0", stopped["chargeState"])
+        assertEquals(false, StatusMapper.map(
+            vin = "VIN",
+            capturedAtMs = 0L,
+            signals = stopped,
+            capturedAtSource = CapturedAtSource.SERVER,
+        ).isCharging)
+    }
+
+    @Test
     fun `closing trunk is unknown not closed`() {
         assertNull(StatusMapper.trunkOpen(mapOf("bbcmBackDoorStatus" to "closing")))
         assertEquals(false, StatusMapper.trunkOpen(mapOf("bbcmBackDoorStatus" to "closed")))

@@ -232,7 +232,7 @@ class ControlQueue(
     suspend fun activeCount(
         vin: String,
         nowMs: Long = System.currentTimeMillis(),
-    ): Int = dao.activeCount(vin, nowMs)
+    ): Int = dao.activeCount(vin, nowMs, unresolvedCutoff(nowMs))
 
     /** 后入队的 Worker 是否必须给更早的活动行让路；已过期的 PENDING 不算活动行。 */
     suspend fun earlierActiveCount(
@@ -240,10 +240,18 @@ class ControlQueue(
         id: Long,
         createdAt: Long,
         nowMs: Long = System.currentTimeMillis(),
-    ): Int = dao.earlierActiveCount(vin, id, createdAt, nowMs)
+    ): Int = dao.earlierActiveCount(vin, id, createdAt, nowMs, unresolvedCutoff(nowMs))
 
-    /** 真正在途（不含 PENDING）的数量：用于判断是否还有可能已经下发的指令。 */
-    suspend fun inFlightCount(vin: String): Int = dao.inFlightCount(vin)
+    /**
+     * 真正在途（不含 PENDING）的数量；超过 [UNRESOLVED_ACTIVE_WINDOW_MS] 仍未裁决的行
+     * 不再计入，否则一条永远等不到遥测的旧指令会挡死后续所有控车直到 7 天 prune。
+     */
+    suspend fun inFlightCount(
+        vin: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int = dao.inFlightCount(vin, unresolvedCutoff(nowMs))
+
+    private fun unresolvedCutoff(nowMs: Long): Long = nowMs - UNRESOLVED_ACTIVE_WINDOW_MS
 
     suspend fun all(): List<PendingControlCommand> = dao.all()
 
@@ -282,6 +290,9 @@ class ControlQueue(
 
         /** 一轮最多裁决 20 条：裁决要读遥测，条数与取数成本无关，纯粹是为了不长时间占着 Worker。 */
         const val MAX_ADJUDICATE_PER_RUN = 20
+
+        /** 一条待裁决行最多挡后续控车 15 分钟；与界面的 UNCERTAIN 展示 TTL 对齐。 */
+        const val UNRESOLVED_ACTIVE_WINDOW_MS = 15L * 60 * 1000
 
         private const val FINISHED_TTL_MS = 7L * 24 * 60 * 60 * 1000
 

@@ -2,6 +2,7 @@ package com.milan.b01.data
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import java.util.concurrent.TimeUnit
 
 /**
@@ -62,6 +63,8 @@ class ControlEventStore(
     ) {
         try {
             record(pendingId, vehicleId, commandType, outcome, atMs)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "control event not recorded: $commandType/$outcome", e)
         }

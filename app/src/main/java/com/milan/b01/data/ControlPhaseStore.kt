@@ -273,8 +273,11 @@ internal object ControlPhaseStore {
         if (vin != null && effectVin.isNotBlank() && effectVin != vin) return null
         return prefs.getString(StatusMirrorKeys.KEY_EFFECT, null)
             ?.takeIf {
-                System.currentTimeMillis() - prefs.getLong(StatusMirrorKeys.KEY_EFFECT_AT, 0L) <=
-                    StatusMirrorKeys.EFFECT_TTL_MS
+                StatusTtl.isFresh(
+                    System.currentTimeMillis(),
+                    prefs.getLong(StatusMirrorKeys.KEY_EFFECT_AT, 0L),
+                    StatusMirrorKeys.EFFECT_TTL_MS,
+                )
             }
     }
 }

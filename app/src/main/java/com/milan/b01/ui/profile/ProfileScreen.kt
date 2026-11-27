@@ -41,15 +41,12 @@ import com.milan.b01.BuildConfig
 import com.milan.b01.data.AppSettings
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.app.di.AppUseCases
-import com.milan.b01.domain.LogoutUseCase
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.SectionHeader
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.util.AppScopes
 import com.milan.b01.util.ignoreFailure
-import com.milan.b01.ui.theme.MilanError
 import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
@@ -84,7 +81,6 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
     var editingOpPassword by remember { mutableStateOf(false) }
     var hasOpPassword by remember { mutableStateOf(false) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
-    var loggingOut by remember { mutableStateOf(false) }
 
     LaunchedEffect(opPasswordStore) {
         hasOpPassword = opPasswordStore.get()?.isNotBlank() == true
@@ -305,45 +301,9 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
     }
 
     if (showLogoutConfirm) {
-        AlertDialog(
-            onDismissRequest = { if (!loggingOut) showLogoutConfirm = false },
-            properties = ProfileDialogProperties,
-            shape = RoundedCornerShape(MilanRadius.sheet),
-            containerColor = MilanSurface,
-            title = { Text("退出登录", style = MaterialTheme.typography.titleMedium) },
-            text = {
-                Text(
-                    LogoutUseCase.SCOPE_DESCRIPTION,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MilanSecondary,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        loggingOut = true
-                        // 登出清理不能被页面切换取消：它要做停 Worker、清密码/历史/会话。
-                        // 用进程级作用域；LogoutUseCase 内部继续用 IO 做重活。
-                        AppScopes.main.launch {
-                            try {
-                                useCases.logout.execute()
-                            } finally {
-                                // 清理中途任何一步失败，都不能把弹窗和按钮永远卡在“正在退出”。
-                                loggingOut = false
-                                showLogoutConfirm = false
-                            }
-                        }
-                    },
-                    enabled = !loggingOut,
-                ) {
-                    Text(if (loggingOut) "正在退出…" else "退出", color = MilanError)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showLogoutConfirm = false }, enabled = !loggingOut) {
-                    Text("取消", color = MilanSecondary)
-                }
-            },
+        LogoutConfirmDialog(
+            useCases = useCases,
+            onDismiss = { showLogoutConfirm = false },
         )
     }
 
@@ -361,8 +321,8 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
             title = { Text("数据与隐私", style = MaterialTheme.typography.titleMedium) },
             text = {
                 Text(
-                    "MILAN 是个人自用客户端，仅为自己的车辆读取车况、下发官方指令。" +
-                        "登录凭据、车况快照与统计数据只写入本机存储，不会上传到任何第三方服务。" +
+                    "登录手机号、车辆标识、车况快照、行程与控车记录保存在本机；登录凭据使用 Android Keystore 加密。" +
+                        "为完成登录、车况读取、控车与地图展示，App 会向零跑官方接口、高德地图、极验和数美设备指纹服务发送必要数据。" +
                         "接口由零跑官方 App 提供，账号风险自负。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MilanSecondary,

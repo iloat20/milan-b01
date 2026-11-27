@@ -394,6 +394,23 @@ class ControlQueueTest {
     }
 
     @Test
+    fun `stale unresolved rows stop blocking after the active window`() = runBlocking {
+        val id = queue.enqueue(LOCK, VIN, nowMs = 1L)
+        queue.markRunning(id, nowMs = 2L)
+        queue.markUncertain(id)
+
+        val stillActive = 2L + ControlQueue.UNRESOLVED_ACTIVE_WINDOW_MS
+        assertEquals("窗口内仍需等待裁决", 1, queue.activeCount(VIN, nowMs = stillActive))
+        assertEquals(1, queue.inFlightCount(VIN, nowMs = stillActive))
+
+        val staleAt = stillActive + 1L
+        assertEquals("超过窗口后不能永久挡新指令", 0, queue.activeCount(VIN, nowMs = staleAt))
+        assertEquals(0, queue.inFlightCount(VIN, nowMs = staleAt))
+        // 只是不再计入活动集合，行仍保留给后续遥测裁决。
+        assertEquals(ControlQueueStatus.UNCERTAIN, queue.status(id))
+    }
+
+    @Test
     fun `expirePending marks rows expired and drops the session ledger`() = runBlocking {
         val id = queue.enqueue(UNLOCK, VIN, nowMs = 1L, sessionEpoch = 42L)
         val expiredAt = 1L + ControlCommandTtl.ttlMs("解锁") + 1L

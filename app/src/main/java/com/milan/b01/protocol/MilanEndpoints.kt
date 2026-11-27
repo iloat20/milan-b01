@@ -18,8 +18,15 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
  */
 internal object MilanEndpoints {
 
-    /** 只允许这两个官方根域；主机名比较统一转小写并去掉末尾的点。 */
-    private val TRUSTED_ROOTS = listOf("leapmotor.com", "leapmotor.cn")
+    /**
+     * 只允许官方根域，以及服务端确实会返回的 appregion/appcenter 主机前缀。
+     * 旧实现接受任意 `*.leapmotor.com` 子域；一旦某个子域被第三方接管/配置错误，
+     * token、VIN 和控车签名都会被发到非预期主机。
+     */
+    private val TRUSTED_HOSTS = listOf(
+        Regex("^(leapmotor\\.com|leapmotor\\.cn)$"),
+        Regex("^(appregion|appcenter|app-center)(-[a-z0-9]+)?\\.leapmotor\\.(com|cn)$"),
+    )
 
     /**
      * 校验并规范化一个服务端返回的基址。
@@ -55,9 +62,7 @@ internal object MilanEndpoints {
     fun isTrustedHost(host: String): Boolean {
         val normalized = host.trim().lowercase().trimEnd('.')
         if (normalized.isEmpty()) return false
-        return TRUSTED_ROOTS.any { root ->
-            normalized == root || normalized.endsWith(".$root")
-        }
+        return TRUSTED_HOSTS.any { it.matches(normalized) }
     }
 
     private fun rejected(stage: String, reason: String) =

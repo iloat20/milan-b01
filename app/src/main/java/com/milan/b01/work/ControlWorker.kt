@@ -15,6 +15,7 @@ import com.milan.b01.data.ControlReceipt
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StatusMirror
+import com.milan.b01.data.StoredSession
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.toQueueStatus
 import com.milan.b01.app.di.AppUseCases
@@ -76,17 +77,24 @@ class ControlWorker(
 
     private suspend fun currentSessionStillExpected(): Boolean {
         if (expectedAccountId.isBlank()) return true
-        val live = runCatching { SessionRepository(applicationContext).session.first() }.getOrNull()
-            ?: return false
+        val live = liveSessionOrNull() ?: return false
         return live.accountId == expectedAccountId &&
             live.selectedVin == expectedVehicleId &&
             live.sessionEpoch == expectedSessionEpoch
     }
 
     private suspend fun queuedSessionStillCurrent(epoch: Long, vehicleId: String): Boolean {
-        val live = runCatching { SessionRepository(applicationContext).session.first() }.getOrNull()
-            ?: return false
+        val live = liveSessionOrNull() ?: return false
         return live.sessionEpoch == epoch && live.selectedVin == vehicleId
+    }
+
+    /** 读会话失败按“无会话”处理，但协程取消必须继续抛出，不能被 runCatching 吞掉。 */
+    private suspend fun liveSessionOrNull(): StoredSession? = try {
+        SessionRepository(applicationContext).session.first()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
     }
 
     override suspend fun doWork(): Result {
@@ -100,9 +108,7 @@ class ControlWorker(
         // 行在入队时钉住的登录代次必须与当前会话一致；同账号重登、老版本无账本的行
         // 都不允许发送。只结队列，不写事件/镜像，避免把上一段会话的动作带进新会话。
         val queuedEpoch = queue.sessionEpoch(pendingId)
-        val ownerSession = runCatching {
-            SessionRepository(applicationContext).session.first()
-        }.getOrNull()
+        val ownerSession = liveSessionOrNull()
         if (queuedEpoch == null ||
             ownerSession == null ||
             ownerSession.sessionEpoch != queuedEpoch ||

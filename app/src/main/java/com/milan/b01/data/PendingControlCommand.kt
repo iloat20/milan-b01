@@ -212,10 +212,12 @@ interface PendingControlCommandDao {
 
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND (status IN ('RUNNING','UNCERTAIN','SENT_UNCONFIRMED') " +
+            "AND (status = 'RUNNING' " +
+            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs) " +
             "OR (status = 'PENDING' AND expiresAtMs > :nowMs))",
     )
-    suspend fun activeCount(vin: String, nowMs: Long): Int
+    suspend fun activeCount(vin: String, nowMs: Long, unresolvedCutoffMs: Long): Int
 
     /**
      * 是否已有更早入队、但仍活动的指令。后入队的 Worker 看到它就必须让路：
@@ -225,11 +227,19 @@ interface PendingControlCommandDao {
      */
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND id != :id " +
-            "AND (status IN ('RUNNING','UNCERTAIN','SENT_UNCONFIRMED') " +
+            "AND (status = 'RUNNING' " +
+            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs) " +
             "OR (status = 'PENDING' AND expiresAtMs > :nowMs)) " +
             "AND (createdAt < :createdAt OR (createdAt = :createdAt AND id < :id))",
     )
-    suspend fun earlierActiveCount(vin: String, id: Long, createdAt: Long, nowMs: Long): Int
+    suspend fun earlierActiveCount(
+        vin: String,
+        id: Long,
+        createdAt: Long,
+        nowMs: Long,
+        unresolvedCutoffMs: Long,
+    ): Int
 
     @Query(
         "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
@@ -243,9 +253,11 @@ interface PendingControlCommandDao {
 
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND status IN ('RUNNING','UNCERTAIN','SENT_UNCONFIRMED')",
+            "AND (status = 'RUNNING' " +
+            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs))",
     )
-    suspend fun inFlightCount(vin: String): Int
+    suspend fun inFlightCount(vin: String, unresolvedCutoffMs: Long): Int
 
     @Query("SELECT * FROM pending_control ORDER BY createdAt ASC")
     suspend fun all(): List<PendingControlCommand>

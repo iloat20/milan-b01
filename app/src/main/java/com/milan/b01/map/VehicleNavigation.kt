@@ -22,6 +22,14 @@ object VehicleNavigation {
     private const val APP_SOURCE = "com.milan.b01"
     private const val POI_NAME = "我的车"
 
+    private val AMAP_PACKAGES = setOf("com.autonavi.minimap")
+    private val BAIDU_PACKAGES = setOf("com.baidu.BaiduMap")
+    private val GEO_PACKAGES = setOf(
+        "com.google.android.apps.maps",
+        "com.autonavi.minimap",
+        "com.baidu.BaiduMap",
+    )
+
     fun uriCandidates(latitude: Double, longitude: Double): List<String> {
         val lat = AmapUrls.format(latitude)
         val lon = AmapUrls.format(longitude)
@@ -51,10 +59,22 @@ object VehicleNavigation {
         val handlers = runCatching {
             manager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         }.getOrNull().orEmpty()
+        val allowed = allowedPackages(intent.data?.scheme)
         val packageName = handlers.firstNotNullOfOrNull { info ->
-            info.activityInfo?.packageName?.takeIf { it != "android" }
+            info.activityInfo?.packageName?.takeIf { it in allowed }
         } ?: return null
         return Intent(intent).setPackage(packageName)
+    }
+
+    /**
+     * `geo:` 只允许落到已知地图包，不能落到任意注册了 geo scheme 的浏览器/第三方应用：
+     * 导航 URI 带车辆坐标，交给未知 handler 等于把位置数据随意外发。
+     */
+    private fun allowedPackages(scheme: String?): Set<String> = when (scheme) {
+        "androidamap" -> AMAP_PACKAGES
+        "baidumap" -> BAIDU_PACKAGES
+        "geo" -> GEO_PACKAGES
+        else -> emptySet()
     }
 
     /** 成功调起返回 true；没有任何地图应用时返回 false。 */

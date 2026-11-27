@@ -263,7 +263,7 @@ class HomeViewModel(
                         },
                     )
                 }
-                // 立即拉一次：UseCase 会叠加 activeEffect，旧遥测不会冲掉刚翻转的控制字段。
+                viewModelScope.launch { if (!signedOut && epoch == sessionEpoch) load(false) }
             }
 
             is ControlOutcome.Sent -> _state.update {

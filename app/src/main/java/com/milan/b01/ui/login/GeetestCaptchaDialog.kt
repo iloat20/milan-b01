@@ -252,6 +252,9 @@ private class GeetestBridge(
     // loading/error，可能抛 snapshot 线程检查或让 UI 闪一下回旧值。
     private val mainHandler = Handler(Looper.getMainLooper())
 
+    // JS 可能连续回调 success/error；只让第一个终态回调生效，避免重复提交登录。
+    private val completed = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun onMain(action: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             action()
@@ -265,9 +268,12 @@ private class GeetestBridge(
 
     @JavascriptInterface
     fun onSuccess(resultJson: String) {
+        if (!completed.compareAndSet(false, true)) return
         val result = try {
             GeetestResult.fromValidateJson(resultJson, requestId)
         } catch (e: Exception) {
+            // 解析失败不是“成功终态”：允许用户在验证码里重试。
+            completed.set(false)
             onMain { onError.invoke("解析验证结果失败：${e.message}") }
             return
         }
@@ -276,6 +282,7 @@ private class GeetestBridge(
 
     @JavascriptInterface
     fun onError(errorJson: String) {
+        if (!completed.compareAndSet(false, true)) return
         onMain { onError.invoke(errorJson) }
     }
 

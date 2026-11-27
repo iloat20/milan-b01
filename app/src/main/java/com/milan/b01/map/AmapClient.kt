@@ -15,6 +15,8 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.ResponseBody
+import okio.Buffer
 import java.io.IOException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -75,7 +77,10 @@ object AmapClient {
                         Log.w(TAG, "static map http ${raw.code}")
                         return@withContext null
                     }
-                    val bytes = raw.body.bytes()
+                    val bytes = raw.body.readLimited(MAX_IMAGE_BYTES) ?: run {
+                        Log.w(TAG, "static map body exceeds limit")
+                        return@withContext null
+                    }
                     if (bytes.isEmpty()) return@withContext null
                     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     if (bitmap == null) {
@@ -110,7 +115,11 @@ object AmapClient {
                         Log.w(TAG, "regeo http ${raw.code}")
                         return@withContext null
                     }
-                    val address = AmapUrls.parseFormattedAddress(raw.body.string())
+                    val bytes = raw.body.readLimited(MAX_JSON_BYTES) ?: run {
+                        Log.w(TAG, "regeo body exceeds limit")
+                        return@withContext null
+                    }
+                    val address = AmapUrls.parseFormattedAddress(String(bytes, Charsets.UTF_8))
                     if (address != null) addressCache.put(cacheKey, address)
                     address
                 }
@@ -121,6 +130,28 @@ object AmapClient {
                 null
             }
         }
+    }
+
+    /** 高德静态地图/逆地理响应上限；防止异常/恶意响应把 `bytes()`/`string()` 读进堆。 */
+    private const val MAX_IMAGE_BYTES = 2L * 1024 * 1024
+    private const val MAX_JSON_BYTES = 256L * 1024
+
+    /**
+     * 流式读取响应体，超过 [maxBytes] 立刻失败并停止读取。
+     * 不能只看 Content-Length：chunked 响应没有长度，服务端也可以谎报。
+     */
+    private fun ResponseBody.readLimited(maxBytes: Long): ByteArray? {
+        if (contentLength() > maxBytes) return null
+        val source = source()
+        val buffer = Buffer()
+        var total = 0L
+        while (true) {
+            val read = source.read(buffer, maxBytes - total + 1)
+            if (read == -1L) break
+            total += read
+            if (total > maxBytes) return null
+        }
+        return buffer.readByteArray()
     }
 
     /**

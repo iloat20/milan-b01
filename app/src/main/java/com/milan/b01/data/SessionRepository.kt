@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Base64
 
@@ -29,7 +31,9 @@ private val Context.sessionDataStore by preferencesDataStore(
 
 /** 会话里的敏感字段；不同字段的旧明文格式不同，不能共用一个“解不开就当明文”的策略。 */
 internal enum class SessionSecretKind {
+    PHONE,
     ACCOUNT,
+    VIN,
     OLD_TOKEN,
     OLD_REFRESH,
     ACCESS_TOKEN,
@@ -53,8 +57,10 @@ internal enum class SessionSecretKind {
 internal object SessionSecretCodec {
 
     private val JWT = Regex("^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$")
+    private val PHONE = Regex("^1\\d{10}$")
     private val ACCOUNT = Regex("^\\d{1,32}$")
     private val OPAQUE_TOKEN = Regex("^[A-Za-z0-9._~+/=-]{8,96}$")
+    private val VIN = Regex("^[A-Za-z0-9]{11,20}$")
 
     fun open(value: String, kind: SessionSecretKind, cipher: StringCipher): String {
         if (value.isBlank()) return ""
@@ -67,7 +73,9 @@ internal object SessionSecretCodec {
     }
 
     private fun legacyPlaintext(value: String, kind: SessionSecretKind): String = when (kind) {
+        SessionSecretKind.PHONE -> value.takeIf { PHONE.matches(it) }.orEmpty()
         SessionSecretKind.ACCOUNT -> value.takeIf { ACCOUNT.matches(it) }.orEmpty()
+        SessionSecretKind.VIN -> value.takeIf { VIN.matches(it) }.orEmpty()
         SessionSecretKind.ACCESS_TOKEN -> value.takeIf { JWT.matches(it) }.orEmpty()
         SessionSecretKind.SIGN_KEY -> value.takeIf {
             runCatching { Base64.getDecoder().decode(it).size == 32 }.getOrDefault(false)
@@ -167,7 +175,7 @@ class SessionRepository(
         val oldToken = open(prefs[Keys.oldToken].orEmpty(), SessionSecretKind.OLD_TOKEN)
         if (accountId.isBlank() || oldToken.isBlank()) return@map null
         StoredSession(
-            phone = prefs[Keys.phone].orEmpty(),
+            phone = open(prefs[Keys.phone].orEmpty(), SessionSecretKind.PHONE),
             accountId = accountId,
             oldToken = oldToken,
             oldRefreshToken = open(prefs[Keys.oldRefresh].orEmpty(), SessionSecretKind.OLD_REFRESH),
@@ -178,27 +186,40 @@ class SessionRepository(
             gatewayRefreshToken = open(prefs[Keys.gatewayRefresh].orEmpty(), SessionSecretKind.GATEWAY_REFRESH),
             signKeyBase64 = open(prefs[Keys.signKey].orEmpty(), SessionSecretKind.SIGN_KEY),
             gatewayExpiresAtMs = prefs[Keys.gatewayExpiresAt].orEmpty().toLongOrNull() ?: 0L,
-            selectedVin = prefs[Keys.selectedVin].orEmpty(),
+            selectedVin = open(prefs[Keys.selectedVin].orEmpty(), SessionSecretKind.VIN),
             selectedCarType = prefs[Keys.selectedCarType].orEmpty(),
             selectedNickname = prefs[Keys.selectedNickname].orEmpty(),
             sessionEpoch = prefs[Keys.sessionEpoch] ?: 0L,
         )
     }.flowOn(Dispatchers.IO)
 
+    /** 首次登录/登出后并发调用 deviceId() 时只能生成一次标识。 */
+    private val deviceIdMutex = DEVICE_ID_MUTEX
+
     /** 读取或生成 32 位十六进制设备标识。 */
     suspend fun deviceId(): String = withContext(Dispatchers.IO) {
-        val existing = context.sessionDataStore.data.first()[Keys.deviceId].orEmpty()
-        if (existing.isNotBlank()) return@withContext existing
-        val created = Crypto.randomDeviceId()
-        context.sessionDataStore.edit { it[Keys.deviceId] = created }
-        created
+        deviceIdMutex.withLock {
+            val existing = context.sessionDataStore.data.first()[Keys.deviceId].orEmpty()
+            if (existing.isNotBlank()) return@withLock existing
+            val created = Crypto.randomDeviceId()
+            context.sessionDataStore.edit { it[Keys.deviceId] = created }
+            created
+        }
     }
 
     suspend fun save(phone: String, old: OldAuth, gateway: GatewayAuth) {
         context.sessionDataStore.edit { prefs ->
+            val previousAccount = open(prefs[Keys.accountId].orEmpty(), SessionSecretKind.ACCOUNT)
+            // 换号（或首次登录）时必须清掉上一位用户选择的车辆，否则旧 VIN 会在新会话的
+            // 第一帧继续显示/被拿去请求车况。同账号重登保留用户已选车辆。
+            if (previousAccount.isBlank() || previousAccount != old.accountId) {
+                prefs.remove(Keys.selectedVin)
+                prefs.remove(Keys.selectedCarType)
+                prefs.remove(Keys.selectedNickname)
+            }
             // 每次登录递增代次；旧请求即使同账号重登也会被识别为过期回执。
             prefs[Keys.sessionEpoch] = (prefs[Keys.sessionEpoch] ?: 0L) + 1L
-            prefs[Keys.phone] = phone
+            prefs[Keys.phone] = seal(phone)
             prefs[Keys.accountId] = seal(old.accountId)
             prefs[Keys.oldToken] = seal(old.token)
             prefs[Keys.oldRefresh] = seal(old.refreshToken)
@@ -213,20 +234,21 @@ class SessionRepository(
 
     suspend fun selectVehicle(vin: String, carType: String, nickname: String) {
         context.sessionDataStore.edit { prefs ->
-            prefs[Keys.selectedVin] = vin
+            prefs[Keys.selectedVin] = seal(vin)
             prefs[Keys.selectedCarType] = carType
             prefs[Keys.selectedNickname] = nickname
         }
     }
 
     /** 网关续期后写回新 accessToken/refreshToken/signKey。 */
-    suspend fun updateGateway(gateway: GatewayAuth) {
+    suspend fun updateGateway(gateway: GatewayAuth, expectedEpoch: Long) {
         context.sessionDataStore.edit { prefs ->
-            // 续期是在网络返回后才写回；这期间用户可能已经登出、或换号登录。
-            // 只写 token 会把旧账号的网关凭据留在新账号的会话里（accountId/oldToken 是新账号，
-            // accessToken/signKey 却是旧账号），下一次请求会出现身份错配。
+            // 续期是在网络返回后才写回；这期间用户可能已经登出、换号登录，甚至同账号重登。
+            // accountId 相同不足以证明还是同一段会话，必须比较登录代次（expectedEpoch）。
             val currentAccount = open(prefs[Keys.accountId].orEmpty(), SessionSecretKind.ACCOUNT)
+            val currentEpoch = prefs[Keys.sessionEpoch] ?: 0L
             if (currentAccount.isBlank() || currentAccount != gateway.accountId) return@edit
+            if (currentEpoch != expectedEpoch) return@edit
             prefs[Keys.accessToken] = seal(gateway.accessToken)
             prefs[Keys.gatewayRefresh] = seal(gateway.refreshToken)
             prefs[Keys.signKey] = seal(Base64.getEncoder().encodeToString(gateway.signKey))
@@ -244,7 +266,8 @@ class SessionRepository(
         context.sessionDataStore.edit { it[appRegionKey(vin)] = appRegion }
     }
 
-    private fun appRegionKey(vin: String) = stringPreferencesKey("app_region_$vin")
+    /** 偏好键名里不能出现 VIN 明文；哈希只用于稳定定位，不承担保密。 */
+    private fun appRegionKey(vin: String) = stringPreferencesKey("app_region_${Crypto.sha256Hex(vin)}")
 
     /**
      * 一次性把旧版无前缀的会话敏感值迁移成 `enc:v1:` 密文。
@@ -255,8 +278,18 @@ class SessionRepository(
      */
     suspend fun migrateLegacySecrets() = withContext(Dispatchers.IO) {
         context.sessionDataStore.edit { prefs ->
+            // 旧版把 VIN 直接放在 app_region_<VIN> 的键名里；迁移到哈希键后删除旧键，
+            // 否则“值是 region”也会把 VIN 永久留在 DataStore 的 key 列表。
+            val legacyVin = open(prefs[Keys.selectedVin].orEmpty(), SessionSecretKind.VIN)
+            if (legacyVin.isNotBlank()) {
+                val legacyRegionKey = stringPreferencesKey("app_region_$legacyVin")
+                prefs[legacyRegionKey]?.let { prefs[appRegionKey(legacyVin)] = it }
+                prefs.remove(legacyRegionKey)
+            }
             val secrets = listOf(
+                Keys.phone to SessionSecretKind.PHONE,
                 Keys.accountId to SessionSecretKind.ACCOUNT,
+                Keys.selectedVin to SessionSecretKind.VIN,
                 Keys.oldToken to SessionSecretKind.OLD_TOKEN,
                 Keys.oldRefresh to SessionSecretKind.OLD_REFRESH,
                 Keys.accessToken to SessionSecretKind.ACCESS_TOKEN,
@@ -304,5 +337,8 @@ class SessionRepository(
 
     private companion object {
         const val ENC_PREFIX = "enc:v1:"
+
+        /** 跨 SessionRepository 实例共享：不同入口各自 new 一个实例时也不能生成两个 deviceId。 */
+        val DEVICE_ID_MUTEX = Mutex()
     }
 }

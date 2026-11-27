@@ -27,7 +27,7 @@ internal object ControlVerificationStore {
         } else {
             StatusMirrorKeys.VERIFICATION_FINAL_TTL_MS
         }
-        if (now - sinceMs > ttlMs) return null
+        if (!StatusTtl.isFresh(now, sinceMs, ttlMs)) return null
         val reason = prefs.getString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_REASON, vin), null)
             ?.let { runCatching { UnconfirmedReason.valueOf(it) }.getOrNull() }
         return VerificationState(label, phase, reason, sinceMs)

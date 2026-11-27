@@ -5,6 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -102,6 +105,55 @@ class SessionRepositoryTest {
     }
 
     @Test
+    fun `device id is generated once under concurrent callers`() = runBlocking {
+        val repository = SessionRepository(context, MemoryCipher)
+        val ids = (1..16).map {
+            async(Dispatchers.Default) {
+                // 每个入口各自 new 一个实例，验证互斥锁不是实例级摆设。
+                SessionRepository(context, MemoryCipher).deviceId()
+            }
+        }.awaitAll()
+
+        assertEquals("并发首次生成必须只落一个 deviceId", 1, ids.distinct().size)
+        assertEquals(repository.deviceId(), ids.first())
+    }
+
+    @Test
+    fun `changing account clears the previously selected vehicle`() = runBlocking {
+        val repository = SessionRepository(context, MemoryCipher)
+        repository.save("13800000000", oldAuth(account = "account-A"), gatewayAuth(account = "account-A"))
+        repository.selectVehicle("LPAB1234567890626", "B01", "我的 B01")
+        assertEquals("LPAB1234567890626", repository.session.first()?.selectedVin)
+
+        // 同账号重登保留用户选车。
+        repository.save("13800000000", oldAuth(account = "account-A"), gatewayAuth(account = "account-A"))
+        assertEquals("LPAB1234567890626", repository.session.first()?.selectedVin)
+
+        // 换号后不能把 A 的 VIN/车型/昵称带进 B 的会话。
+        repository.save("13900000000", oldAuth(account = "account-B"), gatewayAuth(account = "account-B"))
+        val current = repository.session.first()
+        assertEquals("", current?.selectedVin)
+        assertEquals("", current?.selectedCarType)
+        assertEquals("", current?.selectedNickname)
+    }
+
+    @Test
+    fun `gateway refresh from a previous epoch cannot overwrite a re-login`() = runBlocking {
+        val repository = SessionRepository(context, MemoryCipher)
+        repository.save("13800000000", oldAuth(account = "account-A"), gatewayAuth(account = "account-A"))
+        val oldEpoch = repository.session.first()?.sessionEpoch ?: -1L
+
+        // 同账号重新登录：accountId 不变，但 sessionEpoch 必须阻断旧续期回执。
+        repository.save("13800000000", oldAuth(account = "account-A"), gatewayAuth(account = "account-A", access = "access-new"))
+        repository.updateGateway(
+            gatewayAuth(account = "account-A", access = "access-old"),
+            expectedEpoch = oldEpoch,
+        )
+
+        assertEquals("access-new", repository.session.first()?.accessToken)
+    }
+
+    @Test
     fun `late gateway refresh from the old account cannot overwrite a new session`() = runBlocking {
         val repository = SessionRepository(context, MemoryCipher)
         repository.save("13800000000", oldAuth(account = "account-A"), gatewayAuth(account = "account-A"))
@@ -113,7 +165,10 @@ class SessionRepositoryTest {
         )
 
         // A 账号的续期请求在登出/换号之后才返回：不能把 A 的 accessToken/signKey 写进 B 的会话。
-        repository.updateGateway(gatewayAuth(account = "account-A", access = "access-A"))
+        repository.updateGateway(
+            gatewayAuth(account = "account-A", access = "access-A"),
+            expectedEpoch = repository.session.first()?.sessionEpoch ?: -1L,
+        )
 
         val current = repository.session.first()
         assertEquals("account-B", current?.accountId)

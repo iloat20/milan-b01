@@ -449,7 +449,7 @@ class VehicleRepository(
             return@withLock creds.copy(stored = latest, gateway = latest.toGatewayAuth())
         }
         val renewed = api.refreshGateway(creds.old, creds.gateway, creds.stored.deviceId)
-        session.updateGateway(renewed)
+        session.updateGateway(renewed, expectedEpoch = creds.stored.sessionEpoch) // 同账号重登也必须换 epoch
         creds.copy(gateway = renewed)
     }
 
