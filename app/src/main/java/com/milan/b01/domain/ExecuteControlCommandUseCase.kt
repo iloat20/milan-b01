@@ -1,13 +1,9 @@
 package com.milan.b01.domain
 
 import com.milan.b01.data.ControlCommandTtl
-import com.milan.b01.data.ControlEventOutcome
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
-import com.milan.b01.data.ControlFailureClassifier
-import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
-import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlReceipt
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
@@ -15,7 +11,6 @@ import com.milan.b01.data.StoredSession
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleRepository
-import com.milan.b01.data.toQueueStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
@@ -90,6 +85,9 @@ fun interface ControlSender {
  * - [enqueue]：写 PENDING → 入队，等 Worker 置 RUNNING。崩溃时停在 PENDING，可以补发。
  * - [executeInline]：写 PENDING 后**立刻**置 RUNNING，再在进程内等回执。
  *   崩溃时会停在 RUNNING —— 它不在重放集合里，正好避免"可能已经下发过的指令再发一次"。
+ *
+ * 回执之后的终态（成功/待确认/失败/过期/重试）全部委托给 [ControlCompletionUseCase]，
+ * 与 ControlWorker 共用同一份实现，避免两条路径各写一套后逐渐漂移。
  */
 class ExecuteControlCommandUseCase(
     private val mirror: ControlMirror,
@@ -107,6 +105,9 @@ class ExecuteControlCommandUseCase(
     },
     /** 控车事件账本；测试可不传，生产由 [com.milan.b01.app.di.AppUseCases] 注入。 */
     private val events: ControlEventStore? = null,
+    /** 首页与 Worker 共用的终态实现；不传时用同一组依赖构造，测试仍可只传旧参数。 */
+    private val completion: ControlCompletionUseCase =
+        ControlCompletionUseCase(queue, mirror, events, surfaceNotifier),
 ) {
 
     /** 镜像 + 队列的单飞判定；两个入口共用，避免同一组规则各写一份后走偏。 */
@@ -117,38 +118,38 @@ class ExecuteControlCommandUseCase(
         // 镜像去重是“读-判断-写”，两个入口同时点会同时通过；进程级锁把
         // “查 activeCount + 插入 PENDING”变成一次原子判定。
         return ControlExecutionGate.mutex.withLock {
-        // 镜像里还有别的待确认记录时，首页/磁贴已经据此置灰，但系统入口仍可能直接调到这里，
-        // 不能只靠 UI 拦。多一条未裁决指令就多发一次控车，是真实的安全风险。
-        preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
+            // 镜像里还有别的待确认记录时，首页/磁贴已经据此置灰，但系统入口仍可能直接调到这里，
+            // 不能只靠 UI 拦。多一条未裁决指令就多发一次控车，是真实的安全风险。
+            preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
 
-        // 没有车就没有 vehicleId 可写；提前拒绝比写一条注定失败的队列行更诚实。
-        val stored = session.session.first()
-        val vin = stored?.selectedVin.orEmpty()
-        if (vin.isBlank()) return ControlDecision.Ignored("登录已失效，请打开 App")
+            // 没有车就没有 vehicleId 可写；提前拒绝比写一条注定失败的队列行更诚实。
+            val stored = session.session.first()
+            val vin = stored?.selectedVin.orEmpty()
+            if (vin.isBlank()) return ControlDecision.Ignored("登录已失效，请打开 App")
 
-        // 数据库行是跨进程的权威闸门：镜像里的 pending 可能已被别的进程清掉。
-        preflight.queueBlockedReason(vin)?.let { return ControlDecision.Ignored(it) }
+            // 数据库行是跨进程的权威闸门：镜像里的 pending 可能已被别的进程清掉。
+            preflight.queueBlockedReason(vin)?.let { return ControlDecision.Ignored(it) }
 
-        // preState 是因果证据，只能读原始遥测；展示层 effect 可能来自上一条指令，
-        // 用它算“下发前状态”会把上一次推断当成这次的真实起点。
-        val preState = preStateOf(mirror.peekObserved(), vin, command.label)
-        val pendingId = queue.enqueue(
-            command,
-            vin,
-            preState = preState,
-            sessionEpoch = stored?.sessionEpoch,
-        )
-        // 只标"已排队"：Worker 被系统调度起来之前，说"执行中"是骗人的。
-        // 镜像只是展示层：写失败不能阻断 ControlWork 入队，否则会留下一条永远没人执行的 PENDING 行。
-        ignoreFailure {
-            mirror.queue(
-                command.label,
+            // preState 是因果证据，只能读原始遥测；展示层 effect 可能来自上一条指令，
+            // 用它算“下发前状态”会把上一次推断当成这次的真实起点。
+            val preState = preStateOf(mirror.peekObserved(), vin, command.label)
+            val pendingId = queue.enqueue(
+                command,
                 vin,
-                ttlMs = ControlCommandTtl.ttlMs(command.label),
+                preState = preState,
+                sessionEpoch = stored?.sessionEpoch,
             )
-        }
-        backgroundTasks.enqueueControl(pendingId, command.label)
-        ControlDecision.Accepted(command, pendingId)
+            // 只标"已排队"：Worker 被系统调度起来之前，说"执行中"是骗人的。
+            // 镜像只是展示层：写失败不能阻断 ControlWork 入队，否则会留下一条永远没人执行的 PENDING 行。
+            ignoreFailure {
+                mirror.queue(
+                    command.label,
+                    vin,
+                    ttlMs = ControlCommandTtl.ttlMs(command.label),
+                )
+            }
+            backgroundTasks.enqueueControl(pendingId, command.label)
+            ControlDecision.Accepted(command, pendingId)
         }
     }
 
@@ -233,7 +234,7 @@ class ExecuteControlCommandUseCase(
         // UI 镜像失败不该阻断控车；真正的终态以队列行为准。
         try {
             mirror.begin(command.label, vehicle.vin)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             // 镜像只是展示层缓存；写失败时保持队列 RUNNING，后续回执仍会写终态。
         }
 
@@ -244,207 +245,42 @@ class ExecuteControlCommandUseCase(
             // 登出/换号/同账号重登之后，旧回执只能结旧队列行；不能写进新会话的
             // 事件账本、控车镜像和桌面，否则旧账号的结果会盖到新账号上。
             val allowed = sessionFence?.matches(liveSession()) ?: true
-            when (receipt) {
-                is ControlReceipt.Confirmed -> {
-                    // 网关明确回执，或后备箱遥测已匹配：这才允许写成功终态。
-                    queue.markFinished(pendingId, receipt.toQueueStatus())
-                    if (allowed) {
-                        events?.recordBestEffort(
-                            pendingId,
-                            vehicle.vin,
-                            command.label,
-                            ControlEventOutcome.CONFIRMED,
-                            atMs = issuedAtMs,
-                        )
-                        ignoreFailure { mirror.noteSuccess(command.label, vehicle.vin) }
-                        finishControl(null, vehicle.vin)
-                    }
-                    ControlOutcome.Completed
-                }
-
-                is ControlReceipt.AcceptedUnconfirmed -> {
-                    // 瞬时动作没有可对照的遥测：进“待确认”只会占住 10 分钟窗口，
-                    // 把其它控车按钮一起锁死，却永远等不到证据。明确说“已发送”后立即结案。
-                    if (command.momentary) {
-                        return sentWithoutProof(pendingId, vehicle.vin, command.label, issuedAtMs, allowed)
-                    }
-                    // 已发出但没拿到执行证据：不写 effect、不翻转任何车状态，
-                    // 界面进入"已发出，待车辆确认"，等下一次遥测裁决。
-                    queue.markSentUnconfirmed(pendingId)
-                    if (allowed) {
-                        events?.recordBestEffort(
-                            pendingId,
-                            vehicle.vin,
-                            command.label,
-                            ControlEventOutcome.UNCONFIRMED,
-                            atMs = issuedAtMs,
-                        )
-                        ignoreFailure {
-                            mirror.markSentUnconfirmed(command.label, receipt.reason, vehicle.vin)
-                        }
-                        surfaceNotifier.refresh()
-                    }
-                    ControlOutcome.Unconfirmed(receipt.reason)
-                }
-
-                is ControlReceipt.Failed -> when (receipt.failure.kind) {
-                    ControlFailureKind.NOT_DELIVERED ->
-                        retryOrQueue(pendingId, vehicle.vin, command.label, receipt.failure, issuedAtMs, allowed)
-
-                    ControlFailureKind.DELIVERY_UNKNOWN -> {
-                        // "可能已发出但没收到响应"不是失败：落到待确认，等遥测裁决，
-                        // 否则用户会以为没发出去，再点一次就是第二次下发。
-                        queue.markSentUnconfirmed(pendingId)
-                        if (allowed) {
-                            events?.recordBestEffort(
-                                pendingId,
-                                vehicle.vin,
-                                command.label,
-                                ControlEventOutcome.UNCONFIRMED,
-                                atMs = issuedAtMs,
-                            )
-                            ignoreFailure {
-                                mirror.markSentUnconfirmed(
-                                    command.label,
-                                    UnconfirmedReason.NO_CONFIRMATION,
-                                    vehicle.vin,
-                                )
-                            }
-                            surfaceNotifier.refresh()
-                        }
-                        ControlOutcome.Unconfirmed(UnconfirmedReason.NO_CONFIRMATION)
-                    }
-
-                    else -> {
-                        // 密码/车辆条件/业务拒绝：重试也只会得到同一个结果，直接结案。
-                        queue.markFinished(pendingId, ControlQueueStatus.FAILED)
-                        if (allowed) {
-                            events?.recordBestEffort(
-                                pendingId,
-                                vehicle.vin,
-                                command.label,
-                                ControlEventOutcome.FAILED,
-                                atMs = issuedAtMs,
-                            )
-                            finishControl(receipt.failure.userMessage, vehicle.vin, failed = true)
-                        }
-                        ControlOutcome.Failed(receipt.failure)
-                    }
-                }
-            }
+            completion.handleReceipt(
+                pendingId = pendingId,
+                vehicleId = vehicle.vin,
+                label = command.label,
+                command = command,
+                receipt = receipt,
+                issuedAtMs = issuedAtMs,
+                allowed = allowed,
+                onRetry = { id, label -> backgroundTasks.enqueueControl(id, label) },
+            ).toOutcome()
         } catch (e: CancellationException) {
             // 首页这条路径同样是"不知道发没发出去"：协程被取消时，HTTP 请求可能已经到了服务端。
             withContext(NonCancellable) {
-                queue.markUncertain(pendingId)
                 val allowed = sessionFence?.matches(liveSession()) ?: true
-                if (allowed) {
-                    events?.recordBestEffort(
-                        pendingId,
-                        vehicle.vin,
-                        command.label,
-                        ControlEventOutcome.UNCONFIRMED,
-                        atMs = issuedAtMs,
-                    )
-                    ignoreFailure { mirror.markUncertain(command.label, vehicle.vin) }
-                    surfaceNotifier.refresh()
-                }
+                completion.handleCancellation(
+                    pendingId = pendingId,
+                    vehicleId = vehicle.vin,
+                    label = command.label,
+                    issuedAtMs = issuedAtMs,
+                    allowed = allowed,
+                )
             }
             throw e
         } catch (e: Exception) {
-            val failure = ControlFailureClassifier.classify(e, command.label)
             val allowed = sessionFence?.matches(liveSession()) ?: true
-            when (failure.kind) {
-                ControlFailureKind.NOT_DELIVERED ->
-                    retryOrQueue(pendingId, vehicle.vin, command.label, failure, issuedAtMs, allowed)
-
-                ControlFailureKind.DELIVERY_UNKNOWN -> {
-                    // 瞬时动作同上：可能已发出，但本来就没有可回读的状态。
-                    // 不能拿“结果未知”把 10 分钟待确认窗口占住。
-                    if (command.momentary) {
-                        sentWithoutProof(pendingId, vehicle.vin, command.label, issuedAtMs, allowed)
-                    } else {
-                        queue.markSentUnconfirmed(pendingId)
-                        if (allowed) {
-                            events?.recordBestEffort(
-                                pendingId,
-                                vehicle.vin,
-                                command.label,
-                                ControlEventOutcome.UNCONFIRMED,
-                                atMs = issuedAtMs,
-                            )
-                            ignoreFailure {
-                                mirror.markSentUnconfirmed(
-                                    command.label,
-                                    UnconfirmedReason.NO_CONFIRMATION,
-                                    vehicle.vin,
-                                )
-                            }
-                            surfaceNotifier.refresh()
-                        }
-                        ControlOutcome.Unconfirmed(UnconfirmedReason.NO_CONFIRMATION)
-                    }
-                }
-
-                else -> {
-                    queue.markFinished(pendingId, ControlQueueStatus.FAILED)
-                    if (allowed) {
-                        events?.recordBestEffort(
-                            pendingId,
-                            vehicle.vin,
-                            command.label,
-                            ControlEventOutcome.FAILED,
-                            atMs = issuedAtMs,
-                        )
-                        finishControl(failure.userMessage, vehicle.vin, failed = true)
-                    }
-                    ControlOutcome.Failed(failure)
-                }
-            }
+            completion.handleException(
+                pendingId = pendingId,
+                vehicleId = vehicle.vin,
+                label = command.label,
+                command = command,
+                error = e,
+                issuedAtMs = issuedAtMs,
+                allowed = allowed,
+                onRetry = { id, label -> backgroundTasks.enqueueControl(id, label) },
+            ).toOutcome()
         }
-    }
-
-    /** 确定没送达：计数后回到队列，交给 Worker 在网络恢复时补发。 */
-    private suspend fun retryOrQueue(
-        pendingId: Long,
-        vin: String,
-        label: String,
-        failure: ControlFailure,
-        issuedAtMs: Long,
-        allowed: Boolean,
-    ): ControlOutcome {
-        val exhausted = queue.markRetry(pendingId)
-        val retryRow = queue.find(pendingId)
-        val status = retryRow?.status
-        if (status == ControlQueueStatus.EXPIRED) {
-            if (allowed) finishControl("排队已过期，未下发", vin, failed = true)
-            return ControlOutcome.Ignored("指令已过期，未下发")
-        }
-        if (exhausted) {
-            if (allowed) {
-                events?.recordBestEffort(
-                    pendingId,
-                    vin,
-                    label,
-                    ControlEventOutcome.FAILED,
-                    atMs = issuedAtMs,
-                )
-                finishControl(failure.userMessage, vin, failed = true)
-            }
-            return ControlOutcome.Failed(failure)
-        }
-        if (!allowed) {
-            queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
-            return ControlOutcome.Ignored("会话已切换，本次控车未补发")
-        }
-        val ttlMs = retryRow?.let {
-            (it.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L)
-        } ?: ControlCommandTtl.ttlMs(label)
-        ignoreFailure { mirror.queue(label, vin, ttlMs = ttlMs) }
-        backgroundTasks.enqueueControl(pendingId, label)
-        surfaceNotifier.refresh()
-        // 首页、小组件、磁贴统一用“已排队”这个相位；不再把“网络不可用/没有发出”
-        // 当成绿色提示条里的主文案——那会让三处看起来像三件不同的事。
-        return ControlOutcome.Queued("「$label」已排队，网络恢复后自动补发。")
     }
 
     /** 读当前会话；网络返回后判断旧回执是否还属于发起时的会话。 */
@@ -474,39 +310,4 @@ class ExecuteControlCommandUseCase(
     suspend fun rememberPassword(password: String) = opPassword.save(password)
 
     suspend fun forgetPassword() = ignoreFailure { opPassword.clear() }
-
-    /**
-     * 瞬时动作的终态：请求确实发出去过，但车端没有可回读的目标状态。
-     *
-     * 队列落 `UNVERIFIED` 而不是 `SENT_UNCONFIRMED`：前者是“无法证明”，不会进入裁决轮询；
-     * 后者会占住待确认窗口并把所有控车按钮锁死 10 分钟，对鸣笛/解锁枪没有意义。
-     */
-    private suspend fun sentWithoutProof(
-        pendingId: Long,
-        vin: String,
-        label: String,
-        issuedAtMs: Long,
-        allowed: Boolean,
-    ): ControlOutcome.Sent {
-        val message = "「$label」已发送，无法确认执行"
-        queue.markFinished(pendingId, ControlQueueStatus.UNVERIFIED)
-        if (allowed) {
-            events?.recordBestEffort(
-                pendingId,
-                vin,
-                label,
-                ControlEventOutcome.UNCONFIRMED,
-                atMs = issuedAtMs,
-            )
-            finishControl(message, vin)
-        }
-        return ControlOutcome.Sent(message)
-    }
-
-    private suspend fun finishControl(message: String?, vin: String, failed: Boolean = false) {
-        // 这里的 SharedPreferences/Glance 失败只影响展示，不能反向把已经确认的控车结果改成失败。
-        ignoreFailure { mirror.finish(message, vin, failed) }
-        // 三个磁贴也要立刻回到可点状态，不能等 2 分钟 TTL。
-        ignoreFailure { surfaceNotifier.refresh() }
-    }
 }

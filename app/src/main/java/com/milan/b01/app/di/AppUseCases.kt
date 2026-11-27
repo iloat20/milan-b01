@@ -15,6 +15,7 @@ import com.milan.b01.data.VehicleRepository
 import com.milan.b01.domain.AdjudicateUncertainCommandsUseCase
 import com.milan.b01.domain.BackgroundTasks
 import com.milan.b01.domain.ClearCacheUseCase
+import com.milan.b01.domain.ControlCompletionUseCase
 import com.milan.b01.domain.ControlMirror
 import com.milan.b01.domain.ExecuteControlCommandUseCase
 import com.milan.b01.domain.LogoutUseCase
@@ -67,6 +68,11 @@ class AppUseCases private constructor(private val application: Application) {
         RefreshEnergyReportUseCase(session, history, vehicles)
     }
 
+    /** 控车终态唯一实现：首页 inline 与 ControlWorker 共用。 */
+    val controlCompletion: ControlCompletionUseCase by lazy {
+        ControlCompletionUseCase(controlQueue, controlMirror, controlEvents, surfaceNotifier)
+    }
+
     /** 控车唯一入口（首页 / 小组件 / 磁贴共用）。 */
     val executeControl: ExecuteControlCommandUseCase by lazy {
         ExecuteControlCommandUseCase(
@@ -78,6 +84,7 @@ class AppUseCases private constructor(private val application: Application) {
             backgroundTasks,
             surfaceNotifier,
             events = controlEvents,
+            completion = controlCompletion,
         )
     }
 
