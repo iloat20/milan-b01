@@ -1,0 +1,14 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 侧视车尾开启态：同一车身 + 向右上掀起的尾门板；尾门与车身之间留出黑色开口。 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M1.32,17.88 L1.32,15.96 L2.52,15.48 L4.44,14.76 L5.64,13.32 L7.56,9.72 L8.76,9.24 L12,9.07 L13.80,9.72 L15.36,11.40 L16.20,12.84 L21.60,13.32 L22.68,14.28 L22.68,16.92 L22.68,17.88 Z M5.76,13.15 L7.92,10.20 L11.81,9.70 L13.44,10.15 L14.83,11.64 L15.41,12.48 L6.19,12.91 Z M4.39,17.88 A1.85,1.85 0 0 1 8.09,17.88 Z M15.91,17.88 A1.85,1.85 0 0 1 19.61,17.88 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M21.60,13.32 L17.10,9.54 L18.26,8.16 L22.76,11.94 Z" />
+</vector>

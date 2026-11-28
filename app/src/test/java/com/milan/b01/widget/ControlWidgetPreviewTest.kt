@@ -72,6 +72,16 @@ class ControlWidgetPreviewTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp-xxhdpi")
     fun `4x2 理想式未上锁版式预览`() {
+        renderWidget("control-widget-344.png", trunkOpen = false)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun `4x2 后备箱打开版式预览`() {
+        renderWidget("control-widget-344-trunk-open.png", trunkOpen = true)
+    }
+
+    private fun renderWidget(fileName: String, trunkOpen: Boolean) {
         compose.setContent {
             MilanTheme {
                 Box(
@@ -80,18 +90,18 @@ class ControlWidgetPreviewTest {
                         .clip(RoundedCornerShape(28.dp))
                         .background(MilanBackground),
                 ) {
-                    PreviewWidget()
+                    PreviewWidget(trunkOpen)
                 }
             }
         }
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
-        val file = File(outputDir(), "control-widget-344.png")
+        val file = File(outputDir(), fileName)
         file.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        println("[screenshot] control-widget-344.png ${bitmap.width}x${bitmap.height} -> ${file.absolutePath}")
+        println("[screenshot] $fileName ${bitmap.width}x${bitmap.height} -> ${file.absolutePath}")
     }
 
     @Composable
-    private fun PreviewWidget() {
+    private fun PreviewWidget(trunkOpen: Boolean) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -139,7 +149,12 @@ class ControlWidgetPreviewTest {
                         )
                     }
                     Spacer(Modifier.height(2.dp))
-                    Text("后备箱已关 · 空调关", color = MilanTertiary, fontSize = 10.sp, maxLines = 1)
+                    Text(
+                        if (trunkOpen) "后备箱未关 · 空调关" else "后备箱已关 · 空调关",
+                        color = MilanTertiary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                    )
                 }
             }
 
@@ -168,7 +183,11 @@ class ControlWidgetPreviewTest {
             ) {
                 PreviewAction(R.drawable.ic_tesla_lock, "锁车", active = false)
                 PreviewAction(R.drawable.ic_tesla_climate, "开空调", active = false)
-                PreviewAction(R.drawable.ic_tesla_trunk_widget, "后备箱", active = false)
+                PreviewAction(
+                    if (trunkOpen) R.drawable.ic_tesla_trunk_open else R.drawable.ic_tesla_trunk_closed,
+                    if (trunkOpen) "关后备箱" else "开后备箱",
+                    active = trunkOpen,
+                )
                 PreviewAction(R.drawable.ic_tesla_horn, "寻车", active = false)
             }
         }

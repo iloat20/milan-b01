@@ -73,7 +73,7 @@ private val Danger = WidgetTokens.error
  * 4×2 控车小组件（理想式信息优先）：续航/更新时间 + 状态与后备箱/空调摘要 + 四个一级动作。
  *
  * 按特斯拉首页的控车路径重排，不再放车辆主视觉：
- * - 四个动作与首页快捷行一致：车锁 / 空调 / 后备箱 / 寻车，只有图标没有文字；
+ * - 四个动作与首页快捷行一致：车锁 / 空调 / 后备箱 / 寻车，图标下一个 9sp 动作名；
  *   四个动作都直接下发，其中解锁/后备箱按产品要求不做二次鉴权；
  * - 顶部明确显示“车况 HH:mm”或“控车 HH:mm”，让用户知道这次看到的是整份车况还是刚控车后的控制字段；
  * - 控车成功仍只翻转锁止/后备箱/空调等控制字段，SOC、续航、位置保持原值；
@@ -270,7 +270,8 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    iconRes = R.drawable.ic_tesla_trunk_widget,
+                    // 与首页同一套开/合双态；未知画闭合并置灰，不把“不知道”画成“已打开”。
+                    iconRes = if (trunkOpen == true) R.drawable.ic_tesla_trunk_open else R.drawable.ic_tesla_trunk_closed,
                     command = trunkCommand,
                     label = ControlWidgetCopy.trunkActionLabel(trunkOpen),
                     active = trunkOpen == true,
@@ -332,9 +333,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         enabled: Boolean = true,
         iconSize: Dp = 22.dp,
     ) {
-        // 与首页快捷行同一套语义：图标在上、动作名在下。小组件只有图标时，
-        // “充电/哨兵”和“后备箱/寻车”容易被读成彼此；补一行 9sp 动作名，
-        // 让每个点击区对应的指令和旁边图标一眼能对上。
+        // 图标在上、9sp 动作名在下：只有图标时“后备箱/寻车”容易被读成彼此。
         val base = GlanceModifier.width(50.dp).height(52.dp)
         val modifier = if (enabled && command != null) {
             base.clickable(

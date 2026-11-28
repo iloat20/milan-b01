@@ -19,6 +19,9 @@ import kotlinx.coroutines.launch
  *
  * 因此这里补齐 `BOOT_COMPLETED`、`CONFIGURATION_CHANGED` 和显式刷新 action。
  * 只有 boot/显式刷新会顺带拉一次车况；配置变化与覆盖安装只重画，避免无意义的网络请求。
+ *
+ * 开机与覆盖安装还要“画两遍”：启动器会先恢复上一次的 RemoteViews，再发 APPWIDGET_UPDATE，
+ * 第一遍可能落在它恢复之前，于是桌面继续挂着旧版本那排动作（充电/哨兵）。
  */
 class WidgetUpdateReceiver : BroadcastReceiver() {
 
@@ -30,7 +33,10 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         AppScopes.main.launch {
             try {
                 // 先按本地快照重画，保证桌面立刻从旧布局/旧包状态恢复。
-                SurfaceRefresher.refreshAll(appContext)
+                SurfaceRefresher.refreshAll(
+                    appContext,
+                    secondPassDelayMs = if (plan.secondPass) SECOND_PASS_DELAY_MS else 0L,
+                )
                 if (plan.refreshStatus) StatusRefreshWorker.refreshNow(appContext)
             } catch (e: CancellationException) {
                 throw e
@@ -47,6 +53,14 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
         /** 同包内显式刷新：`sendBroadcast(Intent(context, WidgetUpdateReceiver::class.java).setAction(...))`。 */
         const val ACTION_REFRESH_WIDGET = "com.milan.b01.action.REFRESH_WIDGET"
 
+        /**
+         * 第二遍重画的间隔。
+         *
+         * 必须小于 BroadcastReceiver 的 10s 前台预算（还要给车况刷新留时间），
+         * 又足够让启动器把组件重新绑回来。
+         */
+        private const val SECOND_PASS_DELAY_MS = 1200L
+
         /** 供首页/设置等入口调用，发一条显式广播，不直接依赖 Glance。 */
         fun requestRefresh(context: Context) {
             context.sendBroadcast(
@@ -57,16 +71,20 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
 }
 
 /** 一条生命周期广播要做什么；纯函数便于单测，不依赖 Context/WorkManager。 */
-internal data class WidgetRefreshPlan(val refreshStatus: Boolean)
+internal data class WidgetRefreshPlan(
+    val refreshStatus: Boolean,
+    /** 启动器可能还在恢复旧 RemoteViews：再来一遍，确保换成新版本的组合。 */
+    val secondPass: Boolean = false,
+)
 
 internal fun widgetRefreshPlan(action: String?): WidgetRefreshPlan? = when (action) {
     Intent.ACTION_BOOT_COMPLETED,
     WidgetUpdateReceiver.ACTION_REFRESH_WIDGET,
-    -> WidgetRefreshPlan(refreshStatus = true)
+    -> WidgetRefreshPlan(refreshStatus = true, secondPass = action == Intent.ACTION_BOOT_COMPLETED)
 
-    Intent.ACTION_CONFIGURATION_CHANGED,
-    Intent.ACTION_MY_PACKAGE_REPLACED,
-    -> WidgetRefreshPlan(refreshStatus = false)
+    Intent.ACTION_CONFIGURATION_CHANGED -> WidgetRefreshPlan(refreshStatus = false)
+
+    Intent.ACTION_MY_PACKAGE_REPLACED -> WidgetRefreshPlan(refreshStatus = false, secondPass = true)
 
     else -> null
 }

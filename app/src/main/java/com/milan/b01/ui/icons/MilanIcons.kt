@@ -78,9 +78,10 @@ private fun actionIconRes(kind: MilanIconKind): Int? = when (kind) {
 private fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Lock -> R.drawable.ic_tesla_lock
     MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
-    // 0.3.99 按用户指认的 4×2 小组件第四个图标形状；车身卡仍用 ic_tesla_trunk 行李箱 glyph。
-    MilanIconKind.Trunk,
-    MilanIconKind.TrunkClosed -> R.drawable.ic_tesla_trunk_widget
+    // 后备箱必须随车况换开/合两态：0.4.7 两个 kind 共用同一张开尾门图标，
+    // 关闭时也画成打开，和顶部“后备箱已关”对不上。车身卡仍用 ic_tesla_trunk 行李箱 glyph。
+    MilanIconKind.Trunk -> R.drawable.ic_tesla_trunk_open
+    MilanIconKind.TrunkClosed -> R.drawable.ic_tesla_trunk_closed
     MilanIconKind.Snowflake -> R.drawable.ic_tesla_climate
     MilanIconKind.Bolt -> R.drawable.ic_tesla_bolt
     MilanIconKind.Shield -> R.drawable.ic_tesla_sentry

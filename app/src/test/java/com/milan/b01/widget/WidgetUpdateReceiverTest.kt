@@ -7,7 +7,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 小组件生命周期：哪些广播只重画、哪些还要补一次车况，必须是纯函数可验证的。 */
+/** 小组件生命周期：哪些广播只重画、哪些还要补一次车况、哪些要画两遍，必须是纯函数可验证的。 */
 class WidgetUpdateReceiverTest {
 
     @Test
@@ -20,6 +20,19 @@ class WidgetUpdateReceiverTest {
     fun `configuration change and package replace only repaint`() {
         assertFalse(widgetRefreshPlan(Intent.ACTION_CONFIGURATION_CHANGED)!!.refreshStatus)
         assertFalse(widgetRefreshPlan(Intent.ACTION_MY_PACKAGE_REPLACED)!!.refreshStatus)
+    }
+
+    @Test
+    fun `boot and package replace repaint twice for the launcher rebinding`() {
+        // 启动器先恢复旧 RemoteViews 再发 APPWIDGET_UPDATE，一遍可能落在它恢复之前。
+        assertTrue(widgetRefreshPlan(Intent.ACTION_BOOT_COMPLETED)!!.secondPass)
+        assertTrue(widgetRefreshPlan(Intent.ACTION_MY_PACKAGE_REPLACED)!!.secondPass)
+    }
+
+    @Test
+    fun `configuration change and explicit refresh stay single pass`() {
+        assertFalse(widgetRefreshPlan(Intent.ACTION_CONFIGURATION_CHANGED)!!.secondPass)
+        assertFalse(widgetRefreshPlan(WidgetUpdateReceiver.ACTION_REFRESH_WIDGET)!!.secondPass)
     }
 
     @Test

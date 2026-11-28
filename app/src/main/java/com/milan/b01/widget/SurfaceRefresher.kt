@@ -6,6 +6,7 @@ import com.milan.b01.tile.AcTileService
 import com.milan.b01.tile.LockTileService
 import com.milan.b01.tile.StatusTileService
 import com.milan.b01.util.ignoreFailure
+import kotlinx.coroutines.delay
 
 /**
  * 一次性刷新桌面小组件与三个快捷磁贴。
@@ -16,8 +17,24 @@ import com.milan.b01.util.ignoreFailure
  */
 object SurfaceRefresher {
 
-    suspend fun refreshAll(context: Context) {
+    /**
+     * 全量重画桌面：4×2 控车小组件 + 三个快捷磁贴。
+     *
+     * [secondPassDelayMs] 只在“系统刚把桌面重新绑回来”的时刻用（开机、覆盖安装）：
+     * 启动器先恢复上一次的 RemoteViews，再发 APPWIDGET_UPDATE；第一遍重画可能落在它恢复之前，
+     * 隔一会儿再画一次，避免桌面把旧版本那排动作一直挂到下一次车况刷新才换掉。
+     */
+    suspend fun refreshAll(context: Context, secondPassDelayMs: Long = 0L) {
         val appContext = context.applicationContext
+        render(appContext)
+        if (secondPassDelayMs > 0L) {
+            delay(secondPassDelayMs)
+            render(appContext)
+        }
+    }
+
+    /** 单遍重画；每一步都独立兜底，不能因为小组件失败就漏掉磁贴。 */
+    private suspend fun render(appContext: Context) {
         ignoreFailure { ControlWidget().updateAll(appContext) }
         ignoreFailure { StatusTileService.refresh(appContext) }
         ignoreFailure { AcTileService.refresh(appContext) }

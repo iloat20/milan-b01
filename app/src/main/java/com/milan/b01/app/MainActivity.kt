@@ -12,6 +12,8 @@ import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
 import com.milan.b01.util.ignoreFailure
+import com.milan.b01.widget.SurfaceRefresher
+import com.milan.b01.widget.WidgetRepaintGate
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -53,8 +55,20 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lifecycleScope.launch {
+            // 覆盖安装后启动器可能还挂着旧版本的 RemoteViews（桌面继续显示锁/空调/充电/哨兵）。
+            // 第一次回前台强制全量重画一次：用户装完包打开 App，桌面就一定换成新组合。每进程只做一次。
+            ignoreFailure {
+                widgetRepaintGate.repaintOnce {
+                    SurfaceRefresher.refreshAll(applicationContext)
+                }
+            }
             // 回到前台补发"已排队但没跑起来"的控车指令。
             ignoreFailure { AppUseCases.of(this@MainActivity).replayPendingCommands.execute() }
         }
+    }
+
+    private companion object {
+        /** 进程级门闩；Activity 每次重建都共用同一个实例，重画只发生在本进程的第一次 onResume。 */
+        val widgetRepaintGate = WidgetRepaintGate()
     }
 }
