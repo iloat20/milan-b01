@@ -73,10 +73,10 @@ private val Danger = WidgetTokens.error
  * 4×2 控车小组件（理想式信息优先）：续航/更新时间 + 状态与后备箱/空调摘要 + 四个一级动作。
  *
  * 按特斯拉首页的控车路径重排，不再放车辆主视觉：
- * - 四个动作固定为 车锁 / 空调 / 充电 / 哨兵，只有图标没有文字；四个动作都直接下发，
- *   其中解锁/开关充电/开关哨兵按产品要求不做二次鉴权；
+ * - 四个动作与首页快捷行一致：车锁 / 空调 / 后备箱 / 寻车，只有图标没有文字；
+ *   四个动作都直接下发，其中解锁/后备箱按产品要求不做二次鉴权；
  * - 顶部明确显示“车况 HH:mm”或“控车 HH:mm”，让用户知道这次看到的是整份车况还是刚控车后的控制字段；
- * - 控车成功仍只翻转锁止/充电/空调/哨兵等控制字段，SOC、续航、位置保持原值；
+ * - 控车成功仍只翻转锁止/后备箱/空调等控制字段，SOC、续航、位置保持原值；
  * - 待确认指令才拉一次车况做裁决，避免把“可能已下发”当成成功。
  */
 class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
@@ -108,24 +108,17 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         val uncertain = snapshot?.uncertainLabel
         // 已发出但车辆没确认：确定发出过，同样不能允许再点。
         val verification = snapshot?.verification?.takeIf { it.phase == VerificationPhase.WAITING }
-        val sentryOn = snapshot?.sentryOn
         val lockCommand = ControlWidgetCopy.lockCommandLabel(locked)
         val charging = snapshot?.charging == true
-        val chargeCommand = if (ChargeState.isKnown(snapshot?.chargeState)) {
-            if (charging) "停止充电" else "开始充电"
-        } else {
-            null
-        }
         val acCommand = when (snapshot?.acOn) {
             true -> "关空调"
             false -> "开空调"
             null -> null
         }
-        val sentryCommand = when (sentryOn) {
-            true -> "关哨兵"
-            false -> "开哨兵"
-            null -> null
-        }
+        // 与首页快捷行同四个动作：锁 / 空调 / 后备箱 / 寻车。
+        // 后备箱沿用 0.3.99 用户指认的线稿，寻车沿用实心喇叭；不再在小组件里塞充电/哨兵。
+        val trunkCommand = ControlWidgetCopy.trunkCommandLabel(trunkOpen)
+        val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
         // 有指令在途（排队/执行/待裁决）时整排按钮都不可点：
         // 以前只判了 uncertain，导致"已排队/执行中"期间界面看着能点，点了才被 enqueue 拒掉，
         // 用户以为是自己没点上（与首页四宫格 actionsEnabled 的判定保持一致）。
@@ -168,7 +161,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 .fillMaxSize()
                 .background(Bg)
                 .cornerRadius(WidgetTokens.radiusCard)
-                .padding(horizontal = 14.dp, vertical = 5.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             // 桌面给的高度常常比 4×2 的标称值高，内容垂直居中才不会上挤下空。
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -250,7 +243,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 Track,
             )
 
-            Spacer(GlanceModifier.height(6.dp))
+            Spacer(GlanceModifier.height(4.dp))
 
             Row(
                 modifier = GlanceModifier.fillMaxWidth(),
@@ -277,27 +270,18 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    iconRes = R.drawable.ic_tesla_bolt,
-                    command = chargeCommand,
-                    label = when {
-                        !ChargeState.isKnown(snapshot?.chargeState) -> "充电未知"
-                        charging -> "停止充电"
-                        else -> "开始充电"
-                    },
-                    active = charging,
-                    enabled = actionsEnabled && chargeCommand != null,
+                    iconRes = R.drawable.ic_tesla_trunk_widget,
+                    command = trunkCommand,
+                    label = ControlWidgetCopy.trunkActionLabel(trunkOpen),
+                    active = trunkOpen == true,
+                    enabled = actionsEnabled && trunkCommand != null,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    iconRes = R.drawable.ic_tesla_sentry,
-                    command = sentryCommand,
-                    label = when (sentryOn) {
-                        true -> "关闭哨兵"
-                        false -> "开启哨兵"
-                        null -> "哨兵未知"
-                    },
-                    active = sentryOn == true,
-                    enabled = actionsEnabled && sentryCommand != null,
+                    iconRes = R.drawable.ic_tesla_horn,
+                    command = findCarCommand?.label,
+                    label = "寻车",
+                    enabled = actionsEnabled && findCarCommand != null,
                 )
             }
         }
@@ -346,10 +330,12 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         label: String,
         active: Boolean = false,
         enabled: Boolean = true,
-        iconSize: Dp = 24.dp,
+        iconSize: Dp = 22.dp,
     ) {
-        // 特斯拉式：不要圆角图标床，也不放文字；单色图标直接落在黑底上，48×48dp 仍是整列点击区。
-        val base = GlanceModifier.width(48.dp).height(48.dp)
+        // 与首页快捷行同一套语义：图标在上、动作名在下。小组件只有图标时，
+        // “充电/哨兵”和“后备箱/寻车”容易被读成彼此；补一行 9sp 动作名，
+        // 让每个点击区对应的指令和旁边图标一眼能对上。
+        val base = GlanceModifier.width(50.dp).height(52.dp)
         val modifier = if (enabled && command != null) {
             base.clickable(
                 actionRunCallback<ControlAction>(
@@ -364,7 +350,11 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
             active -> Primary
             else -> Muted
         }
-        Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        Column(
+            modifier = modifier,
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             // Glance 没有 "enabled" 语义：禁用态 = 不挂点击回调 + 颜色压暗。
             // 状态未知（command == null）时也不挂回调，避免点出反向动作。
             Image(
@@ -372,6 +362,16 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 contentDescription = command ?: label,
                 modifier = GlanceModifier.size(iconSize),
                 colorFilter = ColorFilter.tint(tint),
+            )
+            Spacer(GlanceModifier.height(2.dp))
+            Text(
+                text = label,
+                maxLines = 1,
+                style = TextStyle(
+                    color = tint,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Medium,
+                ),
             )
         }
     }

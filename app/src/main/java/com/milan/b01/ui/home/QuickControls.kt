@@ -82,7 +82,8 @@ internal fun QuickControls(
         modifier = Modifier.fillMaxWidth(),
     ) {
         QuickAction(
-            kind = if (locked == true) MilanIconKind.Lock else MilanIconKind.Unlock,
+            // 图标表示“点下去会发生什么”，与下方动作名一致：已上锁时是开口锁，未上锁时是闭口锁。
+            kind = if (locked == true) MilanIconKind.Unlock else MilanIconKind.Lock,
             label = when (locked) {
                 true -> "解锁"
                 false -> "上锁"

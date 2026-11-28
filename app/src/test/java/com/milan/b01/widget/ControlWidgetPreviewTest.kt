@@ -95,7 +95,7 @@ class ControlWidgetPreviewTest {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 14.dp, vertical = 5.dp),
+                .padding(horizontal = 14.dp, vertical = 4.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             Row(
@@ -159,7 +159,7 @@ class ControlWidgetPreviewTest {
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -168,25 +168,34 @@ class ControlWidgetPreviewTest {
             ) {
                 PreviewAction(R.drawable.ic_tesla_lock, "锁车", active = false)
                 PreviewAction(R.drawable.ic_tesla_climate, "开空调", active = false)
-                PreviewAction(R.drawable.ic_tesla_bolt, "充电", active = false)
-                PreviewAction(R.drawable.ic_tesla_sentry, "哨兵", active = false)
+                PreviewAction(R.drawable.ic_tesla_trunk_widget, "后备箱", active = false)
+                PreviewAction(R.drawable.ic_tesla_horn, "寻车", active = false)
             }
         }
     }
 
     @Composable
-    private fun PreviewAction(iconRes: Int, label: String, active: Boolean, iconSize: Dp = 24.dp) {
-        Box(
+    private fun PreviewAction(iconRes: Int, label: String, active: Boolean, iconSize: Dp = 22.dp) {
+        Column(
             modifier = Modifier
-                .width(48.dp)
-                .height(48.dp),
-            contentAlignment = Alignment.Center,
+                .width(50.dp)
+                .height(52.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
             Image(
                 painter = painterResource(iconRes),
                 contentDescription = label,
                 modifier = Modifier.size(iconSize),
                 colorFilter = ColorFilter.tint(if (active) MilanPrimary else MilanSecondary),
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = label,
+                color = if (active) MilanPrimary else MilanSecondary,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
             )
         }
     }
