@@ -81,7 +81,19 @@ class ControlWidgetPreviewTest {
         renderWidget("control-widget-344-trunk-open.png", trunkOpen = true)
     }
 
-    private fun renderWidget(fileName: String, trunkOpen: Boolean) {
+    /** 控车后的点亮态：已上锁 + 空调开，锁与雪花两枚图标都是绿。 */
+    @Test
+    @Config(qualifiers = "w360dp-h640dp-xxhdpi")
+    fun `4x2 已上锁且空调开版式预览`() {
+        renderWidget("control-widget-344-active.png", trunkOpen = false, locked = true, acOn = true)
+    }
+
+    private fun renderWidget(
+        fileName: String,
+        trunkOpen: Boolean,
+        locked: Boolean = false,
+        acOn: Boolean = false,
+    ) {
         compose.setContent {
             MilanTheme {
                 Box(
@@ -90,7 +102,7 @@ class ControlWidgetPreviewTest {
                         .clip(RoundedCornerShape(28.dp))
                         .background(MilanBackground),
                 ) {
-                    PreviewWidget(trunkOpen)
+                    PreviewWidget(trunkOpen, locked, acOn)
                 }
             }
         }
@@ -101,7 +113,7 @@ class ControlWidgetPreviewTest {
     }
 
     @Composable
-    private fun PreviewWidget(trunkOpen: Boolean) {
+    private fun PreviewWidget(trunkOpen: Boolean, locked: Boolean, acOn: Boolean) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -137,12 +149,15 @@ class ControlWidgetPreviewTest {
                         Box(
                             Modifier
                                 .size(6.dp)
-                                .background(MilanSecondary, RoundedCornerShape(3.dp)),
+                                .background(
+                                    if (locked) MilanSuccess else MilanSecondary,
+                                    RoundedCornerShape(3.dp),
+                                ),
                         )
                         Spacer(Modifier.width(5.dp))
                         Text(
-                            "未上锁",
-                            color = MilanSecondary,
+                            if (locked) "已上锁" else "未上锁",
+                            color = if (locked) MilanSuccess else MilanSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
@@ -150,7 +165,10 @@ class ControlWidgetPreviewTest {
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        if (trunkOpen) "后备箱未关 · 空调关" else "后备箱已关 · 空调关",
+                        buildString {
+                            append(if (trunkOpen) "后备箱未关" else "后备箱已关")
+                            append(if (acOn) " · 空调开" else " · 空调关")
+                        },
                         color = MilanTertiary,
                         fontSize = 10.sp,
                         maxLines = 1,
@@ -181,9 +199,17 @@ class ControlWidgetPreviewTest {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                PreviewAction(R.drawable.ic_tesla_lock, "锁车", active = false)
-                PreviewAction(R.drawable.ic_tesla_climate, "开空调", active = false)
-                // 后备箱开/合共用一张线稿（与首页 actionSurfaceImageRes 同一份）。
+                PreviewAction(
+                    if (locked) R.drawable.ic_tesla_lock else R.drawable.ic_tesla_unlock,
+                    if (locked) "解锁" else "锁车",
+                    active = locked,
+                )
+                PreviewAction(
+                    R.drawable.ic_tesla_climate,
+                    if (acOn) "关空调" else "开空调",
+                    active = acOn,
+                )
+                // 后备箱开/合共用一张线稿（与首页 actionSurfaceImageRes 同一份），开着时点亮。
                 PreviewAction(
                     R.drawable.ic_action_trunk,
                     if (trunkOpen) "关后备箱" else "开后备箱",
@@ -207,12 +233,12 @@ class ControlWidgetPreviewTest {
                 painter = painterResource(iconRes),
                 contentDescription = label,
                 modifier = Modifier.size(iconSize),
-                colorFilter = ColorFilter.tint(if (active) MilanPrimary else MilanSecondary),
+                colorFilter = ColorFilter.tint(if (active) MilanSuccess else MilanSecondary),
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = label,
-                color = if (active) MilanPrimary else MilanSecondary,
+                color = if (active) MilanSuccess else MilanSecondary,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,

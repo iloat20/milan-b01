@@ -72,24 +72,19 @@ private val Dim = WidgetTokens.tertiary
 private val Danger = WidgetTokens.error
 
 /**
- * 4×2 控车小组件（理想式信息优先）：续航/更新时间 + 状态与后备箱/空调摘要 + 四个一级动作。
+ * 4×2 控车小组件（理想式信息优先）：续航/时间 + 锁止·后备箱·空调摘要 + 四个一级动作。
  *
- * 按特斯拉首页的控车路径重排，不再放车辆主视觉：
- * - 四个动作与首页快捷行一致：车锁 / 空调 / 后备箱 / 寻车，图标下一个 9sp 动作名；
- *   四个动作都直接下发，其中解锁/后备箱按产品要求不做二次鉴权；
- * - 顶部明确显示“车况 HH:mm”或“控车 HH:mm”，让用户知道这次看到的是整份车况还是刚控车后的控制字段；
- * - 控车成功仍只翻转锁止/后备箱/空调等控制字段，SOC、续航、位置保持原值；
- * - 待确认指令才拉一次车况做裁决，避免把“可能已下发”当成成功。
+ * - 四个动作与首页快捷行一致（锁 / 空调 / 后备箱 / 寻车），图标下 9sp 动作名，点了直接下发；
+ * - 顶部区分“车况 HH:mm”与“控车 HH:mm”：后者只翻转了控制字段，SOC/续航仍是上一条快照；
+ * - 控车后 Worker 补拉两遍车况（见 `ControlWorker.refreshStatusOnce`），数字通常已跟着更新；
+ * - 动作图标按当前状态点亮：已上锁 / 空调开 / 后备箱开变绿，其余次级灰。
  */
 class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
 
     /**
-     * 固定 4×2 单尺寸。
-     *
-     * 之前用 `SizeMode.Exact` 读 `LocalSize` 算电量条宽度，但部分启动器/首次绑定阶段只给
-     * `DpSize.Unspecified`，`width.value` 是 NaN，`width(NaN.dp)` 会让 Glance 组合直接失败，
-     * 桌面就只剩“无法显示内容”。这里改成固定 4×2，电量条宽度也固定按 250dp - 28dp 内边距
-     * 计算，不再依赖 `LocalSize`；`widget_error` 兜底布局保证即使组合失败也不会变成系统占位。
+     * 固定 4×2 单尺寸：`SizeMode.Exact` 在部分启动器/首次绑定阶段只给 `DpSize.Unspecified`，
+     * `width.value` 是 NaN，`width(NaN.dp)` 会让组合失败、桌面只剩“无法显示内容”；
+     * 电量条宽度改按 250dp - 28dp 固定算，`widget_error` 兜底布局保证失败也不掉占位。
      */
     override val sizeMode: SizeMode = SizeMode.Single
 
@@ -255,6 +250,8 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                     command = lockCommand,
                     label = ControlWidgetCopy.lockActionLabel(locked),
                     enabled = actionsEnabled && lockCommand != null,
+                    // 已上锁 = 这个动作“生效中”，锁图标点亮成绿；解锁后回到灰。
+                    active = locked == true,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
@@ -266,6 +263,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                         null -> "空调未知"
                     },
                     enabled = actionsEnabled && acCommand != null,
+                    active = snapshot?.acOn == true,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
@@ -273,6 +271,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                     command = trunkCommand,
                     label = ControlWidgetCopy.trunkActionLabel(trunkOpen),
                     enabled = actionsEnabled && trunkCommand != null,
+                    active = trunkOpen == true,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
@@ -280,17 +279,17 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                     command = findCarCommand?.label,
                     label = "寻车",
                     enabled = actionsEnabled && findCarCommand != null,
+                    // 鸣笛是瞬动作，没有“开着”这回事，永远不点亮。
+                    active = false,
                 )
             }
         }
     }
 
     /**
-     * 更新时间只回答“屏幕上的状态有多新”：
-     * - 控车成功后 `lastControlAtMs` 比整份车况新，显示“控车 HH:mm”；
-     * - 后台/首页拉完车况后 `updatedAtMs` 更新，显示“车况 HH:mm”。
-     *
-     * 不把两个时间混成一个“刚刚更新”，否则只翻转了锁止字段也会被读成整份车况刚同步。
+     * 更新时间只回答“屏幕上的状态有多新”：控车成功后 `lastControlAtMs` 更新，显示“控车 HH:mm”；
+     * 拉完车况后 `updatedAtMs` 更新，显示“车况 HH:mm”。两者不混成一个“刚刚更新”，
+     * 否则只翻转了锁止字段也会被读成整份车况刚同步。
      */
     private fun freshnessLabel(snapshot: StatusSnapshot?): String? {
         if (snapshot == null) return null
@@ -327,6 +326,8 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         command: String?,
         label: String,
         enabled: Boolean = true,
+        /** 这个动作对应的功能当前是“开着”的（已上锁 / 空调开 / 后备箱开）→ 图标点亮成绿。 */
+        active: Boolean = false,
         iconSize: Dp = 24.dp,
     ) {
         // 图标在上、9sp 动作名在下：只有图标时“后备箱/寻车”容易被读成彼此。
@@ -340,9 +341,12 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         } else {
             base
         }
-        // 颜色跟首页一致：常态就是次级灰，只有禁用才压暗。激活态不再单独变白，
-        // 否则同一枚锁在首页是灰、在小组件是白，看起来就像"两边不是同一套图标"。
-        val tint = if (enabled) Muted else Dim
+        // 三态：禁用压暗 → 功能开着点亮成绿 → 常态次级灰；图标与动作名同一个 tint。
+        val tint = when {
+            !enabled -> Dim
+            active -> Green
+            else -> Muted
+        }
         val iconRes = actionSurfaceImageRes(kind) ?: R.drawable.ic_tesla_car
         Column(
             modifier = modifier,
