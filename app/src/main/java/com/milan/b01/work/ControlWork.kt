@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.milan.b01.util.ignoreFailure
@@ -51,6 +52,11 @@ object ControlWork {
                             .setRequiredNetworkType(NetworkType.CONNECTED)
                             .build(),
                     )
+                    // 加速执行：小组件/磁贴点下去必须马上走，不能等 WorkManager 的
+                    // 批处理窗口。非加速的一次性 Work 在 Doze、App Standby 或 ROM 省电
+                    // 策略下可能压几分钟，用户只会看到桌面一直停在“已排队”。
+                    // 配额用完时降级为普通调度，仍受上面的联网约束保护。
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                     // 真正发送失败后的退避：第一次 30 秒，之后指数增长；
                     // 次数由 ControlQueue.markRetry 控制，超过 3 次直接 FAILED。
                     // 后入队 Worker 遇到更早活动行时也返回 Result.retry：WorkManager

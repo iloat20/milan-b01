@@ -17,6 +17,7 @@ import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -35,10 +36,12 @@ import kotlinx.coroutines.withContext
  *   已经是 `UNCERTAIN/SENT_UNCONFIRMED/RUNNING` 的行不能再发第二次。
  * - `markRunning` 是 `WHERE status='PENDING'` 的原子 claim；claim 失败直接退出。
  *
- * 终态后只做必要的控车收尾：
- * - 成功：`noteSuccess()` 把控制字段的乐观值写进镜像并刷小组件，不整份拉车况；
- * - 待确认：才补一次车况查询，用于裁决“已发出但没拿到执行证据”的指令；
- * - 失败/重试耗尽：只写失败文案，不刷新无关的 SOC/续航/位置。
+ * 终态后的收尾：
+ * - 指令真的发出去了（成功 / 仅发出 / 无证据），**一定要**补拉一份车况：
+ *   只翻控制字段的乐观值不够，桌面上的续航、SOC、车门/后备箱真实状态和时间戳
+ *   都得跟着更新，否则用户看到的是“时间变了、数据没变”；
+ * - 失败/重试耗尽：只写失败文案，不刷新无关的 SOC/续航/位置；
+ * - 车端遥测有滞后，所以发出后隔几秒再补第二遍（见 [refreshStatusOnce]）。
  */
 class ControlWorker(
     appContext: Context,
@@ -59,7 +62,7 @@ class ControlWorker(
     /** 发送前用最新镜像重算的 preState；入队时的值可能已经过期几分钟。 */
     private var sendPreState: String? = null
 
-    /** 是否需要再拉一次车况来裁决“已发出但没拿到执行证据”的指令；成功/失败都不拉整份车况。 */
+    /** 指令是否真的发出去了；发出去了就要补拉车况，把桌面刷新成车端真实状态。 */
     private var refreshAfterControl = false
 
     /** 本次发送所属的会话/车辆；用于在慢请求返回后识别“用户已经换号/换车”。 */
@@ -254,8 +257,9 @@ class ControlWorker(
                     issuedAtMs = issuedAtMs,
                     allowed = mirrorWritesAllowed,
                 )
-                // 共享类把“已受理但无证据”统一落 SENT_UNCONFIRMED；Worker 需要再拉一份车况裁决。
-                if (result is ControlCompletionResult.Unconfirmed) refreshAfterControl = true
+                // 只要有东西发到了车端（成功、仅发出、或没拿到证据），就补一份车况：
+                // 成功也要补，否则小组件只有被控字段翻转，SOC/续航/时间仍是旧的。
+                if (result.deliveredToCar()) refreshAfterControl = true
                 result.toWorkResult()
             } catch (e: CancellationException) {
                 // 系统取消（进程回收 / 用户停用）**不是**执行结果：请求可能已经发到车端。
@@ -282,11 +286,12 @@ class ControlWorker(
                     issuedAtMs = issuedAtMs,
                     allowed = mirrorWritesAllowed,
                 )
-                if (result is ControlCompletionResult.Unconfirmed) refreshAfterControl = true
+                if (result.deliveredToCar()) refreshAfterControl = true
                 result.toWorkResult()
             }
         }
-        // 终态后的车况刷新放在控车互斥锁之外：它可能要几秒，不能拦住下一条控车指令。
+        // 终态后的车况补拉放在控车互斥锁之外：两遍取数加起来要十几秒，
+        // 不能拦住用户紧接着点的下一条指令。
         if (refreshAfterControl) refreshStatusOnce()
         return result
     }
@@ -314,17 +319,25 @@ class ControlWorker(
     }
 
     /**
-     * 待确认指令的裁决查询：**同步**拉一次车况。
+     * 控车后的车况补拉：**同步**拉，发两遍。
      *
-     * 只有“已发出、但没拿到执行证据”才需要：这一条可能是解锁/开空调真的执行了，
-     * 也可能没有；必须用晚于下发时刻的遥测裁决，不能靠猜。
-     * 成功回执不拉整份车况，避免把 SOC/续航/位置一起刷新；失败也不拉。
-     * 查询失败只吞掉，不能改写控车本身的终态。
+     * 第一遍在终态后立刻拉：把 SOC/续航/位置/车门真实状态和“车况 HH:mm”一起换新，
+     * 桌面不再只有被控字段翻转、数字和分钟数却还是上一条指令之前的。
+     * 第二遍隔 [STATUS_LAG_MS]：车端遥测普遍晚几秒才反映刚下发的指令，
+     * 只拉一次会拿到“指令前”的快照，桌面看起来像是没生效。
+     *
+     * 查询失败只吞掉，不能改写控车本身的终态；也不能占住执行锁（调用点在锁外）。
      */
     private suspend fun refreshStatusOnce() {
-        ignoreFailure {
-            AppUseCases.of(applicationContext).statusRefresh.execute()
+        // 第一遍：终态后立刻换新，桌面马上能看到最新 SOC/续航/时间。
+        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
+        // 第二遍：等车端遥测跟上；Work 被系统取消就到此为止，不再补。
+        try {
+            delay(STATUS_LAG_MS)
+        } catch (_: CancellationException) {
+            return
         }
+        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
     }
 
     /** 清掉"执行中/已排队"标记并刷新小组件；[message] 为 null 表示成功。 */
@@ -347,5 +360,11 @@ class ControlWorker(
 
         /** 超过这个时长的 RUNNING 视为上一进程遗留；必须大于一次控车的最大执行时长。 */
         private const val STALE_RUNNING_MS = 5L * 60 * 1000
+
+        /**
+         * 控车后第二遍车况的等待时间。车端遥测一般 3–8 秒才反映刚下发的指令；
+         * 太短拿到的是指令前快照，太长会把 Work 拖成后台长任务。
+         */
+        private const val STATUS_LAG_MS = 6_000L
     }
 }
