@@ -194,7 +194,7 @@ class ControlWidgetPreviewTest {
     }
 
     @Composable
-    private fun PreviewAction(iconRes: Int, label: String, active: Boolean, iconSize: Dp = 22.dp) {
+    private fun PreviewAction(iconRes: Int, label: String, active: Boolean, iconSize: Dp = 24.dp) {
         Column(
             modifier = Modifier
                 .width(50.dp)

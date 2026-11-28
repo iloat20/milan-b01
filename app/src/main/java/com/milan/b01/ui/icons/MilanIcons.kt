@@ -74,8 +74,11 @@ private fun actionIconRes(kind: MilanIconKind): Int? = when (kind) {
     else -> null
 }
 
-/** 一级动作的特斯拉式单色实心 glyph；首页快捷动作和 4×2 小组件共用同一套。 */
-private fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
+/**
+ * 一级动作的实心 glyph；首页快捷动作与 4×2 小组件**共用这一份**，是唯一出口。
+ * 小组件（Glance）不许直接写 `R.drawable.ic_tesla_*`，否则两边各改一半就会"图标和首页不一样"。
+ */
+internal fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Lock -> R.drawable.ic_tesla_lock
     MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
     // 后备箱必须随车况换开/合两态：0.4.7 两个 kind 共用同一张开尾门图标，

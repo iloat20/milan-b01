@@ -54,6 +54,8 @@ import com.milan.b01.ui.control.ControlFeedback
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.control.ControlFeedbackPhase
 import com.milan.b01.ui.control.controlFeedback
+import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.icons.actionSurfaceImageRes
 import com.milan.b01.work.ControlWorker
 import kotlinx.coroutines.CancellationException
 import java.text.SimpleDateFormat
@@ -100,7 +102,6 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         val context = LocalContext.current
         val snapshot = StatusMirror.peek(context)
         val locked = snapshot?.locked
-        val acOn = snapshot?.acOn == true
         val trunkOpen = snapshot?.trunkOpen
         val pending = snapshot?.pendingLabel
         val queued = snapshot?.queuedLabel
@@ -250,36 +251,32 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ActionTile(
-                    iconRes = if (locked == true) R.drawable.ic_tesla_unlock else R.drawable.ic_tesla_lock,
+                    kind = WidgetIcons.lock(locked),
                     command = lockCommand,
                     label = ControlWidgetCopy.lockActionLabel(locked),
-                    active = locked == true,
                     enabled = actionsEnabled && lockCommand != null,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    iconRes = R.drawable.ic_tesla_climate,
+                    kind = WidgetIcons.climate,
                     command = acCommand,
                     label = when (snapshot?.acOn) {
                         true -> "关空调"
                         false -> "开空调"
                         null -> "空调未知"
                     },
-                    active = acOn,
                     enabled = actionsEnabled && acCommand != null,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    // 与首页同一套开/合双态；未知画闭合并置灰，不把“不知道”画成“已打开”。
-                    iconRes = if (trunkOpen == true) R.drawable.ic_tesla_trunk_open else R.drawable.ic_tesla_trunk_closed,
+                    kind = WidgetIcons.trunk(trunkOpen),
                     command = trunkCommand,
                     label = ControlWidgetCopy.trunkActionLabel(trunkOpen),
-                    active = trunkOpen == true,
                     enabled = actionsEnabled && trunkCommand != null,
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
-                    iconRes = R.drawable.ic_tesla_horn,
+                    kind = WidgetIcons.findCar,
                     command = findCarCommand?.label,
                     label = "寻车",
                     enabled = actionsEnabled && findCarCommand != null,
@@ -326,12 +323,11 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
 
     @Composable
     private fun ActionTile(
-        iconRes: Int,
+        kind: MilanIconKind,
         command: String?,
         label: String,
-        active: Boolean = false,
         enabled: Boolean = true,
-        iconSize: Dp = 22.dp,
+        iconSize: Dp = 24.dp,
     ) {
         // 图标在上、9sp 动作名在下：只有图标时“后备箱/寻车”容易被读成彼此。
         val base = GlanceModifier.width(50.dp).height(52.dp)
@@ -344,11 +340,10 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         } else {
             base
         }
-        val tint = when {
-            !enabled -> Dim
-            active -> Primary
-            else -> Muted
-        }
+        // 颜色跟首页一致：常态就是次级灰，只有禁用才压暗。激活态不再单独变白，
+        // 否则同一枚锁在首页是灰、在小组件是白，看起来就像"两边不是同一套图标"。
+        val tint = if (enabled) Muted else Dim
+        val iconRes = actionSurfaceImageRes(kind) ?: R.drawable.ic_tesla_car
         Column(
             modifier = modifier,
             horizontalAlignment = Alignment.CenterHorizontally,
