@@ -183,8 +183,9 @@ class ControlWidgetPreviewTest {
             ) {
                 PreviewAction(R.drawable.ic_tesla_lock, "锁车", active = false)
                 PreviewAction(R.drawable.ic_tesla_climate, "开空调", active = false)
+                // 后备箱开/合共用一张线稿（与首页 actionSurfaceImageRes 同一份）。
                 PreviewAction(
-                    if (trunkOpen) R.drawable.ic_tesla_trunk_open else R.drawable.ic_tesla_trunk_closed,
+                    R.drawable.ic_action_trunk,
                     if (trunkOpen) "关后备箱" else "开后备箱",
                     active = trunkOpen,
                 )

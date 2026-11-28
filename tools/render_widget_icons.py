@@ -6,8 +6,7 @@ icons = [
     ("ic_tesla_unlock.xml", "解锁 Unlock"),
     ("ic_tesla_climate.xml", "空调 Climate"),
     ("ic_tesla_horn.xml", "寻车 Horn"),
-    ("ic_tesla_trunk_closed.xml", "后备箱-关 TrunkClosed"),
-    ("ic_tesla_trunk_open.xml", "后备箱-开 TrunkOpen"),
+    ("ic_action_trunk.xml", "后备箱 Trunk"),
 ]
 
 def parse(path):
@@ -58,7 +57,7 @@ body{margin:0;background:#0B0B0C;font-family:'Microsoft YaHei',sans-serif;}
 .lab{color:#8A8A90;font-size:13px;margin-top:2px;}
 </style></head><body><div class="grid">%s</div></body></html>""" % "".join(cells)
 
-out = r"C:\Users\Administrator\Downloads\work\lp\docs\shots\icons\widget-icons-0.4.8.html"
+out = r"C:\Users\Administrator\Downloads\work\lp\docs\shots\icons\widget-icons-0.4.11.html"
 os.makedirs(os.path.dirname(out), exist_ok=True)
 open(out, "w", encoding="utf-8").write(page)
 print(out)

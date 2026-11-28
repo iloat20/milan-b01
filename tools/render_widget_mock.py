@@ -35,7 +35,7 @@ def svg(fname, size, color="#8A8A90"):
 tiles = [
     ("ic_tesla_unlock.xml", "解锁", "#F2F2F4"),
     ("ic_tesla_climate.xml", "开空调", "#8A8A90"),
-    ("ic_tesla_trunk_closed.xml", "开后备箱", "#8A8A90"),
+    ("ic_action_trunk.xml", "开后备箱", "#8A8A90"),
     ("ic_tesla_horn.xml", "寻车", "#8A8A90"),
 ]
 row = "".join('<div class="tile"><div class="ico">%s</div><div class="lab">%s</div></div>' % (svg(f, 66, c), html.escape(l)) for f,l,c in tiles)

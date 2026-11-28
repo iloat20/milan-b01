@@ -30,7 +30,7 @@ def svg(fname, size, color="#8A8A90"):
     body = "".join('<path d="%s" fill="%s" fill-rule="%s" stroke="%s" stroke-width="%s" stroke-linejoin="round" stroke-linecap="round"/>' % (d, col(f), r, col(s) if s else "none", sw if s else "0") for d,f,s,sw,r in items)
     return '<svg width="%d" height="%d" viewBox="0 0 %s %s" xmlns="http://www.w3.org/2000/svg">%s</svg>' % (size, size, vw, vh, body)
 
-tiles = [("ic_tesla_unlock.xml","解锁"),("ic_tesla_climate.xml","开空调"),("ic_tesla_trunk_closed.xml","开后备箱"),("ic_tesla_horn.xml","寻车")]
+tiles = [("ic_tesla_unlock.xml","解锁"),("ic_tesla_climate.xml","开空调"),("ic_action_trunk.xml","开后备箱"),("ic_tesla_horn.xml","寻车")]
 
 home = "".join('<div class="homeTile">%s</div>' % svg(f, 72) for f,l in tiles)
 wid = "".join('<div class="wTile"><div>%s</div><div class="wLab">%s</div></div>' % (svg(f, 72), html.escape(l)) for f,l in tiles)
@@ -49,5 +49,5 @@ body{margin:0;background:#0B0B0C;font-family:'Microsoft YaHei';}
 <div><div class="h">小组件动作行（50×52dp / 24dp 图标 / 同样的灰 + 9sp 动作名）</div><div class="wRow">%s</div></div>
 </div></body></html>""" % (home, wid)
 
-open(r"C:\Users\Administrator\Downloads\work\lp\docs\shots\icons\widget-vs-home-0.4.9.html","w",encoding="utf-8").write(page)
+open(r"C:\Users\Administrator\Downloads\work\lp\docs\shots\icons\widget-vs-home-0.4.11.html","w",encoding="utf-8").write(page)
 print("ok")
