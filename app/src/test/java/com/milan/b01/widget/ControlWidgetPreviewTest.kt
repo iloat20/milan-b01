@@ -199,20 +199,21 @@ class ControlWidgetPreviewTest {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                // 格子画车况：已上锁 = 闭合锁，未上锁 = 开口锁；两个方向都点亮成绿。
                 PreviewAction(
                     if (locked) R.drawable.ic_tesla_lock else R.drawable.ic_tesla_unlock,
-                    if (locked) "解锁" else "锁车",
-                    active = locked,
+                    if (locked) "已上锁" else "未上锁",
+                    active = true,
                 )
                 PreviewAction(
                     R.drawable.ic_tesla_climate,
-                    if (acOn) "关空调" else "开空调",
+                    if (acOn) "空调开" else "空调关",
                     active = acOn,
                 )
                 // 后备箱开/合共用一张线稿（与首页 actionSurfaceImageRes 同一份），开着时点亮。
                 PreviewAction(
                     R.drawable.ic_action_trunk,
-                    if (trunkOpen) "关后备箱" else "开后备箱",
+                    if (trunkOpen) "后备箱开" else "后备箱关",
                     active = trunkOpen,
                 )
                 PreviewAction(R.drawable.ic_tesla_horn, "寻车", active = false)

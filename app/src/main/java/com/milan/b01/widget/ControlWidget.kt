@@ -82,8 +82,7 @@ private val Danger = WidgetTokens.error
 class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
 
     /**
-     * 固定 4×2 单尺寸：`SizeMode.Exact` 在部分启动器/首次绑定阶段只给 `DpSize.Unspecified`，
-     * `width.value` 是 NaN，`width(NaN.dp)` 会让组合失败、桌面只剩“无法显示内容”；
+     * 固定 4×2 单尺寸：`SizeMode.Exact` 在部分启动器/首次绑定阶段只给 `DpSize.Unspecified`，`width(NaN.dp)` 会让组合失败；
      * 电量条宽度改按 250dp - 28dp 固定算，`widget_error` 兜底布局保证失败也不掉占位。
      */
     override val sizeMode: SizeMode = SizeMode.Single
@@ -111,8 +110,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
             false -> "开空调"
             null -> null
         }
-        // 与首页快捷行同四个动作：锁 / 空调 / 后备箱 / 寻车。
-        // 后备箱沿用 0.3.99 用户指认的线稿，寻车沿用实心喇叭；不再在小组件里塞充电/哨兵。
+        // 与首页快捷行同四个动作：锁 / 空调 / 后备箱 / 寻车（不再塞充电/哨兵）。
         val trunkCommand = ControlWidgetCopy.trunkCommandLabel(trunkOpen)
         val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
         // 有指令在途（排队/执行/待裁决）时整排按钮都不可点：
@@ -248,20 +246,17 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 ActionTile(
                     kind = WidgetIcons.lock(locked),
                     command = lockCommand,
-                    label = ControlWidgetCopy.lockActionLabel(locked),
+                    label = ControlWidgetCopy.lockStateLabel(locked),
                     enabled = actionsEnabled && lockCommand != null,
-                    // 已上锁 = 这个动作“生效中”，锁图标点亮成绿；解锁后回到灰。
-                    active = locked == true,
+                    // 形状跟着车况：已上锁画闭合锁、解锁画开口锁；两个方向都点亮成绿，
+                    // 只有状态未知或在途（actionsEnabled=false）时才压灰。
+                    active = WidgetIcons.lockActive(locked),
                 )
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
                     kind = WidgetIcons.climate,
                     command = acCommand,
-                    label = when (snapshot?.acOn) {
-                        true -> "关空调"
-                        false -> "开空调"
-                        null -> "空调未知"
-                    },
+                    label = ControlWidgetCopy.climateStateLabel(snapshot?.acOn),
                     enabled = actionsEnabled && acCommand != null,
                     active = snapshot?.acOn == true,
                 )
@@ -269,7 +264,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 ActionTile(
                     kind = WidgetIcons.trunk(trunkOpen),
                     command = trunkCommand,
-                    label = ControlWidgetCopy.trunkActionLabel(trunkOpen),
+                    label = ControlWidgetCopy.trunkStateLabel(trunkOpen),
                     enabled = actionsEnabled && trunkCommand != null,
                     active = trunkOpen == true,
                 )
@@ -287,9 +282,8 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
     }
 
     /**
-     * 更新时间只回答“屏幕上的状态有多新”：控车成功后 `lastControlAtMs` 更新，显示“控车 HH:mm”；
-     * 拉完车况后 `updatedAtMs` 更新，显示“车况 HH:mm”。两者不混成一个“刚刚更新”，
-     * 否则只翻转了锁止字段也会被读成整份车况刚同步。
+     * 更新时间只回答“屏幕上的状态有多新”：控车成功 `lastControlAtMs` 更新显示“控车 HH:mm”，
+     * 拉完车况 `updatedAtMs` 更新显示“车况 HH:mm”，不混成一个“刚刚更新”。
      */
     private fun freshnessLabel(snapshot: StatusSnapshot?): String? {
         if (snapshot == null) return null
@@ -326,7 +320,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         command: String?,
         label: String,
         enabled: Boolean = true,
-        /** 这个动作对应的功能当前是“开着”的（已上锁 / 空调开 / 后备箱开）→ 图标点亮成绿。 */
+        /** 这个格子画出的车况是“开启/已确认”一侧（锁两个方向都算、空调开、后备箱开）→ 点亮成绿。 */
         active: Boolean = false,
         iconSize: Dp = 24.dp,
     ) {
@@ -378,14 +372,15 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
 internal object ControlWidgetCopy {
 
     /**
-     * 按钮只写“下一步动作”，不写当前状态。
+     * 按钮文字写“车现在怎么样”，图标也是同一个车况；点一下是把它翻到另一侧。
      *
-     * 未上锁时返回“锁车”而不是“上锁”，避免和顶部状态“未上锁”读成同一件事；
-     * 状态未知时返回“门锁未知”，并由 `lockCommandLabel` 返回 null，按钮不挂点击回调。
+     * 0.4.13 起图标改为车况语义（闭合锁=已上锁、开口锁=未上锁），文字必须跟着车况走，
+     * 否则会出现“开口锁 + 锁车”这种自相矛盾的格子。状态未知时写“门锁未知”，
+     * 并由 `lockCommandLabel` 返回 null，按钮不挂点击回调。
      */
-    fun lockActionLabel(locked: Boolean?): String = when (locked) {
-        true -> "解锁"
-        false -> "锁车"
+    fun lockStateLabel(locked: Boolean?): String = when (locked) {
+        true -> "已上锁"
+        false -> "未上锁"
         null -> "门锁未知"
     }
 
@@ -395,10 +390,17 @@ internal object ControlWidgetCopy {
         null -> null
     }
 
-    /** 后备箱动作：开着就关，关着就开；状态未知时禁用，避免点出反向动作。 */
-    fun trunkActionLabel(trunkOpen: Boolean?): String = when (trunkOpen) {
-        true -> "关后备箱"
-        false -> "开后备箱"
+    /** 空调同理：文字写车况，命令标签仍是“开空调/关空调”。 */
+    fun climateStateLabel(acOn: Boolean?): String = when (acOn) {
+        true -> "空调开"
+        false -> "空调关"
+        null -> "空调未知"
+    }
+
+    /** 后备箱文字写车况；开着就发“关后备箱”，关着就发“开后备箱”，未知时禁用。 */
+    fun trunkStateLabel(trunkOpen: Boolean?): String = when (trunkOpen) {
+        true -> "后备箱开"
+        false -> "后备箱关"
         null -> "后备箱未知"
     }
 

@@ -12,9 +12,20 @@ import com.milan.b01.ui.icons.MilanIconKind
  */
 internal object WidgetIcons {
 
-    /** 与首页同一套"点下去会发生什么"语义：已上锁画开口锁，未上锁画闭合锁。 */
+    /**
+     * 锁画的是"车现在是什么样"，不是"按下去会发生什么"：已上锁画闭合锁，未上锁画开口锁。
+     *
+     * 0.4.12 之前是反的（已上锁画开口锁），桌面看上去和车况相反：点了"解锁"之后
+     * 锁反而画成闭合，用户以为没生效。
+     */
     fun lock(locked: Boolean?): MilanIconKind =
-        if (locked == true) MilanIconKind.Unlock else MilanIconKind.Lock
+        if (locked == false) MilanIconKind.Unlock else MilanIconKind.Lock
+
+    /**
+     * 锁的点亮规则与空调/后备箱不同：门锁是双态锁，上锁和解锁都是"用户刚设好的状态"，
+     * 只要车况里有锁止位就点亮成绿，只有"未知/在途"才压回去。
+     */
+    fun lockActive(locked: Boolean?): Boolean = locked != null
 
     /** 空调：首页用 Snowflake（映射到四花瓣风扇 `ic_tesla_climate`）。 */
     val climate: MilanIconKind = MilanIconKind.Snowflake

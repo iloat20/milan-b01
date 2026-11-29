@@ -3,7 +3,9 @@ package com.milan.b01.widget
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.icons.actionSurfaceImageRes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -16,11 +18,16 @@ import org.junit.Test
 class WidgetIconsTest {
 
     @Test
-    fun `widget kinds follow home quick actions`() {
-        // 首页 QuickControls.kt：已上锁 → Unlock；未上锁/未知 → Lock
-        assertEquals(MilanIconKind.Unlock, WidgetIcons.lock(true))
-        assertEquals(MilanIconKind.Lock, WidgetIcons.lock(false))
+    fun `widget lock icon follows vehicle state`() {
+        // 0.4.13：图标画车况而不是下一步动作 —— 已上锁 = 闭合锁，解锁 = 开口锁。
+        assertEquals(MilanIconKind.Lock, WidgetIcons.lock(true))
+        assertEquals(MilanIconKind.Unlock, WidgetIcons.lock(false))
+        // 状态未知时按闭合画（不把"不知道"画成"已解锁"），同时不点亮。
         assertEquals(MilanIconKind.Lock, WidgetIcons.lock(null))
+        // 两个方向都点亮，只有未知才不亮。
+        assertTrue(WidgetIcons.lockActive(true))
+        assertTrue(WidgetIcons.lockActive(false))
+        assertFalse(WidgetIcons.lockActive(null))
         // 首页空调固定 Snowflake
         assertEquals(MilanIconKind.Snowflake, WidgetIcons.climate)
         // 首页后备箱：打开 → Trunk，关闭/未知 → TrunkClosed

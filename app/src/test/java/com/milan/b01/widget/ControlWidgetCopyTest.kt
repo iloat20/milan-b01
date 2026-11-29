@@ -6,28 +6,31 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * 小组件文案的防回归：按钮只写“下一步动作”，状态只写“当前怎么样”。
+ * 小组件文案的防回归：格子只写“车现在怎么样”，命令标签单独走 `*CommandLabel`。
  *
- * 0.3.39 的 bug 就是两者混在一起：未上锁时按钮显示“上锁”，用户以为点完会变成上锁。
+ * 0.3.39 的 bug 是两者混在一起（未上锁时格子写“上锁”，用户以为点完会变成上锁）；
+ * 0.4.13 起图标也改成车况语义，文字与图标必须同时说车况，不能一个说状态一个说动作。
  */
 class ControlWidgetCopyTest {
 
     @Test
-    fun `unlocked shows lock action not lock status`() {
-        assertEquals("锁车", ControlWidgetCopy.lockActionLabel(false))
+    fun `unlocked shows unlocked state text and lock command`() {
+        // 0.4.13 起按钮文字画车况；动作只在点击时发出去，不再写在格子里。
+        assertEquals("未上锁", ControlWidgetCopy.lockStateLabel(false))
         assertEquals("上锁", ControlWidgetCopy.lockCommandLabel(false))
         assertEquals("未上锁", ControlWidgetCopy.statusText(locked = false))
     }
 
     @Test
-    fun `locked shows unlock action and locked status`() {
-        assertEquals("解锁", ControlWidgetCopy.lockActionLabel(true))
+    fun `locked shows locked state text and unlock command`() {
+        assertEquals("已上锁", ControlWidgetCopy.lockStateLabel(true))
+        assertEquals("解锁", ControlWidgetCopy.lockCommandLabel(true))
         assertEquals("已上锁", ControlWidgetCopy.statusText(locked = true))
     }
 
     @Test
     fun `unknown lock disables action`() {
-        assertEquals("门锁未知", ControlWidgetCopy.lockActionLabel(null))
+        assertEquals("门锁未知", ControlWidgetCopy.lockStateLabel(null))
         assertNull(ControlWidgetCopy.lockCommandLabel(null))
         assertEquals("未同步", ControlWidgetCopy.statusText())
     }
@@ -45,13 +48,20 @@ class ControlWidgetCopyTest {
     }
 
     @Test
-    fun `trunk action follows current trunk state`() {
-        assertEquals("关后备箱", ControlWidgetCopy.trunkActionLabel(true))
+    fun `trunk text follows current trunk state`() {
+        assertEquals("后备箱开", ControlWidgetCopy.trunkStateLabel(true))
         assertEquals("关后备箱", ControlWidgetCopy.trunkCommandLabel(true))
-        assertEquals("开后备箱", ControlWidgetCopy.trunkActionLabel(false))
+        assertEquals("后备箱关", ControlWidgetCopy.trunkStateLabel(false))
         assertEquals("开后备箱", ControlWidgetCopy.trunkCommandLabel(false))
-        assertEquals("后备箱未知", ControlWidgetCopy.trunkActionLabel(null))
+        assertEquals("后备箱未知", ControlWidgetCopy.trunkStateLabel(null))
         assertNull(ControlWidgetCopy.trunkCommandLabel(null))
+    }
+
+    @Test
+    fun `climate text follows ac state`() {
+        assertEquals("空调开", ControlWidgetCopy.climateStateLabel(true))
+        assertEquals("空调关", ControlWidgetCopy.climateStateLabel(false))
+        assertEquals("空调未知", ControlWidgetCopy.climateStateLabel(null))
     }
 
     @Test
