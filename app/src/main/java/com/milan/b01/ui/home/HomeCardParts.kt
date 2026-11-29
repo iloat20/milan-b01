@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.milan.b01.data.CarWindow
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
@@ -40,6 +41,44 @@ internal fun HomeCardHead(
         )
         trailing?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+        }
+    }
+}
+
+/**
+ * 四扇车窗逐个读数：左前 / 右前 / 左后 / 右后。
+ *
+ * 上面那格"车窗"只回答"有没有任意一扇开着"；这里回答"哪一扇、开多大"，
+ * 每个窗位只用自己的状态键与百分比键，缺哪个就写"未上报"，不用邻窗顶替。
+ */
+@Composable
+internal fun HomeWindowRow(windows: List<CarWindow>, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(HomeDensity.row)) {
+        windows.forEach { window ->
+            val accent = when {
+                window.closing -> MilanWarning
+                window.percent != null && window.percent > 0.0 -> MilanWarning
+                window.closed == true -> MilanWarning
+                window.closed == false || window.percent != null -> MilanText
+                else -> MilanTertiary
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    window.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MilanTertiary,
+                    maxLines = 1,
+                )
+                Text(
+                    window.stateLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = accent,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

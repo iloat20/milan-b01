@@ -12,6 +12,30 @@ import org.robolectric.RobolectricTestRunner
 class StatusMapperTest {
 
     @Test
+    fun `window states read each window separately`() {
+        val windows = StatusMapper.windowStates(
+            mapOf(
+                "driverWindowStatus" to "0",
+                "rightFrontWindowStatus" to "1",
+                "leftRearWindowPercent" to "30%",
+                "rightRearWindowStatus" to "closing",
+            ),
+        )
+
+        assertEquals(listOf("左前", "右前", "左后", "右后"), windows.map { it.label })
+        // 状态键 0 → 关；1 → 开
+        assertEquals("关", windows[0].stateLabel)
+        assertEquals("开", windows[1].stateLabel)
+        // 只有百分比时按百分比说；带 % 号也能解析
+        assertEquals("开 30%", windows[2].stateLabel)
+        assertEquals(30.0, windows[2].percent!!, 0.001)
+        // closing 是"正在关"的过渡态，不是"已经关好"
+        assertEquals("正在关", windows[3].stateLabel)
+        // 一个窗位都没有信号时不能凭空补"关"
+        assertEquals("未上报", StatusMapper.windowStates(emptyMap()).first().stateLabel)
+    }
+
+    @Test
     fun `interior temp tolerates unit suffixes and rejects placeholder values`() {
         fun temp(raw: String?): Double? = StatusMapper.map(
             vin = "V",

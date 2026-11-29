@@ -97,6 +97,9 @@ private fun BodyStateCard(status: VehicleStatus) {
                 modifier = Modifier.weight(1f),
             )
         }
+        // 逐窗读数：聚合那格只回答"有没有开着"，这里回答"哪一扇、开多大"。
+        Spacer(Modifier.height(HomeDensity.row))
+        HomeWindowRow(status.windows, modifier = Modifier.fillMaxWidth())
     }
 }
 

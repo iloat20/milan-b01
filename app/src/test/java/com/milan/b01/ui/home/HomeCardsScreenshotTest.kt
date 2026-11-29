@@ -137,6 +137,24 @@ class HomeCardsScreenshotTest {
     }
 
     @Test
+    @Config(qualifiers = "w360dp-h1000dp-mdpi")
+    fun `四窗逐位读数截图`() {
+        // 左前开 30%、右前全关、左后正在关、右后没信号：四种状态一屏看全。
+        val mixedWindows = status.copy(
+            signals = status.signals + mapOf(
+                "driverWindowStatus" to "1",
+                "leftFrontWindowPercent" to "30%",
+                "leftRearWindowStatus" to "closing",
+                "rightRearWindowStatus" to "",
+            ),
+        )
+        renderAndSave("home-windows-360dp.png") {
+            BodySection(status = mixedWindows, running = null, onControl = {})
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h1000dp-mdpi")
     fun `行驶数据与四轮胎压截图`() {
         renderAndSave("home-redesign-health-360dp.png") {
             VehicleFacts(status)

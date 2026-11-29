@@ -86,11 +86,38 @@ data class VehicleStatus(
     /** 车窗开合；未上报时为 null。 */
     val windowOpen: Boolean? get() = StatusMapper.windowOpen(signals)
 
+    /** 四扇车窗逐个读数：左前/右前/左后/右后。 */
+    val windows: List<CarWindow> get() = StatusMapper.windowStates(signals)
+
     /** 哨兵模式三态：信号缺失时为 null。 */
     val sentryOn: Boolean? get() = StatusMapper.sentryOn(signals)
 
     /** 充电相关状态文案，界面统一走这里。 */
     val chargeLabel: String get() = ChargeState.label(chargeState)
+}
+
+/**
+ * 单扇车窗的读数。
+ *
+ * `closed` 与 `percent` 都缺失时是"未上报"——不能因为整车聚合状态说"关着"就补一个"关"，
+ * 也不拿邻窗的百分比顶替。
+ */
+data class CarWindow(
+    val label: String,
+    val closed: Boolean?,
+    val percent: Double? = null,
+    val closing: Boolean = false,
+) {
+
+    /** 界面文案：过渡态 > 百分比 > 布尔 > 未上报；百分比比状态键更精确，优先用。 */
+    val stateLabel: String get() = when {
+        closing -> "正在关"
+        percent != null && percent > 0.0 -> "开 ${percent.toInt()}%"
+        percent != null -> "关"
+        closed == true -> "开"
+        closed == false -> "关"
+        else -> "未上报"
+    }
 }
 
 /** 把命名信号映射成车况快照。 */
@@ -236,6 +263,31 @@ object StatusMapper {
     }
 
     fun sentryOn(signals: Map<String, String>): Boolean? = bool01(signals["sentryMode"])
+
+    /**
+     * 四扇车窗的逐个读数。
+     *
+     * 聚合的 [windowOpen] 只回答"有没有任意一扇开着"，回答不了"哪一扇、开多大"；
+     * 状态键和百分比键在这里一一对应，缺失的窗位单独给 null，不用邻窗或整车状态顶替。
+     */
+    fun windowStates(signals: Map<String, String>): List<CarWindow> {
+        fun percent(key: String): Double? =
+            value(signals, key)?.removeSuffix("%")?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+
+        fun window(label: String, statusKey: String, percentKey: String) = CarWindow(
+            label = label,
+            closed = parseBool(value(signals, statusKey)),
+            percent = percent(percentKey),
+            closing = isClosing(value(signals, statusKey)),
+        )
+
+        return listOf(
+            window("左前", "driverWindowStatus", "leftFrontWindowPercent"),
+            window("右前", "rightFrontWindowStatus", "rightFrontWindowPercent"),
+            window("左后", "leftRearWindowStatus", "leftRearWindowPercent"),
+            window("右后", "rightRearWindowStatus", "rightRearWindowPercent"),
+        )
+    }
 
     /**
      * 这辆车到底有没有**完整**上报过车窗状态。
