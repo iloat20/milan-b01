@@ -32,6 +32,13 @@ interface ControlMirror {
     /** 已落库入队，但 Worker 还没被系统调度起来；[ttlMs] 必须与队列行剩余 TTL 一致。 */
     fun queue(label: String, vin: String, ttlMs: Long)
 
+    /**
+     * 点击即翻：只把展示层状态翻到 [label] 的目标一侧，不声明"已执行完成"。
+     *
+     * 失败/未确认的收口路径（[finish]、[markUncertain]、[markSentUnconfirmed]）必须清掉它。
+     */
+    fun preview(label: String, vin: String)
+
     /** 本进程内正在下发、等回执。 */
     fun begin(label: String, vin: String)
 

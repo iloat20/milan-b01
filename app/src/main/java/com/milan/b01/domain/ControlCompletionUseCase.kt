@@ -95,7 +95,10 @@ class ControlCompletionUseCase(
         allowed: Boolean,
     ) {
         queue.markUncertain(pendingId)
-        if (!allowed) return
+        if (!allowed) {
+            abandonMirror(vehicleId)
+            return
+        }
         events?.recordBestEffort(
             pendingId,
             vehicleId,
@@ -126,6 +129,9 @@ class ControlCompletionUseCase(
             )
             ignoreFailure { mirror.noteSuccess(label, vehicleId) }
             finish(null, vehicleId)
+        } else {
+            // 旧会话的请求：队列行已结案，镜像里那条"执行中/未上锁"也必须撤掉。
+            abandonMirror(vehicleId)
         }
         return ControlCompletionResult.Confirmed
     }
@@ -157,6 +163,8 @@ class ControlCompletionUseCase(
             // markSentUnconfirmed 清掉 pending 相位；再 finish 一次清结果文案并刷桌面，
             // 与 Worker 原来的收尾一致，不让首页残留“执行中”。
             finish(null, vehicleId)
+        } else {
+            abandonMirror(vehicleId)
         }
         return ControlCompletionResult.Unconfirmed(reason)
     }
@@ -244,6 +252,7 @@ class ControlCompletionUseCase(
         }
         if (!allowed) {
             queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
+            abandonMirror(vehicleId)
             return ControlCompletionResult.Ignored("会话已切换，本次控车未补发")
         }
 
@@ -275,6 +284,8 @@ class ControlCompletionUseCase(
                 atMs = issuedAtMs,
             )
             finish(message, vehicleId)
+        } else {
+            abandonMirror(vehicleId)
         }
         return ControlCompletionResult.Sent(message)
     }
@@ -282,6 +293,15 @@ class ControlCompletionUseCase(
     private suspend fun finish(message: String?, vehicleId: String, failed: Boolean = false) {
         ignoreFailure { mirror.finish(message, vehicleId, failed) }
         ignoreFailure { surfaceNotifier.refresh() }
+    }
+
+    /**
+     * 会话已切换：结果不能展示到新会话，但"执行中"与点击时的乐观状态必须撤掉——
+     * 否则新会话会一直显示旧车那条指令的"未上锁"，直到 TTL 过期。
+     * 用 failed = true 的 finish 且不带文案：一次清掉相位 + effect，不弹失败横幅。
+     */
+    private suspend fun abandonMirror(vehicleId: String) {
+        finish(null, vehicleId, failed = true)
     }
 }
 

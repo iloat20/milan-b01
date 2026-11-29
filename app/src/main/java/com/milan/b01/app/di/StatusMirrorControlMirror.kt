@@ -26,6 +26,8 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun begin(label: String, vin: String) = StatusMirror.beginControl(context, label, vin)
 
+    override fun preview(label: String, vin: String) = StatusMirror.previewControl(context, label, vin)
+
     override fun finish(message: String?, vin: String, failed: Boolean) =
         StatusMirror.finishControl(context, message, failed, vin)
 

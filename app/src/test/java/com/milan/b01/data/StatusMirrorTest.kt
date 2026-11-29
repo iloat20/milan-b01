@@ -121,6 +121,52 @@ class StatusMirrorTest {
     }
 
     @Test
+    fun `beginning a command flips the displayed state before any receipt arrives`() {
+        StatusMirror.write(
+            context,
+            StatusSnapshot(vin = "VIN-A", locked = true, trunkOpen = false, soc = 50, updatedAtMs = 1_000L),
+        )
+
+        // 点"解锁"那一刻（还没拿到任何回执）桌面就该显示"未上锁"。
+        StatusMirror.beginControl(context, "解锁", "VIN-A")
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+        // 但原始遥测没被改写，因果证据 / 裁决仍读真值。
+        assertEquals(true, StatusMirror.peekObserved(context)?.locked)
+        assertEquals(50, StatusMirror.peek(context)?.soc)
+        // 也不能把"开始下发"伪装成"控车完成时间"。
+        assertEquals(0L, StatusMirror.peek(context)?.lastControlAtMs ?: 0L)
+
+        StatusMirror.beginControl(context, "开后备箱", "VIN-A")
+        assertEquals(true, StatusMirror.peek(context)?.trunkOpen)
+        assertEquals(false, StatusMirror.peekObserved(context)?.trunkOpen)
+    }
+
+    @Test
+    fun `tap preview flips the state without any phase change`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+
+        StatusMirror.previewControl(context, "解锁", "VIN-A")
+
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals("解锁", StatusMirror.activeEffect(context, "VIN-A"))
+        assertEquals(0L, StatusMirror.peek(context)?.lastControlAtMs ?: 0L)
+    }
+
+    @Test
+    fun `failed command takes the optimistic flip back`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+        StatusMirror.beginControl(context, "解锁", "VIN-A")
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+
+        StatusMirror.finishControl(context, "操作密码不正确，请重新输入后再试。", failed = true, vin = "VIN-A")
+
+        // 失败后不能继续显示"未上锁"：车其实还锁着。
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+        assertNull(StatusMirror.activeEffect(context, "VIN-A"))
+        assertEquals("操作密码不正确，请重新输入后再试。", StatusMirror.peek(context)?.controlMessage)
+    }
+
+    @Test
     fun `new command clears the previous optimistic effect`() {
         StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
         StatusMirror.noteSuccess(context, "解锁", "VIN-A")

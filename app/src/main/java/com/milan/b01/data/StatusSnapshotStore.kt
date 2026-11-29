@@ -231,8 +231,18 @@ internal object StatusSnapshotStore {
         }
     }
 
-    private fun applyEffect(snapshot: StatusSnapshot, label: String): StatusSnapshot = when (label) {
-        "车窗通风", "车窗半开" -> snapshot.copy(windowOpen = true)
+    /**
+     * 这条指令是否会让展示层状态翻到目标一侧（即 [applyEffect] 里有映射）。
+     *
+     * 鸣笛、解锁充电枪这类没有可回读状态的指令不该留下 effect——它们翻不出任何字段，
+     * 只会让"待确认/已发送"的判定多背一个幽灵状态。
+     */
+    fun hasDisplayEffect(label: String): Boolean {
+        val probe = StatusSnapshot()
+        return applyEffect(probe, label) != probe
+    }
+
+    private fun applyEffect(snapshot: StatusSnapshot, label: String): StatusSnapshot = when (label) {        "车窗通风", "车窗半开" -> snapshot.copy(windowOpen = true)
         "车窗全关" -> snapshot.copy(windowOpen = false)
         "开哨兵" -> snapshot.copy(sentryOn = true)
         "关哨兵" -> snapshot.copy(sentryOn = false)

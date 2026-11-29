@@ -40,6 +40,10 @@ object StatusMirror {
     fun beginControl(context: Context, label: String, vin: String = "") =
         ControlPhaseStore.begin(context, label, vin)
 
+    /** 点击即翻：只改展示层 effect，不改控车完成时间与原始遥测。 */
+    fun previewControl(context: Context, label: String, vin: String = "") =
+        ControlPhaseStore.preview(context, label, vin)
+
     fun finishControl(context: Context, message: String?, failed: Boolean = false, vin: String = "") =
         ControlPhaseStore.finish(context, message, failed, vin)
 

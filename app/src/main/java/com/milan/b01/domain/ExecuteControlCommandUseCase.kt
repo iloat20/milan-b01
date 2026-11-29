@@ -161,6 +161,9 @@ class ExecuteControlCommandUseCase(
                     ttlMs = ControlCommandTtl.ttlMs(command.label),
                 )
             }
+            // 点击即翻：queue 那一步只写"已排队"文案，状态值还是旧的（已上锁）。
+            // 这里立刻把展示层翻到目标一侧（未上锁 / 后备箱未关），不必等 Worker 的 begin。
+            ignoreFailure { mirror.preview(command.label, vin) }
             backgroundTasks.enqueueControl(pendingId, command.label)
             ControlDecision.Accepted(command, pendingId)
         }

@@ -43,6 +43,7 @@ internal object ControlPhaseStore {
             )
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             // 新指令开始：上一条的乐观控制字段不能继续冒充本车当前状态。
+            // 本次指令的"点击即翻"由调用方在落库成功后调 [preview] 写入。
             remove(StatusMirrorKeys.KEY_EFFECT)
             remove(StatusMirrorKeys.KEY_EFFECT_AT)
             remove(StatusMirrorKeys.KEY_EFFECT_VIN)
@@ -50,6 +51,28 @@ internal object ControlPhaseStore {
             if (verifyLabel == null || verifyLabel == label || !verifyWaiting) {
                 ControlVerificationStore.clearFor(this, vin)
             }
+        }
+        StatusSnapshotStore.invalidate()
+    }
+
+    /**
+     * 点击瞬间的乐观预览：只写展示层 effect，把状态翻到指令的目标一侧
+     * （解锁→未上锁、开后备箱→后备箱未关）。
+     *
+     * 与 [noteSuccess] 的差别只有一个字段：不写 `LAST_CONTROL_AT`——那是"控车完成时间"，
+     * 还没拿到结果就改掉它，等于在桌面上伪造一次完成。原始遥测不受影响（[peekObserved]）。
+     * 失败/未确认收口时由 [finish]、[markUncertain]、[markSentUnconfirmed] 清掉这份 effect。
+     */
+    fun preview(context: Context, label: String, vin: String) {
+        val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
+        if (targetVin != vin) return preview(context, label, targetVin)
+        // 没有可展示目标态的指令（鸣笛、解锁充电枪）不写 effect：翻了也没字段可变。
+        if (!StatusSnapshotStore.hasDisplayEffect(label)) return
+        val prefs = StatusMirrorKeys.prefs(context)
+        prefs.edit {
+            putString(StatusMirrorKeys.KEY_EFFECT, label)
+            putLong(StatusMirrorKeys.KEY_EFFECT_AT, System.currentTimeMillis())
+            putString(StatusMirrorKeys.KEY_EFFECT_VIN, targetVin)
         }
         StatusSnapshotStore.invalidate()
     }
@@ -78,6 +101,15 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.KEY_EFFECT)
             remove(StatusMirrorKeys.KEY_EFFECT_AT)
             remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+            // 执行中就把展示值翻到指令的目标一侧：解锁→未上锁、开后备箱→后备箱未关。
+            // 这是"我们已经决定并开始执行"，不是"车已经回报"——所以只写 effect（展示层），
+            // 原始遥测与 preState 用的 peekObserved 完全不受影响。
+            // 成功时 [noteSuccess] 会刷新这份 effect，失败/不确定时由 [finish]/[markUncertain] 清掉。
+            if (StatusSnapshotStore.hasDisplayEffect(label)) {
+                putString(StatusMirrorKeys.KEY_EFFECT, label)
+                putLong(StatusMirrorKeys.KEY_EFFECT_AT, System.currentTimeMillis())
+                putString(StatusMirrorKeys.KEY_EFFECT_VIN, targetVin)
+            }
             if (verifyLabel == null || verifyLabel == label || !verifyWaiting) {
                 ControlVerificationStore.clearFor(this, vin)
             }
@@ -103,6 +135,13 @@ internal object ControlPhaseStore {
             } else {
                 putString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin), message)
                 putBoolean(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin), failed)
+            }
+            // 失败要把"执行中那一刻翻过去的状态"退回来：否则桌面会继续显示"未上锁"，
+            // 而车其实还锁着，直到 20 秒 effect 过期。成功（message 为空）保留 noteSuccess 写的 effect。
+            if (failed) {
+                remove(StatusMirrorKeys.KEY_EFFECT)
+                remove(StatusMirrorKeys.KEY_EFFECT_AT)
+                remove(StatusMirrorKeys.KEY_EFFECT_VIN)
             }
         }
         StatusSnapshotStore.invalidate()

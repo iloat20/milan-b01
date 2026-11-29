@@ -65,6 +65,7 @@ class ControlPreflightTest {
         override fun peekObserved(): StatusSnapshot? = snapshot
         override fun activeEffect(vin: String?): String? = null
         override fun queue(label: String, vin: String, ttlMs: Long) = Unit
+        override fun preview(label: String, vin: String) = Unit
         override fun begin(label: String, vin: String) = Unit
         override fun finish(message: String?, vin: String, failed: Boolean) = Unit
         override fun noteSuccess(label: String, vin: String) = Unit
