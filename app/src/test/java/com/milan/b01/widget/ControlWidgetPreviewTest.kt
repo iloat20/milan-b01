@@ -199,11 +199,11 @@ class ControlWidgetPreviewTest {
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 格子画车况：已上锁 = 闭合锁，未上锁 = 开口锁；两个方向都点亮成绿。
+                // 格子画车况：已上锁 = 闭合锁（灰），解锁 = 开口锁（绿）。
                 PreviewAction(
                     if (locked) R.drawable.ic_tesla_lock else R.drawable.ic_tesla_unlock,
                     if (locked) "已上锁" else "未上锁",
-                    active = true,
+                    active = !locked,
                 )
                 PreviewAction(
                     R.drawable.ic_tesla_climate,

@@ -24,8 +24,8 @@ class WidgetIconsTest {
         assertEquals(MilanIconKind.Unlock, WidgetIcons.lock(false))
         // 状态未知时按闭合画（不把"不知道"画成"已解锁"），同时不点亮。
         assertEquals(MilanIconKind.Lock, WidgetIcons.lock(null))
-        // 两个方向都点亮，只有未知才不亮。
-        assertTrue(WidgetIcons.lockActive(true))
+        // 闭锁是常态，灰；只有解锁（开口锁）这一侧点亮。
+        assertFalse(WidgetIcons.lockActive(true))
         assertTrue(WidgetIcons.lockActive(false))
         assertFalse(WidgetIcons.lockActive(null))
         // 首页空调固定 Snowflake

@@ -248,8 +248,8 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                     command = lockCommand,
                     label = ControlWidgetCopy.lockStateLabel(locked),
                     enabled = actionsEnabled && lockCommand != null,
-                    // 形状跟着车况：已上锁画闭合锁、解锁画开口锁；两个方向都点亮成绿，
-                    // 只有状态未知或在途（actionsEnabled=false）时才压灰。
+                    // 形状跟着车况：已上锁画闭合锁（灰）、解锁画开口锁（绿）；
+                    // 未知或在途（actionsEnabled=false）时压暗。
                     active = WidgetIcons.lockActive(locked),
                 )
                 Spacer(GlanceModifier.defaultWeight())

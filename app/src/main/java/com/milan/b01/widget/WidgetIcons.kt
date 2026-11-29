@@ -22,10 +22,10 @@ internal object WidgetIcons {
         if (locked == false) MilanIconKind.Unlock else MilanIconKind.Lock
 
     /**
-     * 锁的点亮规则与空调/后备箱不同：门锁是双态锁，上锁和解锁都是"用户刚设好的状态"，
-     * 只要车况里有锁止位就点亮成绿，只有"未知/在途"才压回去。
+     * 点亮只认"开口锁"这一侧：闭锁是常态（灰），解锁才是刚生效的动作（绿）。
+     * 未知同样灰，避免把"没上报"画成"已解锁"。
      */
-    fun lockActive(locked: Boolean?): Boolean = locked != null
+    fun lockActive(locked: Boolean?): Boolean = locked == false
 
     /** 空调：首页用 Snowflake（映射到四花瓣风扇 `ic_tesla_climate`）。 */
     val climate: MilanIconKind = MilanIconKind.Snowflake
