@@ -31,6 +31,40 @@ class ControlAdjudicationTest {
     }
 
     @Test
+    fun `defrost reads windshieldDefrost not acSwitch`() {
+        // 空调在跑但没开除霜：除霜不能算成功——两个是不同的事实。
+        assertEquals(
+            ControlVerdict.MISMATCH,
+            ControlAdjudication.verdict(
+                "前挡除霜",
+                car(signals = mapOf("acSwitch" to "1", "windshieldDefrost" to "0")),
+            ),
+        )
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("前挡除霜", car(signals = mapOf("windshieldDefrost" to "1"))),
+        )
+        // 只有 acSwitch、没有除霜位：没有证据，不能推断。
+        assertEquals(
+            ControlVerdict.UNOBSERVABLE,
+            ControlAdjudication.verdict("前挡除霜", car(signals = mapOf("acSwitch" to "1"))),
+        )
+    }
+
+    @Test
+    fun `air refresh is judged by acSwitch only`() {
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("换气除味", car(signals = mapOf("acSwitch" to "1"))),
+        )
+        assertEquals(
+            ControlVerdict.MISMATCH,
+            ControlAdjudication.verdict("换气除味", car(signals = mapOf("acSwitch" to "0"))),
+        )
+        assertEquals(ControlVerdict.UNOBSERVABLE, ControlAdjudication.verdict("换气除味", car()))
+    }
+
+    @Test
     fun `charging commands read chargeState not the charging flag`() {
         // 1 = 充电中；2 = 已充满，两者对"开始充电"分别是成功与失败。
         assertEquals(

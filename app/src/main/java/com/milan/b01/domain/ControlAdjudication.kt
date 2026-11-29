@@ -76,7 +76,12 @@ object ControlAdjudication {
 
             // 精确设定空调会开启空调；温度/风量本身不参与“执行与否”的裁决。
             "开空调", "极速降温", "极速升温", "极速通风" -> ac(status, expected = true)
+            "换气除味" -> ac(status, expected = true)
             "关空调" -> ac(status, expected = false)
+
+            // 除霜有独立回读位：只看 `windshieldDefrost`，不用 acSwitch 代替——
+            // 空调开着但没开除霜，两者是不同的事实。
+            "前挡除霜" -> defrost(status, expected = true)
 
             "开后备箱" -> trunk(status, expected = true)
             "关后备箱" -> trunk(status, expected = false)
@@ -208,6 +213,9 @@ object ControlAdjudication {
 
     private fun trunk(status: VehicleStatus, expected: Boolean): ControlVerdict =
         compare(StatusMapper.trunkOpen(status.signals), expected)
+
+    private fun defrost(status: VehicleStatus, expected: Boolean): ControlVerdict =
+        compare(StatusMapper.parseBool(status.signals["windshieldDefrost"]), expected)
 
     private fun sentry(status: VehicleStatus, expected: Boolean): ControlVerdict =
         compare(status.sentryOn, expected)

@@ -82,8 +82,7 @@ data class VehicleStatus(
     /** 仅 state=1 视为充电中；2/4/6 是等价于"已停止"的中间态。 */
     val isCharging: Boolean get() = chargeState == ChargeState.CHARGING
 
-    /** 车窗是否开启：状态键或百分比信号任一为准。 */
-    /** 车窗开合；未上报时为 null。 */
+    /** 车窗开合；状态键或百分比信号任一为准，未上报时为 null。 */
     val windowOpen: Boolean? get() = StatusMapper.windowOpen(signals)
 
     /** 四扇车窗逐个读数：左前/右前/左后/右后。 */
@@ -99,8 +98,7 @@ data class VehicleStatus(
 /**
  * 单扇车窗的读数。
  *
- * `closed` 与 `percent` 都缺失时是"未上报"——不能因为整车聚合状态说"关着"就补一个"关"，
- * 也不拿邻窗的百分比顶替。
+ * `closed` 与 `percent` 都缺失时是"未上报"：不因整车聚合说"关着"就补"关"，也不拿邻窗百分比顶替。
  */
 data class CarWindow(
     val label: String,
@@ -187,14 +185,8 @@ object StatusMapper {
     private fun bool01(raw: String?): Boolean? = parseBool(raw)
 
     /**
-     * 用本地镜像拼一份"能立刻画出来"的车况。
-     *
-     * 首页冷启动要两次网络往返（车辆列表 → 车况），这段时间界面只剩骨架屏。
-     * 镜像里已经有用户最关心的 SOC/续航/门锁/空调/后备箱/车窗，先按它渲染，
-     * 网络回来后再用真实快照替换：数字可能短暂是上一次的，但页面与控车按钮立刻可用。
-     *
-     * 快照里能存的明细（SOC/续航/门锁/空调/后备箱/车窗/胎压/车内温度/档位/总里程/充电余时/
-     * 速度/经纬度）全部还原，首帧就显示上一轮的真实数字；网络回来后再校准。
+     * 用本地镜像拼一份"能立刻画出来"的车况：冷启动要两次网络往返，先用上次快照渲染，
+     * 网络回来后再校准；缺字段保持 null，不补默认值（补了就成假遥测）。
      */
     fun fromSnapshot(snapshot: StatusSnapshot, vin: String): VehicleStatus = VehicleStatus(
         vin = vin,
@@ -386,6 +378,9 @@ object StatusMapper {
             "开哨兵" -> mapOf("sentryMode" to "1")
             "关哨兵" -> mapOf("sentryMode" to "0")
             "开空调", "极速降温", "极速升温", "极速通风" -> mapOf("acSwitch" to "1")
+            // 除霜/除味都能确认空调被拉起；除霜还额外点亮独立回读位，除味则把循环切到外循环。
+            "前挡除霜" -> mapOf("acSwitch" to "1", "windshieldDefrost" to "1", "acAirVolume" to "5")
+            "换气除味" -> mapOf("acSwitch" to "1", "recirculationMode" to "0", "climateMode" to "0")
             "关空调" -> mapOf("acSwitch" to "0")
             "开后备箱" -> mapOf("bbcmBackDoorStatus" to "1")
             "关后备箱" -> mapOf("bbcmBackDoorStatus" to "0")

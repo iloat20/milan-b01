@@ -20,6 +20,7 @@ import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanWarningText
 import java.util.Locale
 import com.milan.b01.ui.theme.MilanText
 
@@ -30,6 +31,12 @@ import com.milan.b01.ui.theme.MilanText
 @Composable
 internal fun TyreSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
     val summary = tyreHealthSummary(status)
+    val alertCount = listOf(
+        "leftFrontTirePressureState",
+        "rightFrontTirePressureState",
+        "leftRearTirePressureState",
+        "rightRearTirePressureState",
+    ).count { tyreAlertLabel(status.signals[it]) != null }
     Column(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             MilanCardIcon(MilanIconKind.Tire, size = 13.dp, tint = MilanTertiary)
@@ -40,9 +47,15 @@ internal fun TyreSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
                 color = MilanTertiary,
                 modifier = Modifier.weight(1f),
             )
-            // 4/4 是数据完整度，不是健康结论；完整时不占一行，缺项时才提示。
-            if (summary != "4/4 已上报") {
-                Text(
+            // 告警位优先：车端说欠压/过压就该报警，而不是继续数“几项已上报”。
+            when {
+                alertCount > 0 -> Text(
+                    "$alertCount 轮告警",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MilanWarningText,
+                )
+                // 4/4 是数据完整度，不是健康结论；完整时不占一行，缺项时才提示。
+                summary != "4/4 已上报" -> Text(
                     summary,
                     style = MaterialTheme.typography.labelSmall,
                     color = MilanTertiary,
@@ -51,16 +64,36 @@ internal fun TyreSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(7.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(HomeDensity.row)) {
-            TyreReadout("左前", status.tyrePressures.getOrNull(0), Modifier.weight(1f))
-            TyreReadout("右前", status.tyrePressures.getOrNull(1), Modifier.weight(1f))
-            TyreReadout("左后", status.tyrePressures.getOrNull(2), Modifier.weight(1f))
-            TyreReadout("右后", status.tyrePressures.getOrNull(3), Modifier.weight(1f))
+            TyreReadout(
+                "左前",
+                status.tyrePressures.getOrNull(0),
+                tyreAlertLabel(status.signals["leftFrontTirePressureState"]),
+                Modifier.weight(1f),
+            )
+            TyreReadout(
+                "右前",
+                status.tyrePressures.getOrNull(1),
+                tyreAlertLabel(status.signals["rightFrontTirePressureState"]),
+                Modifier.weight(1f),
+            )
+            TyreReadout(
+                "左后",
+                status.tyrePressures.getOrNull(2),
+                tyreAlertLabel(status.signals["leftRearTirePressureState"]),
+                Modifier.weight(1f),
+            )
+            TyreReadout(
+                "右后",
+                status.tyrePressures.getOrNull(3),
+                tyreAlertLabel(status.signals["rightRearTirePressureState"]),
+                Modifier.weight(1f),
+            )
         }
     }
 }
 
 @Composable
-private fun TyreReadout(label: String, raw: Double?, modifier: Modifier = Modifier) {
+private fun TyreReadout(label: String, raw: Double?, alert: String?, modifier: Modifier = Modifier) {
     val pressure = StatusMapper.normalisePressure(raw)
     Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
@@ -70,7 +103,11 @@ private fun TyreReadout(label: String, raw: Double?, modifier: Modifier = Modifi
                 pressure?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
                 style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                 fontWeight = FontWeight.Medium,
-                color = if (pressure != null) MilanText else MilanTertiary,
+                color = when {
+                    alert != null -> MilanWarningText
+                    pressure != null -> MilanText
+                    else -> MilanTertiary
+                },
             )
             if (pressure != null) {
                 Text(
@@ -80,6 +117,14 @@ private fun TyreReadout(label: String, raw: Double?, modifier: Modifier = Modifi
                     modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
                 )
             }
+        }
+        // 告警来自车端胎压状态位（0 正常/1 欠压/2 过压），不是本地阈值推断。
+        if (alert != null) {
+            Text(
+                alert,
+                style = MaterialTheme.typography.labelSmall,
+                color = MilanWarningText,
+            )
         }
     }
 }

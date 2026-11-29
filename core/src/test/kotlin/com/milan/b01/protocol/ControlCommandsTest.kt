@@ -27,6 +27,27 @@ class ControlCommandsTest {
     }
 
     @Test
+    fun `defrost and air refresh stay on the air conditioning cmdid`() {
+        val defrost = ControlCommands.byLabel("前挡除霜")!!
+        val refresh = ControlCommands.byLabel("换气除味")!!
+
+        assertEquals("170", defrost.id)
+        assertEquals("170", refresh.id)
+        // 官方矩阵：除霜 = 制冷 + 外循环 + 风量 5 + 只吹前风挡。
+        assertEquals(
+            """{"operate":"manual","temperature":"24","windlevel":"5","mode":"cold","circle":"out","wshld":"1","position":"wshld"}""",
+            defrost.state,
+        )
+        // 除味 = 不强制冷热 + 外循环 + 最大风 + 全出风口。
+        assertEquals(
+            """{"operate":"manual","temperature":"24","windlevel":"7","mode":"nohotcold","circle":"out","wshld":"0","position":"all"}""",
+            refresh.state,
+        )
+        assertFalse(defrost.momentary)
+        assertFalse(refresh.momentary)
+    }
+
+    @Test
     fun `window command offers close vent and half open but no full open`() {
         val close = ControlCommands.byLabel("车窗全关")!!
         val vent = ControlCommands.byLabel("车窗通风")!!

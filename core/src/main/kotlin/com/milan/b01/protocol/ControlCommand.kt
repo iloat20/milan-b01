@@ -34,6 +34,14 @@ object ControlCommands {
     private const val QUICK_VENT_STATE =
         """{"operate":"manual","temperature":"24","windlevel":"7","mode":"nohotcold","circle":"out","wshld":"0","position":"all"}"""
 
+    /** 前挡除霜：官方矩阵口径——制冷 + 外循环 + 风量 5 档，出风只吹前风挡。 */
+    private const val DEFROST_STATE =
+        """{"operate":"manual","temperature":"24","windlevel":"5","mode":"cold","circle":"out","wshld":"1","position":"wshld"}"""
+
+    /** 换气除味：官方矩阵的 deodorize——不强制冷热、外循环、最大风，全出风口。 */
+    private const val AIR_REFRESH_STATE =
+        """{"operate":"manual","temperature":"24","windlevel":"7","mode":"nohotcold","circle":"out","wshld":"0","position":"all"}"""
+
     val ALL: List<ControlCommand> = listOf(
         ControlCommand("110", """{"value":"lock"}""", "上锁"),
         ControlCommand("110", """{"value":"unlock"}""", "解锁"),
@@ -49,6 +57,9 @@ object ControlCommands {
         ControlCommand("170", QUICK_COOL_STATE, "极速降温"),
         ControlCommand("170", QUICK_HEAT_STATE, "极速升温"),
         ControlCommand("170", QUICK_VENT_STATE, "极速通风"),
+        // 两条具名组合，仍是 cmdId=170：除霜有 `windshieldDefrost` 可回读，除味只能靠 acSwitch/外循环近似裁决。
+        ControlCommand("170", DEFROST_STATE, "前挡除霜"),
+        ControlCommand("170", AIR_REFRESH_STATE, "换气除味"),
         ControlCommand("400", """{"operation":"on"}""", "开哨兵"),
         ControlCommand("400", """{"operation":"off"}""", "关哨兵"),
         ControlCommand("193", """{"value":"start"}""", "开始充电"),

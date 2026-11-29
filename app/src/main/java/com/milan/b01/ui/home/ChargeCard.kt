@@ -14,6 +14,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,6 +127,16 @@ internal fun ChargeCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = if (status.isCharging) MilanSuccessText else MilanSecondary,
                 )
+                // 快/慢充、插枪、充满、健康充电：都是官方独立信号位，缺键就不显示这一行。
+                val tags = remember(status.signals) { chargeTags(status) }
+                if (tags.isNotEmpty()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        tags.joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MilanTertiary,
+                    )
+                }
             }
             if (status.rangeKm != null) {
                 Column(horizontalAlignment = Alignment.End) {

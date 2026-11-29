@@ -236,7 +236,7 @@ internal object StatusSnapshotStore {
         "车窗全关" -> snapshot.copy(windowOpen = false)
         "开哨兵" -> snapshot.copy(sentryOn = true)
         "关哨兵" -> snapshot.copy(sentryOn = false)
-        "开空调", "极速降温", "极速升温", "极速通风" -> snapshot.copy(acOn = true)
+        "开空调", "极速降温", "极速升温", "极速通风", "前挡除霜", "换气除味" -> snapshot.copy(acOn = true)
         "关空调" -> snapshot.copy(acOn = false)
         "开后备箱" -> snapshot.copy(trunkOpen = true)
         "关后备箱" -> snapshot.copy(trunkOpen = false)

@@ -8,7 +8,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -19,7 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,12 +36,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
-import com.milan.b01.protocol.ControlCommand
-import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
-import com.milan.b01.ui.components.MilanCircleAction
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
@@ -58,12 +52,13 @@ import com.milan.b01.ui.theme.MilanWarningText
 import com.milan.b01.ui.theme.MilanTextSize
 
 /**
- * 首页基础卡片（状态 Hero、徽章、空调、原始信号）。
+ * 首页基础卡片（状态 Hero、徽章、原始信号）。
  *
  * 车身与充电已经拆到 [BodyCards.kt]/[ChargeCard.kt] 的"状态卡 + 控制卡"；
- * 快捷动作在 `QuickControls.kt`，车辆数据在 `DriveCards.kt`；
+ * 空调拆到 [ClimateCard.kt]，快捷动作在 `QuickControls.kt`，车辆数据在 `DriveCards.kt`；
  * 这里只保留页面骨架直接依赖的基础模块，避免 HomeCards 继续膨胀。
  */
+
 @Composable
 internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = false) {
     val soc = status.soc
@@ -202,134 +197,6 @@ internal fun HeroBadge(
     }
 }
 
-
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-internal fun ClimateCard(
-    status: VehicleStatus,
-    running: String?,
-    onControl: (ControlCommand) -> Unit,
-) {
-    val on = acOn(status)
-    val setTemp = acTemp(status)
-    val climate = remember(status.signals) { StatusMapper.climate(status.signals) }
-    var showClimateDialog by remember { mutableStateOf(false) }
-    MilanCard(padding = HomeDensity.card) {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        // 没上报设定温度时不能编一个 24°C：用户会据此以为空调真设在 24 度。
-                        setTemp?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Value),
-                        color = if (on == true) MilanText else MilanSecondary,
-                    )
-                    Text(
-                        "°C",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MilanTertiary,
-                        modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
-                    )
-                }
-                Text("空调设定温度", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    when (on) {
-                        true -> "空调运行中"
-                        false -> "空调已关闭"
-                        null -> "空调状态未知"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (on == true) MilanText else MilanSecondary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    status.insideTempC?.let { "车内 ${it.toInt()}°C" } ?: "车内温度 未上报",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MilanTertiary,
-                )
-                if (on == true) {
-                    climate.line?.let {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MilanTertiary,
-                        )
-                    }
-                }
-                if (climate.defrost == true) {
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "前风挡除霜中",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MilanWarningText,
-                    )
-                }
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        // 四个空调动作统一 2×2 等大：之前"开空调"整行通栏、极速三个挤三列，
-        // 既大小不一，第四个按钮还会单独落单占一行。文案最长的「极速降温」决定列宽。
-        // 状态未知时不要猜成“关着”：磁贴路径已经明确拒绝这种猜测，首页必须一致。
-        val acCommand = when (on) {
-            true -> ControlCommands.byLabel("关空调")
-            false -> ControlCommands.byLabel("开空调")
-            null -> null
-        }
-        val quickCommands = listOf("极速降温", "极速升温", "极速通风")
-            .mapNotNull { ControlCommands.byLabel(it) }
-        val tiles = buildList {
-            acCommand?.let { add(it) }
-            addAll(quickCommands)
-        }
-        // 四个动作做成特斯拉式圆形键：图标在上、动作名在下，状态落在圆底而不是按钮文字上。
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            tiles.forEach { command ->
-                val isToggle = command == acCommand
-                MilanCircleAction(
-                    label = command.label,
-                    icon = when (command.label) {
-                        "关空调", "开空调" -> MilanIconKind.Power
-                        "极速降温" -> MilanIconKind.Snowflake
-                        "极速升温" -> MilanIconKind.Thermo
-                        else -> MilanIconKind.Window
-                    },
-                    busy = running == command.label,
-                    enabled = running == null,
-                    active = if (isToggle) on == true else false,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onControl(command) },
-                )
-            }
-        }
-        // 精确设定是 0.9.5 里最有价值的一条：MILAN 过去只能在 24°C 和极速三档之间二选一。
-        TextButton(
-            onClick = { showClimateDialog = true },
-            enabled = running == null,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(
-                "调节温度与风量",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (running == null) MilanSecondary else MilanTertiary,
-            )
-            Spacer(Modifier.width(4.dp))
-            MilanIcon(MilanIconKind.Chevron, size = 12.dp, tint = MilanTertiary)
-        }
-    }
-    if (showClimateDialog) {
-        ClimateControlDialog(
-            climate = climate,
-            onDismiss = { showClimateDialog = false },
-            onConfirm = { command ->
-                showClimateDialog = false
-                onControl(command)
-            },
-        )
-    }
-}
 
 /** 原始信号只做核对入口：不在这里重复解释，避免和上方卡片争夺视觉层级。 */
 @Composable
