@@ -16,11 +16,22 @@ import com.milan.b01.data.VehicleRepository
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/**
+ * "刚进入执行中"的那次补画：进程级、单例、不占控车关键路径。
+ *
+ * 单独放一个 scope 而不是每次 new 一个：一条指令只补画一次，但每个 UseCase 实例都会
+ * 被首页/小组件/磁贴各拿一份，逐实例建 scope 等于多攒几个永不被取消的 Job。
+ */
+private val phaseRepaintScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /** 入队结果：小组件/磁贴只需要知道"接没接受"，不需要等回执。 */
 sealed interface ControlDecision {
@@ -319,6 +330,10 @@ class ExecuteControlCommandUseCase(
         // UI 镜像失败不该阻断控车；真正的终态以队列行为准。
         try {
             mirror.begin(command.label, vehicle.vin)
+            // 已经进入"执行中"：立刻补画一次桌面，让小组件从"已排队"翻成"执行中"。
+            // 这里**不 await**：一次 Glance 重绘 100–300ms，等了就等于给下发本身加延迟；
+            // 失败也只是这一帧没画，回执之后的那次重绘会补上。
+            phaseRepaintScope.launch { ignoreFailure { surfaceNotifier.refresh() } }
         } catch (_: Exception) {
             // 镜像只是展示层缓存；写失败时保持队列 RUNNING，后续回执仍会写终态。
         }

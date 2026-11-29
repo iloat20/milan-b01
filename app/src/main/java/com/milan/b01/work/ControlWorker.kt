@@ -16,11 +16,18 @@ import com.milan.b01.domain.ControlPreState
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** 相位补画的进程级 scope：只为"执行中"那一帧服务，不参与任何结果判断。 */
+private val repaintScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * 磁贴与小组件触发的一次性控车任务。
@@ -252,7 +259,9 @@ class ControlWorker(
                 // 这里的 UI 刷新也在 try 内：它失败/被取消时行已经 RUNNING，不能让它裸奔。
                 // UI 镜像失败不能阻断下发；它只是展示层，真正的结果以队列行为准。
                 ignoreFailure { app.controlMirror.begin(command.label, row.vehicleId) }
-                ignoreFailure { app.surfaceNotifier.refresh() }
+                // "执行中"这一帧交给后台画，不 await：一次 Glance 重绘 100–300ms，
+                // 等它画完再发 HTTP，等于让每一次控车都慢一截（与 ControlRunService 同一规则）。
+                repaintScope.launch { ignoreFailure { app.surfaceNotifier.refresh() } }
 
                 // 发送前已经重算并随 markRunning 落库；这里不能再拿入队时的旧值。
                 val receipt = app.vehicles.sendControl(

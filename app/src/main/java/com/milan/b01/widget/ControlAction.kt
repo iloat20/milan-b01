@@ -30,10 +30,13 @@ class ControlAction : ActionCallback {
             val decision = AppUseCases.of(context).executeControl.enqueue(command)
             // 只有真的接下了才重绘：被忽略时界面保持原样，避免闪一下"执行中"又回去。
             if (decision is ControlDecision.Accepted) {
-                ControlWidget().updateAll(context)
-                // 入队后立刻在本进程跑一次：WorkManager 在待机/配额受限时可能压几分钟，
-                // 桌面就会一直停在"已排队"。前台服务只 claim 这行，不会和 Worker 下发两遍。
+                // 顺序很重要：先把指令发出去，再画桌面。
+                // 以前是先 updateAll 再起服务，一次 Glance 重绘（100–300ms）被白白加在
+                // 每一次控车的前面——桌面等得越久，车动得越晚。重绘读的是落库后的状态，
+                // 放到后面不会画错，只是把"按下按钮 → 开始下发"之间的延迟砍掉。
+                // 前台服务只 claim 这行，不会和 Worker 下发两遍。
                 ControlRunService.start(context, decision.pendingId, command.label)
+                ControlWidget().updateAll(context)
             }
         } catch (e: CancellationException) {
             throw e
