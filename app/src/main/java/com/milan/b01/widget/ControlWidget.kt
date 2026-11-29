@@ -94,7 +94,10 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
     @Composable
     private fun Content() {
         val context = LocalContext.current
-        val snapshot = StatusMirror.peek(context)
+        // 镜像坏了不能让整块小组件掉进 widget_error：读失败按“没有车况”画，至少保持可点与可读。
+        val snapshot = runCatching { StatusMirror.peek(context) }
+            .onFailure { Log.e("Milan", "widget snapshot read failed", it) }
+            .getOrNull()
         val locked = snapshot?.locked
         val trunkOpen = snapshot?.trunkOpen
         val pending = snapshot?.pendingLabel
@@ -419,10 +422,7 @@ internal object ControlWidgetCopy {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
-    /**
-     * 状态行只回答“车现在怎么样”，优先级从“正在执行”到“最近一次车况”。
-     * 状态行只有一行位置，长文案只保留到第一个冒号前，避免把续航或更新时间挤掉。
-     */
+    /** 状态行只有一行位置：先答“正在执行”，再答“车现在怎么样”，长文案只到冒号前。 */
     fun statusText(
         pending: String? = null,
         queued: String? = null,

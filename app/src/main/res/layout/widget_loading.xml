@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 0.4.15：首次绑定/装完包还没渲染出第一帧时的占位。原来用 Glance 默认 loading 布局，
+     桌面看起来就是一块空白；这里给一句人话，至少能和“加载失败”区分开。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#FF101215"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="16dp"
+    tools:ignore="Overdraw">
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:text="@string/control_widget_loading"
+        android:textColor="#FFB4BAC4"
+        android:textSize="12sp" />
+</LinearLayout>
