@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 0.4.15：updatePeriodMillis 原来为 0，意味着只有 App 自己推送时才刷新；装完新包没打开 App
-     就一直是 initialLayout 的加载占位。给系统一个 30 分钟周期（框架下限），桌面至少能自己重渲染一次。 -->
+<!-- updatePeriodMillis 固定为 0：桌面只在 App 主动推送时重画（控车后、车况刷新、开机/覆盖安装、回前台）。
+     0.4.15 曾设成 30 分钟让启动器自己重绘，用户明确不要——周期重绘是白烧电量，0.4.16 撤回。 -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:description="@string/control_widget_description"
@@ -11,5 +11,5 @@
     tools:targetApi="31"
     android:targetCellWidth="4"
     android:targetCellHeight="2"
-    android:updatePeriodMillis="1800000"
+    android:updatePeriodMillis="0"
     android:widgetCategory="home_screen" />
