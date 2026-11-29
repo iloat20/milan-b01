@@ -3,6 +3,8 @@
     <string name="app_name">MILAN</string>
     <string name="control_widget_description">MILAN 快捷控制：上锁、解锁、空调</string>
     <string name="control_widget_label">MILAN 快捷控制</string>
+    <string name="control_widget_large_description">MILAN 控车面板：锁、空调、车窗、后备箱、充电、寻车</string>
+    <string name="control_widget_large_label">MILAN 控车面板</string>
     <string name="control_widget_error">小组件加载失败\n点开 MILAN 后重试</string>
     <string name="control_widget_loading">小组件加载中…\n点开 MILAN 立即刷新</string>
 </resources>

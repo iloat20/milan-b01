@@ -82,10 +82,10 @@ internal fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Lock -> R.drawable.ic_tesla_lock
     MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
     // 后备箱回到 0.3.99 那一版线稿（`ic_action_trunk`，开/合共用）：0.4.8–0.4.10 的双态
-    // 车侧车模 24dp 下像“一辆车”，用户明确要求改回原来的，小组件跟着首页同一份。
-    // 车身卡仍用 ic_tesla_trunk 行李箱 glyph。
+    // 车侧车模 24dp 下像“一辆车”；车身卡仍用 ic_tesla_trunk 行李箱 glyph。
     MilanIconKind.Trunk -> R.drawable.ic_action_trunk
     MilanIconKind.TrunkClosed -> R.drawable.ic_action_trunk
+    MilanIconKind.Window -> R.drawable.ic_tesla_window
     MilanIconKind.Snowflake -> R.drawable.ic_tesla_climate
     MilanIconKind.Bolt -> R.drawable.ic_tesla_bolt
     MilanIconKind.Shield -> R.drawable.ic_tesla_sentry
