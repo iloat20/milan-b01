@@ -12,6 +12,7 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import com.milan.b01.R
 import com.milan.b01.app.MainActivity
+import com.milan.b01.app.ControlRunService
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlDecision
 import com.milan.b01.util.AppScopes
@@ -79,6 +80,8 @@ class LockTileService : TileService() {
                 // 去重、落库、入队都在 UseCase 里：与小组件、首页共用同一条规则。
                 val decision = AppUseCases.of(this@LockTileService).executeControl.enqueue(command)
                 if (decision is ControlDecision.Accepted) {
+                    // 背景入口：入队后立刻起一次短时前台服务跑掉，别让磁贴停在"已排队"。
+                    ControlRunService.start(this@LockTileService, decision.pendingId, command.label)
                     refresh(this@LockTileService)
                 } else {
                     // 被忽略（已有指令在途/未登录）：撤掉刚才的乐观文案。

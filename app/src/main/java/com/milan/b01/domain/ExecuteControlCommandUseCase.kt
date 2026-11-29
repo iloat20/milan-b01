@@ -3,7 +3,9 @@ package com.milan.b01.domain
 import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
+import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlReceipt
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
@@ -231,6 +233,89 @@ class ExecuteControlCommandUseCase(
         }
         earlyOutcome?.let { return it }
 
+        return sendClaimed(
+            pendingId = pendingId,
+            vehicle = vehicle,
+            command = command,
+            password = password,
+            preState = preState,
+            fence = sessionFence,
+            issuedAtMs = issuedAtMs,
+        )
+    }
+
+    /**
+     * 系统入口（小组件/磁贴）入队后的"立刻跑一次"。
+     *
+     * 背景进程里点一下小组件，WorkManager 的 Work 可能被待机/配额压几分钟，
+     * 桌面就一直停在"已排队"，用户会以为没点上。这里抢占**已经落库的 PENDING 行**，
+     * 在本进程里直接发送：只 claim 不新建，所以不会和 Worker 下发两遍。
+     *
+     * @return [ControlOutcome.Ignored] 表示这行已被 Worker 拿走或会话已变，交给原链路收尾。
+     */
+    suspend fun runQueued(pendingId: Long, command: ControlCommand): ControlOutcome {
+        val row = queue.find(pendingId) ?: return ControlOutcome.Ignored("指令已结束")
+        if (row.status != ControlQueueStatus.PENDING || row.commandType != command.label) {
+            return ControlOutcome.Ignored("已被另一入口接管")
+        }
+        val stored = try {
+            session.session.first()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: return ControlOutcome.Ignored("登录已失效，请打开 App")
+        if (stored.selectedVin != row.vehicleId) {
+            return ControlOutcome.Ignored("车辆已切换，请重新操作")
+        }
+        if (queue.sessionEpoch(pendingId) != stored.sessionEpoch) {
+            return ControlOutcome.Ignored("登录状态已变化，请重新操作")
+        }
+        val password = savedPassword()
+            ?: return abandon(pendingId, row.vehicleId, "还没设置操作密码，打开 MILAN 设置后再试")
+        // 车直接从会话里拼：小组件回调里再走一次车辆列表接口要多一个往返，还会把延迟叠在本就急的动作上。
+        val vehicle = Vehicle(stored.selectedVin, stored.selectedCarType, stored.selectedNickname)
+        val issuedAtMs = System.currentTimeMillis()
+        if (!queue.markRunning(pendingId, issuedAtMs, row.preState)) {
+            return ControlOutcome.Ignored("已被另一入口接管")
+        }
+        return sendClaimed(
+            pendingId = pendingId,
+            vehicle = vehicle,
+            command = command,
+            password = password,
+            preState = row.preState,
+            fence = stored.fenceFor(row.vehicleId),
+            issuedAtMs = issuedAtMs,
+        )
+    }
+
+    /** 起跑前的拒绝（没密码/没这辆车）：结案、清掉"已排队"、给一句能看懂的话。 */
+    private suspend fun abandon(pendingId: Long, vehicleId: String, message: String): ControlOutcome {
+        queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+        try {
+            mirror.finish(message, vehicleId, failed = true)
+            surfaceNotifier.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 展示层写失败不影响结案：队列已经是 FAILED，下次刷新会重画。
+        }
+        return ControlOutcome.Failed(
+            ControlFailure(kind = ControlFailureKind.REQUEST_REJECTED, userMessage = message),
+        )
+    }
+
+    /** 抢占队列行并写好"执行中"之后真正的发送段：首页 inline 与系统入口的"立刻跑一次"共用。 */
+    private suspend fun sendClaimed(
+        pendingId: Long,
+        vehicle: Vehicle,
+        command: ControlCommand,
+        password: String,
+        preState: String?,
+        fence: SessionFence?,
+        issuedAtMs: Long,
+    ): ControlOutcome {
         // UI 镜像失败不该阻断控车；真正的终态以队列行为准。
         try {
             mirror.begin(command.label, vehicle.vin)
@@ -244,7 +329,7 @@ class ExecuteControlCommandUseCase(
             }
             // 登出/换号/同账号重登之后，旧回执只能结旧队列行；不能写进新会话的
             // 事件账本、控车镜像和桌面，否则旧账号的结果会盖到新账号上。
-            val allowed = sessionFence?.matches(liveSession()) ?: true
+            val allowed = fence?.matches(liveSession()) ?: true
             completion.handleReceipt(
                 pendingId = pendingId,
                 vehicleId = vehicle.vin,
@@ -256,9 +341,9 @@ class ExecuteControlCommandUseCase(
                 onRetry = { id, label -> backgroundTasks.enqueueControl(id, label) },
             ).toOutcome()
         } catch (e: CancellationException) {
-            // 首页这条路径同样是"不知道发没发出去"：协程被取消时，HTTP 请求可能已经到了服务端。
+            // 这条路径同样是"不知道发没发出去"：协程被取消时，HTTP 请求可能已经到了服务端。
             withContext(NonCancellable) {
-                val allowed = sessionFence?.matches(liveSession()) ?: true
+                val allowed = fence?.matches(liveSession()) ?: true
                 completion.handleCancellation(
                     pendingId = pendingId,
                     vehicleId = vehicle.vin,
@@ -269,7 +354,7 @@ class ExecuteControlCommandUseCase(
             }
             throw e
         } catch (e: Exception) {
-            val allowed = sessionFence?.matches(liveSession()) ?: true
+            val allowed = fence?.matches(liveSession()) ?: true
             completion.handleException(
                 pendingId = pendingId,
                 vehicleId = vehicle.vin,

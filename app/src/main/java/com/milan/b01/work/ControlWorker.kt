@@ -109,7 +109,11 @@ class ControlWorker(
         val pendingId = inputData.getLong(KEY_PENDING_ID, 0L)
         if (pendingId <= 0) return Result.success()
 
-        val row = queue.find(pendingId) ?: return Result.success()
+        val row = queue.find(pendingId) ?: run {
+            // 行已经不在了：队列被别处收口，但镜像里的"已排队"没人清，就会挂到 TTL 才消失。
+            clearSilentQueue(inputData.getString(KEY_COMMAND).orEmpty(), "指令已结束，未下发")
+            return Result.success()
+        }
         // 行在入队时钉住的登录代次必须与当前会话一致；同账号重登、老版本无账本的行
         // 都不允许发送。只结队列，不写事件/镜像，避免把上一段会话的动作带进新会话。
         val queuedEpoch = queue.sessionEpoch(pendingId)
@@ -120,6 +124,10 @@ class ControlWorker(
             ownerSession.selectedVin != row.vehicleId
         ) {
             queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
+            // 同一辆车只是登录代次变了：镜像仍显示这台车的"已排队"，必须换成一句明确的话。
+            if (ownerSession?.selectedVin == row.vehicleId) {
+                clearSilentQueue(row.commandType, "登录状态已变化，指令未下发")
+            }
             return Result.success()
         }
         // 先钉住起跑会话：下面任何 fail() 都按它判断是否可以写镜像，
@@ -316,6 +324,20 @@ class ControlWorker(
         ControlCompletionResult.WorkAction.SUCCESS -> Result.success()
         ControlCompletionResult.WorkAction.RETRY -> Result.retry()
         ControlCompletionResult.WorkAction.FAILURE -> Result.failure()
+    }
+
+    /** 静默结案（行不在了/登录代次变了）：队列已收口，但镜像里的"已排队"得由这里换成人能看懂的话。 */
+    private suspend fun clearSilentQueue(label: String, message: String) {
+        if (label.isBlank()) return
+        val vin = liveSessionOrNull()?.selectedVin.orEmpty()
+        try {
+            app.controlMirror.finish(message, vin, true)
+            app.surfaceNotifier.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 展示层写失败不影响结论：队列行已经收口，下一次刷新会重画。
+        }
     }
 
     /** 执行前的失败（没登录、没密码、指令不认识、切车）：结案并清掉"已排队"。 */

@@ -4,6 +4,9 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- 重启后重画桌面小组件/磁贴；只收系统 BOOT_COMPLETED，不做后台常驻。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- 小组件/磁贴点控车时用短时前台服务立刻下发，避免 WorkManager 被待机压住几分钟。 -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <!--
       Android 11+ 包可见性：不声明 queries 时，resolveActivity/queryIntentActivities
@@ -55,6 +58,15 @@
           小组件“解锁/开后备箱”的二次确认页。不导出：只允许本应用的小组件 PendingIntent 拉起，
           外部应用不能直接启动它来诱导用户确认控车。
         -->
+        <!--
+          小组件/磁贴点控车后的短时前台服务：只跑一条已经落库的指令，结束即停。
+          不导出，只有本应用自己的 PendingIntent / 磁贴点击能拉起。
+        -->
+        <service
+            android:name=".app.ControlRunService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
         <service
             android:name=".tile.AcTileService"
             android:exported="true"

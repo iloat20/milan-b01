@@ -8,6 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import android.util.Log
 import com.milan.b01.R
+import com.milan.b01.app.ControlRunService
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlDecision
 import com.milan.b01.util.AppScopes
@@ -60,6 +61,8 @@ class AcTileService : TileService() {
                 // 去重、落库、入队都在 UseCase 里：与小组件、首页共用同一条规则。
                 val decision = AppUseCases.of(this@AcTileService).executeControl.enqueue(command)
                 if (decision is ControlDecision.Accepted) {
+                    // 磁贴同样是背景入口：入队后立刻起一次短时前台服务跑掉，别让状态停在"已排队"。
+                    ControlRunService.start(this@AcTileService, decision.pendingId, command.label)
                     refresh(this@AcTileService)
                 } else {
                     render()

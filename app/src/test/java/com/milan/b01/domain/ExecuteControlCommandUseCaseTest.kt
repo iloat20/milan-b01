@@ -79,7 +79,7 @@ class ExecuteControlCommandUseCaseTest {
             mirror = StatusMirrorControlMirror(context),
             session = session,
             vehicles = vehicles,
-            opPassword = OpPasswordStore(context),
+            opPassword = OpPasswordStore(context, MemoryCipher),
             queue = queue,
             backgroundTasks = object : BackgroundTasks {
                 override fun enqueueControl(pendingId: Long, label: String) = Unit
@@ -251,6 +251,49 @@ class ExecuteControlCommandUseCaseTest {
         val accepted = decision as ControlDecision.Accepted
         val currentEpoch = session.session.first()?.sessionEpoch
         assertEquals(currentEpoch, queue.sessionEpoch(accepted.pendingId))
+    }
+
+    @Test
+    fun `runQueued claims a queued row and sends it exactly once`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        useCase.rememberPassword("1234")
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+        nextReceipt = ControlReceipt.Confirmed("msg-1", "已完成", ConfirmationSource.GATEWAY)
+
+        val accepted = useCase.enqueue(AC_ON) as ControlDecision.Accepted
+        // 入队后只有一行 PENDING；谁都没发过。
+        assertEquals(ControlQueueStatus.PENDING, queue.all().single().status)
+        assertEquals("开空调", StatusMirror.peek(context)?.queuedLabel)
+
+        val outcome = useCase.runQueued(accepted.pendingId, AC_ON)
+
+        assertTrue(outcome is ControlOutcome.Completed)
+        val row = queue.all().single()
+        assertEquals(ControlQueueStatus.SUCCEEDED, row.status)
+        // 只发送一次：不新建行，也不会让 Worker 再发一遍。
+        assertEquals(1, queue.all().size)
+        assertEquals("开空调", StatusMirror.activeEffect(context))
+        // 排队标记必须撤掉，桌面不再挂在"已排队"。
+        assertNull(StatusMirror.peek(context)?.queuedLabel)
+    }
+
+    @Test
+    fun `runQueued refuses a row already claimed by the worker`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        useCase.rememberPassword("1234")
+        nextReceipt = ControlReceipt.Confirmed("msg-1", "已完成", ConfirmationSource.GATEWAY)
+
+        val accepted = useCase.enqueue(AC_ON) as ControlDecision.Accepted
+        // 模拟 Worker 先一步抢占了这一行。
+        assertTrue(queue.markRunning(accepted.pendingId))
+
+        val outcome = useCase.runQueued(accepted.pendingId, AC_ON)
+
+        assertTrue(outcome is ControlOutcome.Ignored)
+        assertTrue(database.controlEvents().since(VEHICLE.vin, 0L).isEmpty())
     }
 
     @Test
