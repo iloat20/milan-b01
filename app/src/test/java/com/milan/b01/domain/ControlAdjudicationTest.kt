@@ -465,6 +465,56 @@ class ControlAdjudicationTest {
         )
     }
 
+    @Test
+    fun `sunshade is judged by any opening above zero`() {
+        // 车端回报的是百分比，不是开关量：开到 35% 也算“开了”，不要求正好 100。
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("开遮阳帘", car(signals = mapOf("roofOpening" to "35"))),
+        )
+        assertEquals(
+            ControlVerdict.MISMATCH,
+            ControlAdjudication.verdict("关遮阳帘", car(signals = mapOf("roofOpening" to "35"))),
+        )
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("关遮阳帘", car(signals = mapOf("roofOpening" to "0"))),
+        )
+    }
+
+    @Test
+    fun `missing or malformed sunshade signal proves nothing`() {
+        // 没有这个信号说明车型没有遮阳帘（或本轮没上报）：既不能算开也不能算关。
+        assertEquals(ControlVerdict.UNOBSERVABLE, ControlAdjudication.verdict("开遮阳帘", car()))
+        assertEquals(
+            ControlVerdict.UNOBSERVABLE,
+            ControlAdjudication.verdict("开遮阳帘", car(signals = mapOf("roofOpening" to "undefined"))),
+        )
+        // 越界值不当成“开着”：1724 的合法域是 0..100。
+        assertEquals(
+            ControlVerdict.UNOBSERVABLE,
+            ControlAdjudication.verdict("关遮阳帘", car(signals = mapOf("roofOpening" to "120"))),
+        )
+    }
+
+    @Test
+    fun `battery preheat only counts the running code four`() {
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("开电池预热", car(signals = mapOf("batteryThermalRequest" to "4"))),
+        )
+        assertEquals(
+            ControlVerdict.MISMATCH,
+            ControlAdjudication.verdict("开电池预热", car(signals = mapOf("batteryThermalRequest" to "0"))),
+        )
+        assertEquals(
+            ControlVerdict.MATCH,
+            ControlAdjudication.verdict("关电池预热", car(signals = mapOf("batteryThermalRequest" to "0"))),
+        )
+        // 缺失不是 0：没有请求位就没有证据，不能反过来当成“已关闭”。
+        assertEquals(ControlVerdict.UNOBSERVABLE, ControlAdjudication.verdict("关电池预热", car()))
+    }
+
     private fun car(
         atMs: Long = 2_000L,
         locked: Boolean? = null,

@@ -23,6 +23,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
@@ -212,6 +213,67 @@ private fun BodyControlCard(
                     uncheckedBorderColor = MilanBorder,
                 ),
             )
+        }
+        // 遮阳帘只在车端上报 `roofOpening` 时出现：没有这套机构的车型不该看到一个点了会失败的按钮。
+        if (ControlCapability.sunshade(status)) {
+            val opening = sunshadeOpening(status)
+            val shadeOpen = opening?.let { it > 0.0 }
+            val shadeCommand = shadeOpen?.let {
+                ControlCommands.byLabel(if (it) "关遮阳帘" else "开遮阳帘")
+            }
+            val shadeBusy = shadeCommand != null && running == shadeCommand.label
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MilanCardIcon(
+                    MilanIconKind.Window,
+                    size = 16.dp,
+                    tint = if (shadeOpen == true) MilanText else MilanSecondary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "遮阳帘",
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = MilanText,
+                )
+                Spacer(Modifier.weight(1f))
+                if (shadeBusy) {
+                    LoadingIndicator(color = MilanText, modifier = Modifier.size(18.dp))
+                } else {
+                    Text(
+                        when {
+                            opening == null -> "状态未知"
+                            shadeOpen == true -> "开 ${opening.toInt()}%"
+                            else -> "已关"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MilanTertiary,
+                    )
+                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = shadeOpen == true,
+                    onCheckedChange = { checked ->
+                        if (running == null) {
+                            ControlCommands.byLabel(if (checked) "开遮阳帘" else "关遮阳帘")
+                                ?.let(onControl)
+                        }
+                    },
+                    enabled = running == null && shadeCommand != null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MilanBackground,
+                        checkedTrackColor = MilanText,
+                        uncheckedThumbColor = MilanSecondary,
+                        uncheckedTrackColor = MilanSurfaceHigh,
+                        uncheckedBorderColor = MilanBorder,
+                    ),
+                )
+            }
         }
     }
 }

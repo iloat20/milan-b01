@@ -381,6 +381,11 @@ object StatusMapper {
             // 除霜/除味都能确认空调被拉起；除霜还额外点亮独立回读位，除味则把循环切到外循环。
             "前挡除霜" -> mapOf("acSwitch" to "1", "windshieldDefrost" to "1", "acAirVolume" to "5")
             "换气除味" -> mapOf("acSwitch" to "1", "recirculationMode" to "0", "climateMode" to "0")
+            // 遮阳帘只有全开/全关两档：乐观值直接写成 100/0，与 1724 的 0..100 语义一致。
+            "开遮阳帘" -> mapOf("roofOpening" to "100")
+            "关遮阳帘" -> mapOf("roofOpening" to "0")
+            "开电池预热" -> mapOf("batteryThermalRequest" to "4")
+            "关电池预热" -> mapOf("batteryThermalRequest" to "0")
             "关空调" -> mapOf("acSwitch" to "0")
             "开后备箱" -> mapOf("bbcmBackDoorStatus" to "1")
             "关后备箱" -> mapOf("bbcmBackDoorStatus" to "0")

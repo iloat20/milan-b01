@@ -28,6 +28,9 @@ internal object StatusSignature {
         add(status.signals["acInputSlowCharge"].orEmpty())
         add(status.signals["chargeCompleted"].orEmpty())
         add(status.signals["healthyChargeEnabled"].orEmpty())
+        // 0.4.22 遮阳帘/电池预热两行：开关位置与状态文案都读这两个原始信号。
+        add(status.signals["roofOpening"].orEmpty())
+        add(status.signals["batteryThermalRequest"].orEmpty())
         add(status.signals["leftFrontTirePressureState"].orEmpty())
         add(status.signals["rightFrontTirePressureState"].orEmpty())
         add(status.signals["leftRearTirePressureState"].orEmpty())

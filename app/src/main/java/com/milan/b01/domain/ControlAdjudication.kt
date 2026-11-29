@@ -83,6 +83,14 @@ object ControlAdjudication {
             // 空调开着但没开除霜，两者是不同的事实。
             "前挡除霜" -> defrost(status, expected = true)
 
+            // 遮阳帘看开度百分比：>0 就是开了，不要求正好 100。
+            "开遮阳帘" -> sunshade(status, expected = true)
+            "关遮阳帘" -> sunshade(status, expected = false)
+
+            // 电池预热只认 `batteryThermalRequest=4`（预热运行中）；其它值都不是"正在预热"的正面证据。
+            "开电池预热" -> preheat(status, expected = true)
+            "关电池预热" -> preheat(status, expected = false)
+
             "开后备箱" -> trunk(status, expected = true)
             "关后备箱" -> trunk(status, expected = false)
 
@@ -216,6 +224,21 @@ object ControlAdjudication {
 
     private fun defrost(status: VehicleStatus, expected: Boolean): ControlVerdict =
         compare(StatusMapper.parseBool(status.signals["windshieldDefrost"]), expected)
+
+    /** 遮阳帘开度 0..100：只问"有没有打开"，不问开到几成。 */
+    private fun sunshade(status: VehicleStatus, expected: Boolean): ControlVerdict {
+        val opening = status.signals["roofOpening"]?.trim()?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in 0.0..100.0 }
+            ?: return ControlVerdict.UNOBSERVABLE
+        return if ((opening > 0.0) == expected) ControlVerdict.MATCH else ControlVerdict.MISMATCH
+    }
+
+    /** 电池预热运行位：4 = 预热中，其它值是"没在预热"（0/缺失要分开：缺失不算证据）。 */
+    private fun preheat(status: VehicleStatus, expected: Boolean): ControlVerdict {
+        val raw = status.signals["batteryThermalRequest"]?.trim()
+        val running = raw?.toIntOrNull() ?: return ControlVerdict.UNOBSERVABLE
+        return if ((running == 4) == expected) ControlVerdict.MATCH else ControlVerdict.MISMATCH
+    }
 
     private fun sentry(status: VehicleStatus, expected: Boolean): ControlVerdict =
         compare(status.sentryOn, expected)

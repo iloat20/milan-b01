@@ -38,3 +38,17 @@ internal fun tyreAlertLabel(state: String?): String? = when (state?.trim()) {
     "2" -> "过压"
     else -> null
 }
+
+/** 遮阳帘开度 0..100；未上报或越界时为 null（不把缺失当"已关"）。 */
+internal fun sunshadeOpening(status: VehicleStatus): Double? =
+    status.signals["roofOpening"]?.trim()?.toDoubleOrNull()
+        ?.takeIf { it.isFinite() && it in 0.0..100.0 }
+
+/** 电池预热运行位：`1186=4` 是预热中；缺失/其它值返回 null（不猜"关着"）。 */
+internal fun batteryPreheatActive(status: VehicleStatus): Boolean? = when (
+    status.signals["batteryThermalRequest"]?.trim()?.toIntOrNull()
+) {
+    4 -> true
+    null -> null
+    else -> false
+}

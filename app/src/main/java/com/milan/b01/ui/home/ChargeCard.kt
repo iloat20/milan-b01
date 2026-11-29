@@ -9,8 +9,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -24,15 +27,20 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.ChargeState
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.Metric
 import com.milan.b01.ui.components.MilanCard
+import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanBackground
+import com.milan.b01.ui.theme.MilanBorder
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSuccessText
+import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanTextSize
@@ -184,6 +192,64 @@ internal fun ChargeCard(
                 style = MaterialTheme.typography.labelMedium,
                 color = if (running == null && unlock != null) MilanSecondary else MilanTertiary,
             )
+        }
+        // 电池预热只在车端上报 `batteryThermalRequest` 时出现：无热管理请求位的车型不显示入口。
+        if (ControlCapability.batteryPreheat(status)) {
+            val preheatOn = batteryPreheatActive(status)
+            val preheatCommand = preheatOn?.let {
+                ControlCommands.byLabel(if (it) "关电池预热" else "开电池预热")
+            }
+            val preheatBusy = preheatCommand != null && running == preheatCommand.label
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MilanCardIcon(
+                    MilanIconKind.Battery,
+                    size = 16.dp,
+                    tint = if (preheatOn == true) MilanText else MilanSecondary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    "电池预热",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MilanText,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (preheatBusy) {
+                        "处理中…"
+                    } else {
+                        when (preheatOn) {
+                            true -> "预热中"
+                            false -> "已关闭"
+                            null -> "状态未知"
+                        }
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MilanTertiary,
+                )
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = preheatOn == true,
+                    onCheckedChange = { checked ->
+                        if (running == null) {
+                            ControlCommands.byLabel(if (checked) "开电池预热" else "关电池预热")
+                                ?.let(onControl)
+                        }
+                    },
+                    enabled = running == null && preheatCommand != null,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MilanBackground,
+                        checkedTrackColor = MilanText,
+                        uncheckedThumbColor = MilanSecondary,
+                        uncheckedTrackColor = MilanSurfaceHigh,
+                        uncheckedBorderColor = MilanBorder,
+                    ),
+                )
+            }
         }
     }
 }

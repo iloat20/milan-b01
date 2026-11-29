@@ -77,4 +77,22 @@ class HomeTagsTest {
         assertNull(tyreAlertLabel(null))
         assertNull(tyreAlertLabel("9"))
     }
+
+    @Test
+    fun `sunshade opening is null unless it is a finite percentage`() {
+        assertEquals(35.0, sunshadeOpening(status(mapOf("roofOpening" to "35"))))
+        assertEquals(0.0, sunshadeOpening(status(mapOf("roofOpening" to "0"))))
+        assertNull(sunshadeOpening(status()))
+        assertNull(sunshadeOpening(status(mapOf("roofOpening" to "undefined"))))
+        // 越界值不能显示成“开 120%”。
+        assertNull(sunshadeOpening(status(mapOf("roofOpening" to "120"))))
+    }
+
+    @Test
+    fun `battery preheat distinguishes running from unknown`() {
+        assertEquals(true, batteryPreheatActive(status(mapOf("batteryThermalRequest" to "4"))))
+        assertEquals(false, batteryPreheatActive(status(mapOf("batteryThermalRequest" to "0"))))
+        assertNull(batteryPreheatActive(status()))
+        assertNull(batteryPreheatActive(status(mapOf("batteryThermalRequest" to "ptcon"))))
+    }
 }

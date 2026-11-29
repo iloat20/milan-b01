@@ -60,6 +60,12 @@ object ControlCommands {
         // 两条具名组合，仍是 cmdId=170：除霜有 `windshieldDefrost` 可回读，除味只能靠 acSwitch/外循环近似裁决。
         ControlCommand("170", DEFROST_STATE, "前挡除霜"),
         ControlCommand("170", AIR_REFRESH_STATE, "换气除味"),
+        // 240 遮阳帘按 API.md 矩阵口径 10/0；0.9.5 目录写的是 5，无实车证据前不用那一版。
+        ControlCommand("240", """{"value":"10"}""", "开遮阳帘"),
+        ControlCommand("240", """{"value":"0"}""", "关遮阳帘"),
+        // 160 电池预热：ptcon 开 / ptcoff 关，回读位是 `batteryThermalRequest`=4。
+        ControlCommand("160", """{"value":"ptcon"}""", "开电池预热"),
+        ControlCommand("160", """{"value":"ptcoff"}""", "关电池预热"),
         ControlCommand("400", """{"operation":"on"}""", "开哨兵"),
         ControlCommand("400", """{"operation":"off"}""", "关哨兵"),
         ControlCommand("193", """{"value":"start"}""", "开始充电"),

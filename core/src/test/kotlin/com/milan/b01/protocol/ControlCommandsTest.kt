@@ -61,4 +61,21 @@ class ControlCommandsTest {
         )
         assertFalse(listOf(close, vent, half).any { it.momentary })
     }
+
+    @Test
+    fun `sunshade and battery preheat carry their own payloads`() {
+        val shadeOpen = ControlCommands.byLabel("开遮阳帘")!!
+        val shadeClose = ControlCommands.byLabel("关遮阳帘")!!
+        val preheatOn = ControlCommands.byLabel("开电池预热")!!
+        val preheatOff = ControlCommands.byLabel("关电池预热")!!
+
+        // 官方矩阵口径是 10/0；目录里的 5 没有实车证据，不采用。
+        assertEquals(listOf("240", "240"), listOf(shadeOpen.id, shadeClose.id))
+        assertEquals(listOf("""{"value":"10"}""", """{"value":"0"}"""), listOf(shadeOpen.state, shadeClose.state))
+
+        assertEquals(listOf("160", "160"), listOf(preheatOn.id, preheatOff.id))
+        assertEquals(listOf("""{"value":"ptcon"}""", """{"value":"ptcoff"}"""), listOf(preheatOn.state, preheatOff.state))
+
+        assertFalse(listOf(shadeOpen, shadeClose, preheatOn, preheatOff).any { it.momentary })
+    }
 }
