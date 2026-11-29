@@ -36,8 +36,6 @@ object SurfaceRefresher {
     /** 单遍重画；每一步都独立兜底，不能因为小组件失败就漏掉磁贴。 */
     private suspend fun render(appContext: Context) {
         ignoreFailure { ControlWidget().updateAll(appContext) }
-        // 4×4 面板也是同一份快照的视图，漏掉它就会留下"App 里已经更新、桌面那块还是旧值"。
-        ignoreFailure { ControlWidgetLarge().updateAll(appContext) }
         ignoreFailure { StatusTileService.refresh(appContext) }
         ignoreFailure { AcTileService.refresh(appContext) }
         ignoreFailure { LockTileService.refresh(appContext) }

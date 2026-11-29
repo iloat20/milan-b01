@@ -31,8 +31,6 @@ class ControlAction : ActionCallback {
             // 只有真的接下了才重绘：被忽略时界面保持原样，避免闪一下"执行中"又回去。
             if (decision is ControlDecision.Accepted) {
                 ControlWidget().updateAll(context)
-                // 4×4 面板若也在桌面上，同样立刻翻成"执行中"，否则两块会一块动一块不动。
-                runCatching { ControlWidgetLarge().updateAll(context) }
                 // 入队后立刻在本进程跑一次：WorkManager 在待机/配额受限时可能压几分钟，
                 // 桌面就会一直停在"已排队"。前台服务只 claim 这行，不会和 Worker 下发两遍。
                 ControlRunService.start(context, decision.pendingId, command.label)
