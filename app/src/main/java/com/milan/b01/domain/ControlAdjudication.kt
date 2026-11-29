@@ -64,6 +64,7 @@ object ControlAdjudication {
         "开后备箱",
         "关后备箱",
         "车窗通风",
+        "车窗半开",
         "车窗全关",
     )
 
@@ -81,6 +82,8 @@ object ControlAdjudication {
             "关后备箱" -> trunk(status, expected = false)
 
             "车窗通风" -> window(status, expected = true)
+            // 半开同样是"有开窗证据"：车端只回报 0/1，不分档位，不能用百分比精确比对。
+            "车窗半开" -> window(status, expected = true)
             "车窗全关" -> window(status, expected = false)
 
             "开哨兵" -> sentry(status, expected = true)

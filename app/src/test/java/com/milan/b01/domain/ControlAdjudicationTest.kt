@@ -105,9 +105,11 @@ class ControlAdjudicationTest {
         // 完全没上报车窗：windowOpen 同样是 null，不能拿默认值当证据。
         assertEquals(ControlVerdict.UNOBSERVABLE, ControlAdjudication.verdict("车窗全关", car()))
 
-        // 任意一扇窗报开，就足以证明“没全关”，也足以证明“通风”。
+        // 任意一扇窗报开，就足以证明“没全关”，也足以证明“通风”和“半开”。
+        // 车端只有 0/1，不报开度档位，所以半开也只能按“有开窗证据”裁决。
         val ventilating = car(signals = mapOf("driverWindowStatus" to "1"))
         assertEquals(ControlVerdict.MATCH, ControlAdjudication.verdict("车窗通风", ventilating))
+        assertEquals(ControlVerdict.MATCH, ControlAdjudication.verdict("车窗半开", ventilating))
         assertEquals(ControlVerdict.MISMATCH, ControlAdjudication.verdict("车窗全关", ventilating))
     }
 

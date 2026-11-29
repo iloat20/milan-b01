@@ -42,6 +42,8 @@ object ControlCommands {
         ControlCommand("130", """{"value":"false"}""", "关后备箱"),
         ControlCommand("230", """{"value":"0"}""", "车窗全关"),
         ControlCommand("230", """{"value":"2"}""", "车窗通风"),
+        // 230 只有 0/2/5 三个语义值，没有“全开”：5 = 四窗各降 50%（官方案例目录口径）。
+        ControlCommand("230", """{"value":"5"}""", "车窗半开"),
         ControlCommand("170", AC_ON_STATE, "开空调"),
         ControlCommand("170", AC_OFF_STATE, "关空调"),
         ControlCommand("170", QUICK_COOL_STATE, "极速降温"),

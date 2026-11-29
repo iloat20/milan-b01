@@ -35,7 +35,7 @@ object ControlCommandTtl {
         else -> DEFAULT_TTL_MS
     }
 
-    private val SENSITIVE = setOf("解锁", "开后备箱", "关后备箱", "车窗通风", "解锁充电枪", "关哨兵")
+    private val SENSITIVE = setOf("解锁", "开后备箱", "关后备箱", "车窗通风", "车窗半开", "解锁充电枪", "关哨兵")
     private val SAFE_DIRECTION = setOf("上锁", "车窗全关")
     private val CLIMATE = setOf(
         "开空调",

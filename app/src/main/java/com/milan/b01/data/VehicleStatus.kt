@@ -376,8 +376,11 @@ object StatusMapper {
             )
         }
         val patch = when (label) {
+            // 2 = 留缝微开（约 15%），5 = 四窗各降 50%；车端只回报开/关，百分比由本地下发值推定。
             "车窗通风" -> WINDOW_STATUS_KEYS.associateWith { "1" } +
-                WINDOW_PERCENT_KEYS.associateWith { "25" }
+                WINDOW_PERCENT_KEYS.associateWith { "15" }
+            "车窗半开" -> WINDOW_STATUS_KEYS.associateWith { "1" } +
+                WINDOW_PERCENT_KEYS.associateWith { "50" }
             "车窗全关" -> WINDOW_STATUS_KEYS.associateWith { "0" } +
                 WINDOW_PERCENT_KEYS.associateWith { "0" }
             "开哨兵" -> mapOf("sentryMode" to "1")

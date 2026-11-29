@@ -36,6 +36,21 @@ class StatusMapperTest {
     }
 
     @Test
+    fun `half open writes fifty percent and stays open`() {
+        val signals = StatusMapper.optimisticSignals(emptyMap(), "车窗半开")
+
+        // 2 留缝微开写 15%，5 半开写 50%；两者都算“有开窗证据”。
+        assertEquals("50", signals["leftFrontWindowPercent"])
+        assertEquals("1", signals["driverWindowStatus"])
+        val status = StatusMapper.map("VIN", 0L, signals)
+        assertEquals(true, status.windowOpen)
+        assertEquals("开 50%", status.windows.first().stateLabel)
+
+        val vent = StatusMapper.optimisticSignals(emptyMap(), "车窗通风")
+        assertEquals("15", vent["leftFrontWindowPercent"])
+    }
+
+    @Test
     fun `interior temp tolerates unit suffixes and rejects placeholder values`() {
         fun temp(raw: String?): Double? = StatusMapper.map(
             vin = "V",

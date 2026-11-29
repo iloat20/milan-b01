@@ -112,9 +112,13 @@ private fun BodyControlCard(
 ) {
     val windowsOpen = status.windowOpen
     val trunkOpen = StatusMapper.trunkOpen(status.signals)
-    val windowCommand = windowsOpen?.let { open ->
-        ControlCommands.byLabel(if (open) "车窗全关" else "车窗通风")
-    }
+    // 230 只有三档：0 全关、2 留缝微开、5 半开；没有全开，所以这里也不给"全开"键。
+    val windowCommands = listOf(
+        ControlCommands.byLabel("车窗全关") to "全关",
+        ControlCommands.byLabel("车窗通风") to "微开",
+        ControlCommands.byLabel("车窗半开") to "半开",
+    )
+    val windowPercent = status.windows.mapNotNull { it.percent }.takeIf { it.isNotEmpty() }?.average()
     val trunkCommand = trunkOpen?.let { open ->
         ControlCommands.byLabel(if (open) "关后备箱" else "开后备箱")
     }
@@ -129,18 +133,30 @@ private fun BodyControlCard(
         Spacer(Modifier.height(10.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+            horizontalArrangement = Arrangement.spacedBy(HomeDensity.row),
         ) {
-            MilanCircleAction(
-                icon = MilanIconKind.Window,
-                label = windowCommand?.label ?: "车窗状态未知",
-                busy = windowCommand != null && running == windowCommand.label,
-                enabled = running == null && windowCommand != null,
-                onClick = { windowCommand?.let(onControl) },
-            )
+            windowCommands.forEachIndexed { index, (command, label) ->
+                // 当前窗位只认本地百分比推定：没有百分比时三档全灰，避免画一个“猜”的选中态。
+                val active = when {
+                    windowPercent == null -> false
+                    index == 0 -> windowsOpen == false || windowPercent <= 0.0
+                    index == 1 -> windowPercent > 0.0 && windowPercent < 30.0
+                    else -> windowPercent >= 30.0
+                }
+                MilanCircleAction(
+                    label = label,
+                    icon = MilanIconKind.Window,
+                    modifier = Modifier.weight(1f),
+                    busy = command != null && running == command.label,
+                    enabled = running == null && windowsOpen != null && command != null,
+                    active = active,
+                    onClick = { command?.let(onControl) },
+                )
+            }
             MilanCircleAction(
                 icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
-                label = trunkCommand?.label ?: "后备箱状态未知",
+                label = trunkCommand?.label ?: "后备箱未知",
+                modifier = Modifier.weight(1f),
                 busy = trunkCommand != null && running == trunkCommand.label,
                 enabled = running == null && trunkCommand != null,
                 onClick = { trunkCommand?.let(onControl) },

@@ -232,7 +232,7 @@ internal object StatusSnapshotStore {
     }
 
     private fun applyEffect(snapshot: StatusSnapshot, label: String): StatusSnapshot = when (label) {
-        "车窗通风" -> snapshot.copy(windowOpen = true)
+        "车窗通风", "车窗半开" -> snapshot.copy(windowOpen = true)
         "车窗全关" -> snapshot.copy(windowOpen = false)
         "开哨兵" -> snapshot.copy(sentryOn = true)
         "关哨兵" -> snapshot.copy(sentryOn = false)
