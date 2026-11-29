@@ -12,6 +12,27 @@ import org.robolectric.RobolectricTestRunner
 class StatusMapperTest {
 
     @Test
+    fun `interior temp tolerates unit suffixes and rejects placeholder values`() {
+        fun temp(raw: String?): Double? = StatusMapper.map(
+            vin = "V",
+            capturedAtMs = 0L,
+            signals = raw?.let { mapOf("interiorTemp" to it) } ?: emptyMap(),
+        ).insideTempC
+
+        // 正常数值 / 带单位 / 带度数符号 / 负温 / 小数逗号
+        assertEquals(24.5, temp("24.5")!!, 0.001)
+        assertEquals(24.5, temp("24.5℃")!!, 0.001)
+        assertEquals(24.5, temp("24.5 °C")!!, 0.001)
+        assertEquals(24.5, temp("24,5")!!, 0.001)
+        assertEquals(-3.2, temp("-3.2°C")!!, 0.001)
+        // 无效占位与空值一律"未上报"，不能画成一个离谱的温度
+        assertNull(temp(null))
+        assertNull(temp(""))
+        assertNull(temp("999"))
+        assertNull(temp("--"))
+    }
+
+    @Test
     fun `decode maps numeric ids and keeps named keys`() {
         val json = org.json.JSONObject()
             .put("2", "115.810761")

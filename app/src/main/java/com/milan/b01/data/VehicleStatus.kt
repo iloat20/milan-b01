@@ -111,7 +111,7 @@ object StatusMapper {
                 ?: number(signals, "liveRemainingRange")
                 ?: number(signals, "electricRangeStandard"),
             odometerKm = number(signals, "totalMileage"),
-            insideTempC = number(signals, "interiorTemp"),
+            insideTempC = temperature(signals, "interiorTemp"),
             gear = signals["gearStatus"],
             locked = bool01(signals["driverDoorLockStatus"]),
             chargeState = int(signals, "chargeState"),
@@ -136,6 +136,19 @@ object StatusMapper {
         value(signals, key)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     private fun int(signals: Map<String, String>, key: String): Int? = number(signals, key)?.toInt()
+
+    /**
+     * 温度信号容错解析：车端/服务端有车型会把单位一起塞进值里（"24.5℃"、"24°C"、"24.5 C"），
+     * 直接 `toDoubleOrNull` 会一律判成"未上报"——车内温度"获取不到/很慢"多半是这个原因。
+     * 只留数字、小数点和负号，再按常见车厢温度区间过滤，避免把"999"（无效占位）当真实读数。
+     */
+    private fun temperature(signals: Map<String, String>, key: String): Double? {
+        val raw = value(signals, key) ?: return null
+        val cleaned = raw.replace('，', '.').replace(',', '.')
+            .filter { it.isDigit() || it == '.' || it == '-' }
+        return cleaned.toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in -40.0..90.0 }
+    }
 
     /** 统一的布尔信号归一：服务端可能给 0/1，也可能给 true/True/on/open。 */
     fun parseBool(raw: String?): Boolean? = when (raw?.trim()?.lowercase()) {

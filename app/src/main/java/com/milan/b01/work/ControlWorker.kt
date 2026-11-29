@@ -65,6 +65,12 @@ class ControlWorker(
     /** 指令是否真的发出去了；发出去了就要补拉车况，把桌面刷新成车端真实状态。 */
     private var refreshAfterControl = false
 
+    /**
+     * 刚发的指令是不是空调（cmdid 170）。空调类的车内温度只有空调运行后才由车端抽样上报，
+     * 6 秒那遍基本拿不到，所以额外补一遍慢刷新（见 [refreshStatusOnce]）。
+     */
+    private var climateLagging = false
+
     /** 本次发送所属的会话/车辆；用于在慢请求返回后识别“用户已经换号/换车”。 */
     private var expectedAccountId = ""
     private var expectedVehicleId = ""
@@ -97,6 +103,7 @@ class ControlWorker(
 
     override suspend fun doWork(): Result {
         refreshAfterControl = false
+        climateLagging = false
         sendPreState = null
         // 老版本入队的 Work 没有 id：pendingId = 0 时无法定位队列行，只能放弃。
         val pendingId = inputData.getLong(KEY_PENDING_ID, 0L)
@@ -260,6 +267,7 @@ class ControlWorker(
                 // 只要有东西发到了车端（成功、仅发出、或没拿到证据），就补一份车况：
                 // 成功也要补，否则小组件只有被控字段翻转，SOC/续航/时间仍是旧的。
                 if (result.deliveredToCar()) refreshAfterControl = true
+                if (command.id == CLIMATE_CMD_ID) climateLagging = true
                 result.toWorkResult()
             } catch (e: CancellationException) {
                 // 系统取消（进程回收 / 用户停用）**不是**执行结果：请求可能已经发到车端。
@@ -292,7 +300,7 @@ class ControlWorker(
         }
         // 终态后的车况补拉放在控车互斥锁之外：两遍取数加起来要十几秒，
         // 不能拦住用户紧接着点的下一条指令。
-        if (refreshAfterControl) refreshStatusOnce()
+        if (refreshAfterControl) refreshStatusOnce(climatePass = climateLagging)
         return result
     }
 
@@ -327,13 +335,23 @@ class ControlWorker(
      * 只拉一次会拿到“指令前”的快照，桌面看起来像是没生效。
      *
      * 查询失败只吞掉，不能改写控车本身的终态；也不能占住执行锁（调用点在锁外）。
+     *
+     * 空调类指令再加第三遍（[climatePass]）：车内温度是空调运行后才抽样上报的慢信号，
+     * 6 秒那遍通常还是空值，用户看到的是"车内温度获取不到/很慢"。
      */
-    private suspend fun refreshStatusOnce() {
+    private suspend fun refreshStatusOnce(climatePass: Boolean = false) {
         // 第一遍：终态后立刻换新，桌面马上能看到最新 SOC/续航/时间。
         ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
         // 第二遍：等车端遥测跟上；Work 被系统取消就到此为止，不再补。
         try {
             delay(STATUS_LAG_MS)
+        } catch (_: CancellationException) {
+            return
+        }
+        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
+        if (!climatePass) return
+        try {
+            delay(CLIMATE_TEMP_LAG_MS)
         } catch (_: CancellationException) {
             return
         }
@@ -366,5 +384,14 @@ class ControlWorker(
          * 太短拿到的是指令前快照，太长会把 Work 拖成后台长任务。
          */
         private const val STATUS_LAG_MS = 6_000L
+
+        /**
+         * 空调指令后的第三遍等待。车内温度不是随车况实时算的，车端按分钟级抽样写入；
+         * 20 秒是"车端已经能回一个新值"和"不把 Work 拖成后台长任务"之间的折中。
+         */
+        private const val CLIMATE_TEMP_LAG_MS = 20_000L
+
+        /** 空调的 cmdid（开关/极速/精确设定都是这一条）。 */
+        private const val CLIMATE_CMD_ID = "170"
     }
 }

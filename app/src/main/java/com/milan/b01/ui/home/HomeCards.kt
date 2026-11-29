@@ -245,7 +245,7 @@ internal fun ClimateCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    status.insideTempC?.let { "车内 ${it.toInt()}°C" } ?: "车内温度 --",
+                    status.insideTempC?.let { "车内 ${it.toInt()}°C" } ?: "车内温度 未上报",
                     style = MaterialTheme.typography.labelSmall,
                     color = MilanTertiary,
                 )
