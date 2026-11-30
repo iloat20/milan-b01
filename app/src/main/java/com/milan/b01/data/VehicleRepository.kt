@@ -476,7 +476,7 @@ class VehicleRepository(
     private companion object {
         const val CHARGE_PAGE_SIZE = 50
         const val CHARGE_MAX_PAGES = 4
-        const val CONTROL_FIRST_DELAY_MS = 500L
+        const val CONTROL_FIRST_DELAY_MS = 300L // 网关常在 ~0.3s 内可查，尽早拿回执
         const val CONTROL_POLL_INTERVAL_MS = 500L
         const val CONTROL_POLL_ATTEMPTS = 8
         const val TRUNK_TELEMETRY_MAX_ATTEMPTS = 6
