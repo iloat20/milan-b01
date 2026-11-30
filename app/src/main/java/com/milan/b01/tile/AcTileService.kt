@@ -33,21 +33,23 @@ class AcTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
+        // 一次点击只读一份快照，避免多次 prefs 读与中间态判断不一致。
+        val snapshot = StatusMirror.peek(this)
         // 上一条指令还在等裁决：可能已经下发过，再点一次就是下发两遍。
-        if (StatusMirror.peek(this)?.uncertainLabel != null) {
+        if (snapshot?.uncertainLabel != null) {
             render()
             return
         }
         // 已发出、车辆没确认：可能已经执行，再点一次就是下发两遍。
-        if (StatusMirror.peek(this)?.verification?.phase == VerificationPhase.WAITING) {
+        if (snapshot?.verification?.phase == VerificationPhase.WAITING) {
             render()
             return
         }
-        if ((StatusMirror.peek(this)?.verificationExtraCount ?: 0) > 0) {
+        if ((snapshot?.verificationExtraCount ?: 0) > 0) {
             render()
             return
         }
-        val acOn = StatusMirror.peek(this)?.acOn
+        val acOn = snapshot?.acOn
         if (acOn == null) {
             // 状态未同步时不能猜成“关着”，否则第一次点击会误开空调。
             render()
@@ -64,6 +66,8 @@ class AcTileService : TileService() {
                     // 磁贴同样是背景入口：入队后立刻起一次短时前台服务跑掉，别让状态停在"已排队"。
                     ControlRunService.start(this@AcTileService, decision.pendingId, command.label)
                     refresh(this@AcTileService)
+                    // requestListeningState 是异步的，先同步重画一帧，磁贴立即显示"执行中"。
+                    render()
                 } else {
                     render()
                 }

@@ -240,21 +240,20 @@ class HomeViewModel(
         val target = _state.value.vehicle ?: return
         if (signedOut) return
         _state.update { it.copy(runningCommand = command.label, controlMessage = null, controlFailed = false) }
-        val outcome = try {
-            useCases.executeControl.executeInline(target, command, password)
+        var outcome: ControlOutcome? = null
+        try {
+            outcome = useCases.executeControl.executeInline(target, command, password)
         } finally {
-            // 即使协程被取消（用户切走页面），也要把"下发中"复位，否则按钮会一直禁用。
-            // 已换会话时状态已经整体重置，旧协程不能再动新账号的 runningCommand。
-            if (epoch == sessionEpoch) {
-                _state.update { it.copy(runningCommand = null) }
-            }
+            // 取消/异常兜底；正常返回按结果一次性更新，少一帧"按钮先恢复、状态再翻"。
+            if (outcome == null && epoch == sessionEpoch) _state.update { it.copy(runningCommand = null) }
         }
+        val done = outcome ?: return
         if (signedOut || epoch != sessionEpoch) return
-        when (outcome) {
+        when (done) {
             ControlOutcome.Completed -> {
                 // 车端遥测滞后几秒，先按指令语义翻转本地信号，否则点了"上锁"仍显示未上锁。
                 _state.update { current ->
-                    current.copy(
+                    current.copy(runningCommand = null,
                         // 锁存动作由状态翻转给反馈；瞬时动作没有可翻转状态，用短提示证明已发出。
                         controlMessage = if (command.momentary) "「${command.label}」已执行" else null,
                         controlFailed = false,
@@ -268,23 +267,23 @@ class HomeViewModel(
 
             is ControlOutcome.Sent -> _state.update {
                 // 瞬时动作已发出、但无法回读执行结果：不翻转车状态，只给一句会消失的提示。
-                it.copy(controlMessage = outcome.message, controlFailed = false)
+                it.copy(runningCommand = null, controlMessage = done.message, controlFailed = false)
             }
 
             is ControlOutcome.Ignored -> _state.update {
-                it.copy(controlMessage = outcome.reason, controlFailed = false)
+                it.copy(runningCommand = null, controlMessage = done.reason, controlFailed = false)
             }
 
             is ControlOutcome.Queued -> _state.update {
                 // 确定没送达但已回到队列：不是失败，也不翻转车状态，等网络恢复后 Worker 补发。
-                it.copy(controlMessage = outcome.message, controlFailed = false)
+                it.copy(runningCommand = null, controlMessage = done.message, controlFailed = false)
             }
 
             is ControlOutcome.Unconfirmed -> {
                 // 不翻转任何车状态：拿到"执行确认"之前，门锁/空调仍是遥测里的旧值。
                 // 提示卡从镜像读取（与小组件/磁贴同一份记录），并保持到裁决出终态。
                 _state.update { current ->
-                    current.copy(
+                    current.copy(runningCommand = null,
                         controlMessage = null,
                         controlFailed = false,
                         verification = mirror.peek()?.verification,
@@ -295,9 +294,9 @@ class HomeViewModel(
 
             is ControlOutcome.Failed -> {
                 // 分类器已经给出"是否需要重新输入密码"，不再靠文案里有没有"密码"来猜。
-                if (outcome.failure.needsPassword) useCases.executeControl.forgetPassword()
+                if (done.failure.needsPassword) useCases.executeControl.forgetPassword()
                 _state.update {
-                    it.copy(controlMessage = outcome.message, controlFailed = true)
+                    it.copy(runningCommand = null, controlMessage = done.message, controlFailed = true)
                 }
             }
         }

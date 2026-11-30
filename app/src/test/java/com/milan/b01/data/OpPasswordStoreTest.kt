@@ -52,6 +52,25 @@ class OpPasswordStoreTest {
     }
 
     @Test
+    fun `password reads reuse the saved plaintext instead of decrypting again`() = runBlocking {
+        val cipher = object : StringCipher {
+            var decrypts = 0
+            override fun encrypt(plain: String): String = "memory:$plain"
+            override fun decrypt(stored: String): String {
+                decrypts++
+                return stored.removePrefix("memory:")
+            }
+        }
+        val writer = OpPasswordStore(context, cipher)
+        writer.save("cache-probe-123")
+
+        // 另一个实例也必须命中进程级缓存；否则每次控车都会多一次 Keystore 解密。
+        val reader = OpPasswordStore(context, cipher)
+        assertEquals("cache-probe-123", reader.get())
+        assertEquals(0, cipher.decrypts)
+    }
+
+    @Test
     fun `blank password is rejected before touching disk`() = runBlocking {
         val store = OpPasswordStore(context, MemoryCipher)
         var rejected = false

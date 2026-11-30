@@ -45,22 +45,24 @@ class LockTileService : TileService() {
      */
     override fun onClick() {
         super.onClick()
+        // 一次点击只读一份快照：以前连读四次，既多几次磁盘读，也可能读到中间态。
+        val snapshot = StatusMirror.peek(this)
         // 上一条指令还在等裁决：这条可能已经下发成功，再点一次就是下发两遍。
-        if (StatusMirror.peek(this)?.uncertainLabel != null) {
+        if (snapshot?.uncertainLabel != null) {
             render()
             return
         }
         // 已发出、车辆没确认：可能已经执行，再点一次就是下发两遍。
-        if (StatusMirror.peek(this)?.verification?.phase == VerificationPhase.WAITING) {
+        if (snapshot?.verification?.phase == VerificationPhase.WAITING) {
             render()
             return
         }
         // 还有未展示的待确认指令：同样不能下发。
-        if ((StatusMirror.peek(this)?.verificationExtraCount ?: 0) > 0) {
+        if ((snapshot?.verificationExtraCount ?: 0) > 0) {
             render()
             return
         }
-        val locked = StatusMirror.peek(this)?.locked
+        val locked = snapshot?.locked
         if (locked == null) {
             // 状态未知时不能猜方向：先让用户打开 App 看真实状态。
             openApp()
@@ -83,6 +85,8 @@ class LockTileService : TileService() {
                     // 背景入口：入队后立刻起一次短时前台服务跑掉，别让磁贴停在"已排队"。
                     ControlRunService.start(this@LockTileService, decision.pendingId, command.label)
                     refresh(this@LockTileService)
+                    // requestListeningState 是异步的，先同步重画一帧，磁贴立刻变成"上锁中…"。
+                    render()
                 } else {
                     // 被忽略（已有指令在途/未登录）：撤掉刚才的乐观文案。
                     render()

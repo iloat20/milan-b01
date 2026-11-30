@@ -26,14 +26,19 @@ class OpPasswordStore(
     /**
      * 已保存的操作密码；未设置或解密失败返回 null。
      *
-     * **不做实例缓存**：这个类会被 `AppUseCases`、`ProfileScreen`、`LogoutUseCase`、
-     * `ControlWorker` 分别构造。按实例缓存会让“我的”页设置/清除后，首页单例仍读旧值，
-     * 清除密码后旧密码还留在内存里。每次在 IO 上读一次密文并解密，成本远低于一次控车。
+     * 控车每次点击都会读一次：Keystore AES-GCM 解密 + SharedPreferences 读盘，几十毫秒，
+     * 放在"按下按钮 → 开始下发"之间就是可感知的慢。这里做**进程级**缓存，并且用
+     * "密文本身"做版本号：其它实例 save/clear 后密文变化或消失，缓存自动失效，
+     * 不会出现“我的页改了密码，首页还拿旧密码下发”的问题。
      */
     suspend fun get(): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            prefs.getString(KEY_CIPHER, null)?.let(cipher::decrypt)
-        }.getOrNull()?.takeIf { it.isNotBlank() }
+        val stored = prefs.getString(KEY_CIPHER, null) ?: return@withContext null
+        synchronized(CACHE_LOCK) {
+            cache?.takeIf { it.ciphertext == stored }?.let { return@synchronized it.plain }
+        }?.let { return@withContext it }
+        val plain = runCatching { cipher.decrypt(stored) }.getOrNull()?.takeIf { it.isNotBlank() }
+        if (plain != null) synchronized(CACHE_LOCK) { cache = Cached(stored, plain) }
+        plain
     }
 
     suspend fun save(password: String) {
@@ -44,6 +49,7 @@ class OpPasswordStore(
             // 同步落盘（commit）：调用方拿到返回就已持久化，随后可能立刻由 Worker 读用。
             prefs.edit(commit = true) { putString(KEY_CIPHER, stored) }
             check(prefs.getString(KEY_CIPHER, null) == stored) { "操作密码保存失败" }
+            synchronized(CACHE_LOCK) { cache = Cached(stored, clean) }
         }
     }
 
@@ -53,11 +59,19 @@ class OpPasswordStore(
         // 这里必须检查 commit() 的返回值：登出时若清除失败，旧密码会留给下一次登录后的
         // 后台控车使用。`edit(commit = true)` 只提交、不返回结果，失败会被静默吞掉。
         check(prefs.edit().remove(KEY_CIPHER).commit()) { "清除操作密码失败" }
+        synchronized(CACHE_LOCK) { cache = null }
     }
+
+    private data class Cached(val ciphertext: String, val plain: String)
 
     private companion object {
         const val PREFS_NAME = "milan_secure"
         const val KEY_CIPHER = "op_password"
         const val KEY_ALIAS = "milan_op_password"
+
+        private val CACHE_LOCK = Any()
+
+        /** 进程级单槽位；以密文为版本号，save/clear 后自动失效。 */
+        private var cache: Cached? = null
     }
 }
