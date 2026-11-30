@@ -145,30 +145,6 @@ class EnergyParserTest {
     }
 
     @Test
-    fun `云端逐段行程进入报表且只有行程时不算整页有能耗`() {
-        val report = EnergyParser.parse(
-            recentMileage = JSONObject(
-                """
-                {"data":{"drivingRecordList":[
-                  {"routeStartTs":1763359380000,"routeEndTs":1763360040000,
-                   "totalMileage":2.0,"totalEnergy":0.19,"maxSpeed":45.0}
-                ]}}
-                """.trimIndent(),
-            ),
-            vin = "LPAB1234567890626",
-            nowMs = 1_700_000_000_000L,
-        )
-
-        assertEquals(1, report.serverTrips.size)
-        assertEquals(2.0, report.serverTrips[0].distanceKm, 1e-6)
-        assertEquals(45.0, report.serverTrips[0].maxSpeedKmh!!, 1e-6)
-        assertEquals("LPAB1234567890626", report.serverTrips[0].vin)
-        // 行程不是能耗字段：isEmpty 仍表示“没有能耗数字”，hasAnyData 才表示整页有内容。
-        assertTrue(report.isEmpty)
-        assertTrue(report.hasAnyData)
-    }
-
-    @Test
     fun `空壳与脏值不产出任何数字`() {
         val report = EnergyParser.parse(
             recentMileage = JSONObject("""{"code":0,"data":{"detail":[],"totalmileage":"--","totalEnergy":"--"}}"""),
@@ -206,8 +182,10 @@ class EnergyParserTest {
     }
 
     @Test
-    fun `逐日能耗缺失时用当天行程合计，行程不全则保持空`() {
-        val withTrips = JSONObject(
+    fun `逐日能耗缺失时今日能耗保持空，不拿行程凑数`() {
+        // 行程整条链路已删除（国内云端不返回 drivingRecordList），这里只验证
+        // “没有逐日能耗字段就没有今日能耗”，不会退化成用行程合计冒充。
+        val response = JSONObject(
             """
             {"code":0,"data":{
               "detail":[{"day":"2026-11-17","accumulatedMileage":20.0}],
@@ -218,25 +196,9 @@ class EnergyParserTest {
             }}
             """.trimIndent(),
         )
-        val report = EnergyParser.parse(recentMileage = withTrips, nowMs = nov17Noon)
+        val report = EnergyParser.parse(recentMileage = response, nowMs = nov17Noon)
         assertEquals(20.0, report.todayMileageKm!!, 1e-6)
-        assertEquals(3.0, report.todayEnergyKwh!!, 1e-6)
-
-        // 其中一段没有电量：合计就不成立，不能把 1.2 kWh 显示成"今天用了 1.2"。
-        val partial = JSONObject(
-            """
-            {"code":0,"data":{
-              "detail":[{"day":"2026-11-17","accumulatedMileage":20.0}],
-              "drivingRecordList":[
-                {"routeStartTs":1794897000000,"routeEndTs":1794898800000,"totalMileage":8.0,"totalEnergy":1.2},
-                {"routeStartTs":1794900600000,"routeEndTs":1794902400000,"totalMileage":12.0}
-              ]
-            }}
-            """.trimIndent(),
-        )
-        val partialReport = EnergyParser.parse(recentMileage = partial, nowMs = nov17Noon)
-        assertNull(partialReport.todayEnergyKwh)
-        assertEquals(20.0, partialReport.todayMileageKm!!, 1e-6)
+        assertNull(report.todayEnergyKwh)
     }
 
     @Test

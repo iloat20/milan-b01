@@ -138,7 +138,6 @@ class VehicleRepository(
                             }
                         },
                         nowMs = nowMs,
-                        vin = vin,
                     )
                 }
             val weeklyTask = async {
@@ -167,7 +166,7 @@ class VehicleRepository(
             val (mileage, recentError) = mainTask.await()
             val weekly = weeklyTask.await()
             val composition = compositionTask.await()
-            val report = EnergyParser.parse(mileage, weekly, composition, nowMs, vin)
+            val report = EnergyParser.parse(mileage, weekly, composition, nowMs)
             if (!report.hasAnyData) {
                 throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
             }

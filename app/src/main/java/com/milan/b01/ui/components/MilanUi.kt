@@ -18,11 +18,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ButtonGroup
-import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -275,42 +272,6 @@ fun Metric(label: String, value: String, modifier: Modifier = Modifier, align: T
         )
         Spacer(Modifier.height(2.dp))
         Text(label, style = MaterialTheme.typography.labelSmall, color = MilanTertiary, textAlign = align)
-    }
-}
-
-/**
- * 分段控件（M3 Expressive ButtonGroup + toggleableItem）：单选语义，
- * 点已选中项不会触发回调；busyIndex 对应项显示加载指示并保持可点（点了也被单选语义吞掉）。
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-fun MilanSegmentedControl(
-    options: List<String>,
-    selectedIndex: Int?,
-    onSelect: (Int) -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    busyIndex: Int? = null,
-) {
-    ButtonGroup(
-        overflowIndicator = { },
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
-    ) {
-        options.forEachIndexed { index, label ->
-            toggleableItem(
-                checked = selectedIndex == index,
-                label = label,
-                onCheckedChange = { checked -> if (checked) onSelect(index) },
-                weight = 1f,
-                enabled = enabled && (busyIndex == null || busyIndex == index),
-                icon = if (busyIndex == index) {
-                    { LoadingIndicator(Modifier.size(16.dp), color = LocalContentColor.current) }
-                } else {
-                    null
-                },
-            )
-        }
     }
 }
 

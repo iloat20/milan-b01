@@ -58,7 +58,7 @@ internal fun MileageSection(report: EnergyReport, nowMs: Long) {
             }
         } ?: "车端统计",
     ) {
-        // 当天一行：车端 `detail[]` 里 `day == 今天` 的那行 + 今日能耗（逐日字段或当天行程合计）。
+        // 当天一行：车端 `detail[]` 里 `day == 今天` 的那行 + 今日能耗（逐日能耗字段）。
         // 当天还没结束时这两个数只代表"截至这次刷新"，所以标签就叫"今天"，不加"全天"。
         val todayKm = report.todayMileageKm
         val todayEnergy = report.todayEnergyKwh
@@ -90,7 +90,7 @@ internal fun MileageSection(report: EnergyReport, nowMs: Long) {
             if (todayEnergy == null) {
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "今日能耗暂无：车端没有逐日能耗字段，当天行程也不完整。",
+                    "今日能耗暂无：车端没有逐日能耗字段。",
                     style = MaterialTheme.typography.labelSmall,
                     color = Faint,
                 )

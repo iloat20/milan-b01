@@ -1,6 +1,5 @@
 package com.milan.b01.ui.theme
 
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
@@ -66,14 +65,6 @@ object MilanTextSize {
     val Value = 28.sp
     val Action = 14.sp
     val Chart = 10.sp
-}
-
-/** 动效规范：列表展开/收起、内容切换统一走标准时长与标准减速曲线。 */
-object MilanMotion {
-    const val QuickMs = 180
-    const val StandardMs = 240
-    const val SlowMs = 320
-    val StandardEasing = FastOutSlowInEasing
 }
 
 /**

@@ -24,11 +24,10 @@ internal suspend fun loadEnergyMileage(
     recent: suspend () -> Result<JSONObject>,
     detail: suspend () -> Result<JSONObject>,
     nowMs: Long,
-    vin: String,
 ): EnergyMileage {
     val recentResult = recent()
     val recentReport = recentResult.getOrNull()
-        ?.let { EnergyParser.parse(it, weekly = null, composition = null, nowMs = nowMs, vin = vin) }
+        ?.let { EnergyParser.parse(it, weekly = null, composition = null, nowMs = nowMs) }
     val detailResult = if (recentReport == null || recentReport.isEmpty) detail() else null
     val raw = if (recentReport != null && !recentReport.isEmpty) {
         recentResult.getOrNull()

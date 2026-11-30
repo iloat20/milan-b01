@@ -60,13 +60,6 @@ class WidgetUpdateReceiver : BroadcastReceiver() {
          * 又足够让启动器把组件重新绑回来。
          */
         private const val SECOND_PASS_DELAY_MS = 1200L
-
-        /** 供首页/设置等入口调用，发一条显式广播，不直接依赖 Glance。 */
-        fun requestRefresh(context: Context) {
-            context.sendBroadcast(
-                Intent(context, WidgetUpdateReceiver::class.java).setAction(ACTION_REFRESH_WIDGET),
-            )
-        }
     }
 }
 

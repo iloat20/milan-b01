@@ -103,17 +103,6 @@ object Crypto {
         }
     }
 
-    fun jwtDeviceId(token: String): String? {
-        val parts = token.split(".")
-        if (parts.size != 3) return null
-        return try {
-            val payload = String(base64UrlDecode(parts[1]), Charsets.UTF_8)
-            Regex("""deviceId:([a-zA-Z0-9_-]+)""").find(payload)?.groupValues?.getOrNull(1)
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     fun base64UrlDecode(input: String): ByteArray {
         var normalized = input.replace('-', '+').replace('_', '/')
         while (normalized.length % 4 != 0) normalized += "="

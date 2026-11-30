@@ -42,8 +42,6 @@ data class GatewayAuth(
     }
 }
 
-data class GatewaySession(val old: OldAuth, val gateway: GatewayAuth)
-
 /** 登录被风控要求极验验证时抛出的挑战参数。 */
 data class GeetestChallenge(
     val captchaId: String,
