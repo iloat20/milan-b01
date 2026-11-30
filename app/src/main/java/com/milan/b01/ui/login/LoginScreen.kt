@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
@@ -25,7 +28,9 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,6 +73,41 @@ fun LoginScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val busy = state.sending || state.loggingIn
+
+    // 0.4.31：输入框改用 Compose 的 state-based TextField（TextFieldState）。
+    // ViewModel 仍然是唯一事实源：用户输入经 snapshotFlow 推给 ViewModel，ViewModel
+    // 清洗（只留数字、截断长度、换号时清空验证码）后的文本再回写到 TextFieldState。
+    val phoneField = rememberTextFieldState(state.phone)
+    val codeField = rememberTextFieldState(state.smsCode)
+
+    LaunchedEffect(Unit) {
+        snapshotFlow { phoneField.text.toString() }.collect { raw ->
+            viewModel.onIntent(LoginIntent.PhoneChanged(raw))
+            // ViewModel 是同步改状态的，这里立刻取回清洗后的值；不一致说明输入被拒
+            // （字母、超长、粘贴的格式符），就地回写，避免输入框里留下脏字符。
+            val sanitized = viewModel.state.value.phone
+            if (raw != sanitized) phoneField.setTextAndPlaceCursorAtEnd(sanitized)
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { codeField.text.toString() }.collect { raw ->
+            viewModel.onIntent(LoginIntent.SmsCodeChanged(raw))
+            val sanitized = viewModel.state.value.smsCode
+            if (raw != sanitized) codeField.setTextAndPlaceCursorAtEnd(sanitized)
+        }
+    }
+    // 换号会由 ViewModel 清空验证码；重新发送验证码也会清空旧码。这类"不是用户敲出来的"
+    // 变化必须反向同步回输入框，否则编辑框还留着已经作废的旧码。
+    LaunchedEffect(state.phone) {
+        if (phoneField.text.toString() != state.phone) {
+            phoneField.setTextAndPlaceCursorAtEnd(state.phone)
+        }
+    }
+    LaunchedEffect(state.smsCode) {
+        if (codeField.text.toString() != state.smsCode) {
+            codeField.setTextAndPlaceCursorAtEnd(state.smsCode)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -113,11 +153,10 @@ fun LoginScreen(
         Spacer(Modifier.height(28.dp))
         MilanCard(padding = 18.dp) {
             OutlinedTextField(
-                value = state.phone,
-                onValueChange = { viewModel.onIntent(LoginIntent.PhoneChanged(it)) },
+                state = phoneField,
                 label = { Text("手机号") },
                 placeholder = { Text("11 位手机号", color = MilanTertiary) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = !busy,
                 shape = RoundedCornerShape(MilanRadius.field),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -151,11 +190,10 @@ fun LoginScreen(
 
             Spacer(Modifier.height(16.dp))
             OutlinedTextField(
-                value = state.smsCode,
-                onValueChange = { viewModel.onIntent(LoginIntent.SmsCodeChanged(it)) },
+                state = codeField,
                 label = { Text("短信验证码") },
                 placeholder = { Text("4–6 位数字", color = MilanTertiary) },
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 enabled = !state.loggingIn,
                 shape = RoundedCornerShape(MilanRadius.field),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
