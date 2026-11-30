@@ -15,6 +15,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
@@ -299,9 +300,8 @@ class VehicleRepository(
             return trunkVerification(vin, carType, command, issuedAtMs, preState)
                 ?: ControlReceipt.AcceptedUnconfirmed(msgId = null, reason = UnconfirmedReason.NO_RECEIPT_ID)
         }
-        // sendControl 遇到 401 时 attempt() 会刷新并重发，但刷新后的凭证只写回了会话；
-        // 如果这里继续用发送前的 creds 轮询回执，就会拿旧 token 连吃 401，把已经
-        // 成功受理的指令误判成“未确认”。重新读一次会话，确保轮询用的是新 token。
+        // 401 时 attempt() 会刷新并重发，但新凭证只写回会话；继续用发送前的 creds 轮询
+        // 会拿旧 token 连吃 401，把已经受理的指令误判成“未确认”，所以这里重读一次会话。
         val pollCreds = refreshIfNeeded(credentials())
         repeat(CONTROL_POLL_ATTEMPTS) { index ->
             delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
@@ -329,12 +329,10 @@ class VehicleRepository(
     }
 
     /**
-     * 后备箱类指令用遥测二次确认（对齐 leapauto ControlService.refreshTrunkStateUntilTarget）：
-     * 网关回执只代表"指令收下了"，必须以 bbcmBackDoorStatus 的实际变化为准。
-     * 其它指令返回 null，表示不需要额外确认。
+     * 后备箱类指令用遥测二次确认（对齐 leapauto）：网关回执只代表"收下了"，
+     * 必须以 bbcmBackDoorStatus 的实际变化为准；其它指令返回 null。
      *
-     * 只有真的看到目标状态才返回 [ControlReceipt.Confirmed]；等不到就返回 null，
-     * 由调用方落到"已发出、未确认"，而不是拿一句"尚未回报"去冒充成功。
+     * 只有真的看到目标状态才返回 Confirmed；等不到返回 null，由调用方落到"已发出、未确认"。
      */
     private suspend fun trunkVerification(
         vin: String,
@@ -351,26 +349,27 @@ class VehicleRepository(
         val targetOpen = target == TRUNK_OPEN
         // 下发前已是目标状态，或没有下发前的证据：之后看到目标状态也不能归因给这次指令。
         if (preState != com.milan.b01.domain.ControlPreState.MISMATCH) return null
-        repeat(TRUNK_TELEMETRY_MAX_ATTEMPTS) { index ->
-            delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
-            val observed = runCatchingCancellable { loadStatus(vin, carType) }.getOrNull()
-                ?: return@repeat
-            // 没有服务端采集时间时，“请求完成时间”不能证明遥测晚于指令；直接不判。
-            if (!observed.hasServerCapturedAt) return@repeat
-            // 遥测必须晚于下发，且真的变成了目标状态；旧快照里的“已开启”证明不了这次执行。
-            if (observed.capturedAtMs < issuedAtMs) return@repeat
-            // 不能和 "1"/"0" 做字符串全等：厂商也会给 true/open/带空格的 "1"，
-            // 与 StatusMapper 的布尔归一不一致会把已确认的后备箱误判成“待确认”。
-            val actualOpen = StatusMapper.trunkOpen(observed.signals) ?: return@repeat
-            if (actualOpen == targetOpen) {
-                return ControlReceipt.Confirmed(
-                    msgId = null,
-                    state = "车辆状态已确认",
-                    source = ConfirmationSource.TELEMETRY,
-                )
+        // 交互链路不能为“等遥测”占住按钮几十秒：兜底确认有硬预算，超时按 SENT_UNCONFIRMED 交给裁决。
+        return withTimeoutOrNull(TRUNK_TELEMETRY_BUDGET_MS) {
+            repeat(TRUNK_TELEMETRY_MAX_ATTEMPTS) { index ->
+                delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
+                val observed = runCatchingCancellable { loadStatus(vin, carType) }.getOrNull()
+                    ?: return@repeat
+                // 没有服务端采集时间，或遥测早于下发，都不能证明这次执行。
+                if (!observed.hasServerCapturedAt) return@repeat
+                if (observed.capturedAtMs < issuedAtMs) return@repeat
+                // 不能和 "1"/"0" 全等：厂商也会给 true/open/带空格的 "1"，按 StatusMapper 归一。
+                val actualOpen = StatusMapper.trunkOpen(observed.signals) ?: return@repeat
+                if (actualOpen == targetOpen) {
+                    return@withTimeoutOrNull ControlReceipt.Confirmed(
+                        msgId = null,
+                        state = "车辆状态已确认",
+                        source = ConfirmationSource.TELEMETRY,
+                    )
+                }
             }
+            null
         }
-        return null
     }
 
     private suspend fun region(creds: Credentials, vin: String, carType: String): String {
@@ -481,6 +480,7 @@ class VehicleRepository(
         const val CONTROL_POLL_INTERVAL_MS = 500L
         const val CONTROL_POLL_ATTEMPTS = 8
         const val TRUNK_TELEMETRY_MAX_ATTEMPTS = 6
+        const val TRUNK_TELEMETRY_BUDGET_MS = 8_000L // 超时按未确认交给车况裁决
 
         /** 一次控车从下发到确认的总预算；必须小于 WorkManager 的 10 分钟上限。 */
         const val CONTROL_TOTAL_TIMEOUT_MS = 90_000L

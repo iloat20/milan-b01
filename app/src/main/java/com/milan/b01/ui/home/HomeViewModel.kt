@@ -247,7 +247,7 @@ class HomeViewModel(
             // 取消/异常兜底；正常返回按结果一次性更新，少一帧"按钮先恢复、状态再翻"。
             if (outcome == null && epoch == sessionEpoch) _state.update { it.copy(runningCommand = null) }
         }
-        val done = outcome ?: return
+        val done = checkNotNull(outcome)
         if (signedOut || epoch != sessionEpoch) return
         when (done) {
             ControlOutcome.Completed -> {
@@ -290,6 +290,7 @@ class HomeViewModel(
                         verificationExtraCount = mirror.peek()?.verificationExtraCount ?: 0,
                     )
                 }
+                viewModelScope.launch { delay(5_000); if (!signedOut && epoch == sessionEpoch) load(false) } // 兜底遥测后补拉一次，让裁决结案
             }
 
             is ControlOutcome.Failed -> {
