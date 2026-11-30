@@ -116,15 +116,6 @@ fun DataScreen(
                     if (report.mileageTrend.isNotEmpty()) {
                         item(key = "overview-mileage") { MileageSection(report, state.nowMs) }
                     }
-                    // 逐段行程不再“没有就整块消失”：云端没返回时也留一张卡说明，
-                    // 否则用户只会看到数据页少了一块，分不清是没数据还是功能没了。
-                    item(key = "overview-trip-summary") {
-                        TripSummaryCard(
-                            trips = report.serverTrips,
-                            expanded = state.tripsExpanded,
-                            onToggle = { viewModel.onIntent(DataIntent.ToggleTrips) },
-                        )
-                    }
                     if (report.weeklyTrend.isNotEmpty()) {
                         item(key = "overview-weekly") { WeeklyTrendSection(report, state.nowMs) }
                     }
@@ -239,16 +230,13 @@ internal data class DataPageVisibility(
 
 internal fun dataPageVisibility(state: DataUiState): DataPageVisibility {
     val report = state.report
-    // 逐段行程是车端数据，但没有能耗数字：只有它时也不该先摆一块“暂无能耗数据”。
-    val hasTrips = report?.serverTrips?.isNotEmpty() == true
     val hasOtherData = state.controlSummary.hasAny ||
         state.stats.rangeSessions.isNotEmpty() ||
         state.serverSessions.isNotEmpty() ||
-        state.sinceCharge != null ||
-        hasTrips
+        state.sinceCharge != null
     return DataPageVisibility(
         hasOtherData = hasOtherData,
-        // 只有充电/控车/行程记录、没有能耗报表时，不要先在顶部摆一块“暂无数据”再往下滚。
+        // 只有充电/控车记录、没有能耗报表时，不要先在顶部摆一块“暂无数据”再往下滚。
         skipOverviewHero = hasOtherData && (report == null || report.isEmpty),
         hasAnyData = (report?.hasAnyData == true) || hasOtherData,
     )

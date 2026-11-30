@@ -223,18 +223,14 @@ object EnergyParser {
         composition: JSONObject? = null,
         nowMs: Long = System.currentTimeMillis(),
         vin: String = "",
-        tripsOverride: List<ServerTrip>? = null,
     ): EnergyReport {
         val mileage = recentMileage?.let { parseMileage(it, nowMs) }
         val week = weekly?.let(::parseWeekly)
         val breakdown = composition?.let(::parseComposition) ?: EnergyBreakdown()
-        // 逐段行程可能来自另一个窗口（近 7 天只给逐日里程时，调用方会去历史窗口取一段），
-        // 由调用方覆盖，避免把两份响应强行拼成一份 JSON。
-        val trips = tripsOverride?.take(MAX_SERVER_TRIPS)
-            ?: recentMileage
-                ?.let { ServerTripParser.parseEnergyDetail(it, vin) }
-                .orEmpty()
-                .take(MAX_SERVER_TRIPS)
+        val trips = recentMileage
+            ?.let { ServerTripParser.parseEnergyDetail(it, vin) }
+            .orEmpty()
+            .take(MAX_SERVER_TRIPS)
         // 今日能耗兜底：车端没给逐日能耗字段时，用当天云端行程的能耗合计。
         // 当天任何一段行程缺电量都不合计——partial sum 会显示成"今天只用了 3 kWh"。
         val today = todayIso(nowMs)

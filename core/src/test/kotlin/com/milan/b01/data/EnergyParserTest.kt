@@ -250,32 +250,4 @@ class EnergyParserTest {
         assertNull(report.todayMileageKm)
         assertNull(report.todayEnergyKwh)
     }
-
-    @Test
-    fun `逐段行程可以由另一个窗口覆盖，趋势仍用近 7 天`() {
-        val trips = listOf(
-            ServerTrip(
-                vin = "LPAB1234567890626",
-                startMs = 1794705600000,
-                endMs = 1794712800000,
-                distanceKm = 21.0,
-            ),
-        )
-
-        val report = EnergyParser.parse(
-            recentMileage = JSONObject(
-                """{"code":0,"data":{"detail":[{"day":"2026-11-17","accumulatedMileage":12.4}]}}""",
-            ),
-            weekly = weeklyResponse(),
-            nowMs = nov17Noon,
-            vin = "LPAB1234567890626",
-            tripsOverride = trips,
-        )
-
-        // 行程来自历史窗口；里程趋势与今日里程仍来自近 7 天，不被历史窗口的长列表顶掉。
-        assertEquals(1, report.serverTrips.size)
-        assertEquals(12.4, report.todayMileageKm!!, 1e-6)
-        assertEquals(1, report.mileageTrend.size)
-        assertEquals(12.4, report.averageConsumption!!, 1e-6)
-    }
 }

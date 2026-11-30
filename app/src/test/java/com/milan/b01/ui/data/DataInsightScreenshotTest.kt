@@ -18,7 +18,6 @@ import com.milan.b01.data.EnergyBreakdown
 import com.milan.b01.data.EnergyDataQuality
 import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
-import com.milan.b01.data.ServerTrip
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
 import org.junit.Assert.assertTrue
@@ -147,68 +146,6 @@ class DataInsightScreenshotTest {
         compose.onNodeWithText("有行驶").assertExists()
         compose.onNodeWithText("5/7 天").assertExists()
         capture("data-mileage-insight-360dp.png")
-    }
-
-    @Test
-    fun `trip summary card shows only cloud proven speed metrics`() {
-        val trips = listOf(
-            ServerTrip(
-                vin = "LPAB1234567890626",
-                startMs = nowMs - 3 * 60 * 60_000L,
-                endMs = nowMs - 2 * 60 * 60_000L,
-                distanceKm = 24.0,
-                maxSpeedKmh = 72.0,
-            ),
-            ServerTrip(
-                vin = "LPAB1234567890626",
-                startMs = nowMs - 90 * 60_000L,
-                endMs = nowMs - 60 * 60_000L,
-                distanceKm = 6.0,
-                maxSpeedKmh = 45.0,
-            ),
-        )
-
-        compose.setContent {
-            MilanTheme {
-                Column(
-                    Modifier
-                        .width(360.dp)
-                        .background(MilanBackground)
-                        .padding(20.dp),
-                ) {
-                    TripSummaryCard(trips, expanded = false, onToggle = {})
-                }
-            }
-        }
-
-        compose.onNodeWithText("行程摘要").assertExists()
-        compose.onNodeWithText("平均车速（含停车）").assertExists()
-        compose.onNodeWithText("最高车速").assertExists()
-        compose.onNodeWithText("含停车等待", substring = true).assertExists()
-        compose.onNodeWithText("30 分钟", substring = true).assertExists()
-        capture("data-driving-360dp.png")
-    }
-
-    @Test
-    fun `trip summary card keeps a placeholder when cloud has no trips`() {
-        compose.setContent {
-            MilanTheme {
-                Column(
-                    Modifier
-                        .width(360.dp)
-                        .background(MilanBackground)
-                        .padding(20.dp),
-                ) {
-                    TripSummaryCard(emptyList(), expanded = false, onToggle = {})
-                }
-            }
-        }
-
-        // 没有行程时卡片也必须存在并说明原因，不能整块消失。
-        compose.onNodeWithText("行程摘要").assertExists()
-        compose.onNodeWithText("云端暂未返回逐段行程", substring = true).assertExists()
-        compose.onNodeWithText("查看全部", substring = true).assertDoesNotExist()
-        capture("data-trip-empty-360dp.png")
     }
 
     @Test
