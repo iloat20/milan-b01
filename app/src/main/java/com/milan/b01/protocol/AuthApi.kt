@@ -94,16 +94,6 @@ class AuthApi(
         appRegion: String,
     ): SignalQueryResult = vehicle.querySignals(old, gateway, deviceId, vin, carType, appRegion)
 
-    /** 驻车环视照片信息（`data.fileUrl` + `data.uploadTime`）；拿不到返回 null。 */
-    fun parkingPhoto(
-        old: OldAuth,
-        gateway: GatewayAuth,
-        deviceId: String,
-        vin: String,
-        carType: String,
-        appRegion: String,
-    ): JSONObject? = vehicle.parkingPhoto(old, gateway, deviceId, vin, carType, appRegion)
-
     // ------------------------------------------------------------ 控车
 
     /** 下发控车指令，返回服务端 msgID（可能为空字符串）。 */

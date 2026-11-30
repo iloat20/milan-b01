@@ -106,44 +106,41 @@ class VehicleRepository(
         return withTimeout(ENERGY_TOTAL_TIMEOUT_MS) {
             coroutineScope {
                 val mainTask = async {
-                val recent = runCatchingCancellable {
-                    attempt(creds) { c ->
-                        api.recentMileageEnergy(
-                            old = c.old,
-                            gateway = c.gateway,
-                            deviceId = c.stored.deviceId,
-                            vin = vin,
-                            carType = carType,
-                            beginTimeMs = recentRange.beginMs,
-                            endTimeMs = recentRange.endMs,
-                        )
-                    }
-                }
-                val recentReport = recent.getOrNull()?.let {
-                    // 服务端存在“200 但只有一个空壳”的情况：先按真实报表判断，不能只看请求是否成功。
-                    EnergyParser.parse(it, weekly = null, composition = null, nowMs = nowMs, vin = vin)
-                }
-                val detail = if (recentReport?.isEmpty != false) {
-                    runCatchingCancellable {
+                    val recent = runCatchingCancellable {
                         attempt(creds) { c ->
-                            api.energyDetail(
+                            api.recentMileageEnergy(
                                 old = c.old,
                                 gateway = c.gateway,
                                 deviceId = c.stored.deviceId,
                                 vin = vin,
                                 carType = carType,
-                                // 历史累计明细用秒级时间戳（近 7 天才是毫秒），混用会被服务端当成未来区间。
-                                beginTime = sincePurchase / 1000,
-                                endTime = nowMs / 1000,
+                                beginTimeMs = recentRange.beginMs,
+                                endTimeMs = recentRange.endMs,
                             )
                         }
                     }
-                } else {
-                    null
+                    loadEnergyMileage(
+                        recent = { recent },
+                        detail = {
+                            runCatchingCancellable {
+                                attempt(creds) { c ->
+                                    api.energyDetail(
+                                        old = c.old,
+                                        gateway = c.gateway,
+                                        deviceId = c.stored.deviceId,
+                                        vin = vin,
+                                        carType = carType,
+                                        // 历史累计明细用秒级时间戳（近 7 天才是毫秒），混用会被当成未来区间。
+                                        beginTime = sincePurchase / 1000,
+                                        endTime = nowMs / 1000,
+                                    )
+                                }
+                            }
+                        },
+                        nowMs = nowMs,
+                        vin = vin,
+                    )
                 }
-                val mileage = if (detail != null) detail.getOrNull() else recent.getOrNull()
-                mileage to (detail?.exceptionOrNull() ?: recent.exceptionOrNull())
-            }
             val weeklyTask = async {
                 runCatchingCancellable {
                     attempt(creds) { c ->
@@ -167,10 +164,10 @@ class VehicleRepository(
                 }.getOrNull()
             }
 
-            val (mileage, recentError) = mainTask.await()
+            val (mileage, tripsOverride, recentError) = mainTask.await()
             val weekly = weeklyTask.await()
             val composition = compositionTask.await()
-            val report = EnergyParser.parse(mileage, weekly, composition, nowMs, vin)
+            val report = EnergyParser.parse(mileage, weekly, composition, nowMs, vin, tripsOverride)
             if (!report.hasAnyData) {
                 throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
             }

@@ -190,6 +190,28 @@ class DataInsightScreenshotTest {
     }
 
     @Test
+    fun `trip summary card keeps a placeholder when cloud has no trips`() {
+        compose.setContent {
+            MilanTheme {
+                Column(
+                    Modifier
+                        .width(360.dp)
+                        .background(MilanBackground)
+                        .padding(20.dp),
+                ) {
+                    TripSummaryCard(emptyList(), expanded = false, onToggle = {})
+                }
+            }
+        }
+
+        // 没有行程时卡片也必须存在并说明原因，不能整块消失。
+        compose.onNodeWithText("行程摘要").assertExists()
+        compose.onNodeWithText("云端暂未返回逐段行程", substring = true).assertExists()
+        compose.onNodeWithText("查看全部", substring = true).assertDoesNotExist()
+        capture("data-trip-empty-360dp.png")
+    }
+
+    @Test
     fun `breakdown names kwh totals as 用电 instead of 电耗`() {
         val breakdown = EnergyBreakdown(
             driveKwh = 52.6,

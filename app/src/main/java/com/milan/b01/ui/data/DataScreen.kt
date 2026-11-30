@@ -116,14 +116,14 @@ fun DataScreen(
                     if (report.mileageTrend.isNotEmpty()) {
                         item(key = "overview-mileage") { MileageSection(report, state.nowMs) }
                     }
-                    if (report.serverTrips.isNotEmpty()) {
-                        item(key = "overview-trip-summary") {
-                            TripSummaryCard(
-                                trips = report.serverTrips,
-                                expanded = state.tripsExpanded,
-                                onToggle = { viewModel.onIntent(DataIntent.ToggleTrips) },
-                            )
-                        }
+                    // 逐段行程不再“没有就整块消失”：云端没返回时也留一张卡说明，
+                    // 否则用户只会看到数据页少了一块，分不清是没数据还是功能没了。
+                    item(key = "overview-trip-summary") {
+                        TripSummaryCard(
+                            trips = report.serverTrips,
+                            expanded = state.tripsExpanded,
+                            onToggle = { viewModel.onIntent(DataIntent.ToggleTrips) },
+                        )
                     }
                     if (report.weeklyTrend.isNotEmpty()) {
                         item(key = "overview-weekly") { WeeklyTrendSection(report, state.nowMs) }

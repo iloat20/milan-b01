@@ -58,15 +58,6 @@ object ProtocolConfig {
     /** 车况查询；主机由 getCarRoute 返回的 appRegion 决定。 */
     const val STATUS_PATH = "/app/app-signal-service/signal/info/query"
 
-    /**
-     * 驻车实景环视照片：返回一张合成图直链 + 拍摄时间。
-     *
-     * 主机按官方客户端顺序回落：iov-api（图片专服）→ 旧业务网关 → appRegion。
-     * 图片本体在 OSS 上、无鉴权头，直接 GET 即可，不存在"加解密"环节。
-     */
-    const val IOV_HOST = "https://iov-api.leapmotor.com"
-    const val CHASSIS_PHOTO_PATH = "/carownerservice/v3/api/chassis/query"
-
     /** 极验验证码默认 captchaId，仅在 risk_type 中解析不到 32 位 id 时使用。 */
     const val SMS_CAPTCHA_ID = "278c775b5dcb8dda2a2f196f60a28a34"
 

@@ -8,7 +8,6 @@ import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.DefaultAuthRepository
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.OpPasswordStore
-import com.milan.b01.data.ParkingPhotoRepository
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.StatusCache
@@ -46,8 +45,6 @@ class AppUseCases private constructor(private val application: Application) {
     val history: HistoryRepository by lazy { HistoryRepository(application) }
     val vehicles: VehicleRepository by lazy { VehicleRepository(session) }
 
-    /** 驻车环视照片：只读、按需拉取，和车况主路径互不影响。 */
-    val parkingPhoto: ParkingPhotoRepository by lazy { ParkingPhotoRepository(session) }
     val statusCache: StatusCache by lazy { StatusCache(application) }
     val opPassword: OpPasswordStore by lazy { OpPasswordStore(application) }
     val controlQueue: ControlQueue by lazy { ControlQueue(application) }

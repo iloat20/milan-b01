@@ -31,6 +31,18 @@ internal fun TripSummaryCard(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
+    if (trips.isEmpty()) {
+        // 空态也要占位：否则“没有行程”和“卡片被删了”在界面上长得一样。
+        Spacer(Modifier.height(14.dp))
+        SectionCard(title = "行程摘要", subtitle = "云端逐段") {
+            Text(
+                "云端暂未返回逐段行程。这个接口有时只给每日里程，逐段明细要等车端下一次上报；下拉刷新可重试。",
+                style = MaterialTheme.typography.labelSmall,
+                color = Faint,
+            )
+        }
+        return
+    }
     val summary = remember(trips) { summarizeDriving(trips) } ?: return
     Spacer(Modifier.height(14.dp))
     SectionCard(
