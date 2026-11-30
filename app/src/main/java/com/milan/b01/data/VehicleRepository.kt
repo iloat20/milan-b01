@@ -316,13 +316,13 @@ class VehicleRepository(
         }
         return coroutineScope {
             val proof = if (command.momentary) null else async { telemetry() }
-            // 401 时 attempt() 会刷新并重发，但新凭证只写回会话；继续用发送前的 creds 轮询
-            // 会拿旧 token 连吃 401，把已经受理的指令误判成“未确认”，所以这里重读一次会话。
-            val pollCreds = refreshIfNeeded(credentials())
             repeat(CONTROL_POLL_ATTEMPTS) { index ->
                 delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
                 proof?.takeIf { it.isCompleted }?.await()?.let { return@coroutineScope it }
                 val result = runCatchingCancellable {
+                    // 并行遥测也可能触发续期并轮换 token；每轮重读会话，避免拿旧 token
+                    // 连吃 401，把已经受理的指令误判成“未确认”。
+                    val pollCreds = refreshIfNeeded(credentials())
                     api.queryControlResult(
                         old = pollCreds.old,
                         gateway = pollCreds.gateway,
