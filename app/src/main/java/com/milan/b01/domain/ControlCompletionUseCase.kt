@@ -212,6 +212,10 @@ class ControlCompletionUseCase(
                     atMs = issuedAtMs,
                 )
                 finish(failure.userMessage, vehicleId, failed = true)
+            } else {
+                // 旧会话的失败同样要撤掉"执行中"和点击时的乐观状态，否则同账号重登后
+                // （VIN 不变）新会话会一直看到"正在执行"，按钮被 preflight 挡到 TTL。
+                abandonMirror(vehicleId)
             }
             ControlCompletionResult.Failed(failure)
         }
@@ -230,7 +234,11 @@ class ControlCompletionUseCase(
         val exhausted = queue.markRetry(pendingId)
         val retryRow = queue.find(pendingId)
         if (retryRow?.status == ControlQueueStatus.EXPIRED) {
-            if (allowed) finish("排队已过期，未下发", vehicleId, failed = true)
+            if (allowed) {
+                finish("排队已过期，未下发", vehicleId, failed = true)
+            } else {
+                abandonMirror(vehicleId)
+            }
             // 过期不是“执行失败”，但 Worker 也不能再把这条行当成可重试任务。
             return ControlCompletionResult.Ignored(
                 reason = "指令已过期，未下发",
@@ -247,6 +255,8 @@ class ControlCompletionUseCase(
                     atMs = issuedAtMs,
                 )
                 finish(failure.userMessage, vehicleId, failed = true)
+            } else {
+                abandonMirror(vehicleId)
             }
             return ControlCompletionResult.Failed(failure)
         }

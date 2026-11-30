@@ -134,7 +134,8 @@ class ControlQueue(
 
     suspend fun markFinished(id: Long, status: String) {
         if (id > 0) {
-            dao.setStatus(id, status)
+            // 已过期/已取消的行不允许再被迟到路径改写终态（见 setStatusUnlessClosed）。
+            dao.setStatusUnlessClosed(id, status)
             sessionLedger.forget(id)
         }
     }

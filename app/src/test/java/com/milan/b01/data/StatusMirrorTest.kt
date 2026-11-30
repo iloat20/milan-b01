@@ -182,6 +182,18 @@ class StatusMirrorTest {
     }
 
     @Test
+    fun `failure on another vin keeps this vehicle's optimistic effect`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-B", locked = true, updatedAtMs = 1_000L))
+        StatusMirror.noteSuccess(context, "上锁", "VIN-B")
+
+        // A 车那条旧指令迟到失败：不能把 B 车刚翻过去的"已上锁"一起撤掉。
+        StatusMirror.finishControl(context, "车辆已切换，这条指令未下发", failed = true, vin = "VIN-A")
+
+        assertEquals("上锁", StatusMirror.activeEffect(context, "VIN-B"))
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+    }
+
+    @Test
     fun `successful command on one vin does not contaminate another vehicle`() {
         StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
         StatusMirror.noteSuccess(context, "解锁", "VIN-A")

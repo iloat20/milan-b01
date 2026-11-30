@@ -81,6 +81,19 @@ class ControlQueueTest {
     }
 
     @Test
+    fun `late terminal write cannot rewrite an expired or cancelled row`() = runBlocking {
+        val expired = queue.enqueue(LOCK, vehicleId = VIN, nowMs = 100L, sessionEpoch = 1L)
+        queue.markFinished(expired, ControlQueueStatus.EXPIRED)
+        queue.markFinished(expired, ControlQueueStatus.FAILED)
+        assertEquals(ControlQueueStatus.EXPIRED, queue.find(expired)?.status)
+
+        val cancelled = queue.enqueue(LOCK, vehicleId = VIN, nowMs = 200L, sessionEpoch = 1L)
+        queue.markFinished(cancelled, ControlQueueStatus.CANCELLED)
+        queue.markFinished(cancelled, ControlQueueStatus.SUCCEEDED)
+        assertEquals(ControlQueueStatus.CANCELLED, queue.find(cancelled)?.status)
+    }
+
+    @Test
     fun `enqueue persists RAW source only for concrete observed prestate`() = runBlocking {
         queue.enqueue(LOCK, VIN, nowMs = 100L, preState = "MISMATCH")
         queue.enqueue(AC_ON, VIN, nowMs = 200L, preState = "UNKNOWN")

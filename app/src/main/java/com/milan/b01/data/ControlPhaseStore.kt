@@ -1,6 +1,7 @@
 package com.milan.b01.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 
 /**
@@ -138,7 +139,8 @@ internal object ControlPhaseStore {
             }
             // 失败要把"执行中那一刻翻过去的状态"退回来：否则桌面会继续显示"未上锁"，
             // 而车其实还锁着，直到 20 秒 effect 过期。成功（message 为空）保留 noteSuccess 写的 effect。
-            if (failed) {
+            // 只撤属于本车的那一份：换车后旧车迟到的失败，不能把新车刚翻过去的状态抹掉。
+            if (failed && effectIsFor(prefs, vin)) {
                 remove(StatusMirrorKeys.KEY_EFFECT)
                 remove(StatusMirrorKeys.KEY_EFFECT_AT)
                 remove(StatusMirrorKeys.KEY_EFFECT_VIN)
@@ -184,9 +186,11 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin))
-            remove(StatusMirrorKeys.KEY_EFFECT)
-            remove(StatusMirrorKeys.KEY_EFFECT_AT)
-            remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+            if (effectIsFor(prefs, vin)) {
+                remove(StatusMirrorKeys.KEY_EFFECT)
+                remove(StatusMirrorKeys.KEY_EFFECT_AT)
+                remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+            }
             // 只清本条/已结案的记录；另一条仍 WAITING 的记录不能被“结果确认中”顶掉。
             if (verifyLabel == null || verifyLabel == label || !verifyWaiting) {
                 ControlVerificationStore.clearFor(this, vin)
@@ -247,9 +251,11 @@ internal object ControlPhaseStore {
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN_AT, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin))
-                remove(StatusMirrorKeys.KEY_EFFECT)
-                remove(StatusMirrorKeys.KEY_EFFECT_AT)
-                remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+                if (effectIsFor(prefs, vin)) {
+                    remove(StatusMirrorKeys.KEY_EFFECT)
+                    remove(StatusMirrorKeys.KEY_EFFECT_AT)
+                    remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+                }
                 putStringSet(pendingKey, pending)
             }
             StatusSnapshotStore.invalidate()
@@ -265,9 +271,11 @@ internal object ControlPhaseStore {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN_AT, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_FAILED, vin))
-            remove(StatusMirrorKeys.KEY_EFFECT)
-            remove(StatusMirrorKeys.KEY_EFFECT_AT)
-            remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+            if (effectIsFor(prefs, vin)) {
+                remove(StatusMirrorKeys.KEY_EFFECT)
+                remove(StatusMirrorKeys.KEY_EFFECT_AT)
+                remove(StatusMirrorKeys.KEY_EFFECT_VIN)
+            }
             putString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_LABEL, vin), label)
             putString(
                 StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin),
@@ -317,5 +325,17 @@ internal object ControlPhaseStore {
                     StatusMirrorKeys.EFFECT_TTL_MS,
                 )
             }
+    }
+
+    /**
+     * 当前 effect 是否属于 [vin]。
+     *
+     * effect 是单槽位（同一时刻只展示最近一次控车的翻面），key 不带 VIN；
+     * 收尾时若不加这一道判断，A 车迟到的失败/未确认会把 B 车刚翻过去的状态一起抹掉。
+     * effectVin 为空是历史数据，按“可能属于本车”处理，保持旧行为。
+     */
+    private fun effectIsFor(prefs: SharedPreferences, vin: String): Boolean {
+        val effectVin = prefs.getString(StatusMirrorKeys.KEY_EFFECT_VIN, null).orEmpty()
+        return effectVin.isBlank() || effectVin == vin
     }
 }

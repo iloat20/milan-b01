@@ -134,8 +134,9 @@ class StatusRefreshWorker(
                     // 留下一条“不知道发没发”的队列行。APPEND_OR_REPLACE 让新刷新排在它之后。
                     ExistingWorkPolicy.APPEND_OR_REPLACE,
                     OneTimeWorkRequestBuilder<StatusRefreshWorker>()
-                        // 与周期任务同一套网络约束：离线时不该被拉起来再失败重试两次。
-                        .setConstraints(StatusRefreshSchedule.periodicConstraints())
+                        // 手动刷新只挡离线：低电量时用户主动点刷新仍然必须立刻跑，
+                        // 周期任务的 batteryNotLow 约束不能带到这里（否则点击后毫无反应）。
+                        .setConstraints(StatusRefreshSchedule.manualConstraints())
                         .build(),
                 )
             }
@@ -203,6 +204,12 @@ internal object StatusRefreshSchedule {
         Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .setRequiresBatteryNotLow(true)
+            .build()
+
+    /** 手动刷新：只在离线时等，电量低也必须执行（用户当场点了刷新）。 */
+    fun manualConstraints(): Constraints =
+        Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
     private fun prefs(context: Context) =

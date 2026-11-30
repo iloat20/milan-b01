@@ -117,6 +117,19 @@ interface PendingControlCommandDao {
     suspend fun setStatus(id: Long, status: String)
 
     /**
+     * 写终态，但不覆盖已经被别的路径关掉的行。
+     *
+     * 迟到的 inline/回执收尾如果把 `EXPIRED`（从未下发）翻成 `FAILED`，界面会
+     * 报一次"执行失败"，与事实相反；把 `CANCELLED`（登出/换车）翻成执行结果，
+     * 更会把上一段会话的动作带进新会话。
+     */
+    @Query(
+        "UPDATE pending_control SET status = :status " +
+            "WHERE id = :id AND status NOT IN ('EXPIRED','CANCELLED')",
+    )
+    suspend fun setStatusUnlessClosed(id: Long, status: String): Int
+
+    /**
      * 开始执行：同时记下 `startedAtMs`。
      *
      * `WHERE status = 'PENDING'` 是并发闸门：WorkManager 重投递同一行时，
