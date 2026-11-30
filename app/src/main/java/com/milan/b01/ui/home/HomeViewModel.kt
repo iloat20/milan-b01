@@ -290,7 +290,7 @@ class HomeViewModel(
                         verificationExtraCount = mirror.peek()?.verificationExtraCount ?: 0,
                     )
                 }
-                viewModelScope.launch { delay(5_000); if (!signedOut && epoch == sessionEpoch) load(false) } // 兜底遥测后补拉一次，让裁决结案
+                viewModelScope.launch { delay(3_000); if (!signedOut && epoch == sessionEpoch) load(false) } // 遥测佐证后补拉一次，让裁决结案
             }
 
             is ControlOutcome.Failed -> {

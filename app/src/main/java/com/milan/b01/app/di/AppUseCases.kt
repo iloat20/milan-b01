@@ -5,6 +5,7 @@ import android.content.Context
 import com.milan.b01.data.AuthRepository
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.ControlTelemetryConfirmationFactory
 import com.milan.b01.data.DefaultAuthRepository
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.OpPasswordStore
@@ -13,6 +14,7 @@ import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.StatusCache
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.domain.AdjudicateUncertainCommandsUseCase
+import com.milan.b01.domain.AdjudicatedTelemetryConfirmation
 import com.milan.b01.domain.BackgroundTasks
 import com.milan.b01.domain.ClearCacheUseCase
 import com.milan.b01.domain.ControlCompletionUseCase
@@ -43,7 +45,14 @@ class AppUseCases private constructor(private val application: Application) {
     val session: SessionRepository by lazy { SessionRepository(application) }
     val settings: SettingsRepository by lazy { SettingsRepository(application) }
     val history: HistoryRepository by lazy { HistoryRepository(application) }
-    val vehicles: VehicleRepository by lazy { VehicleRepository(session) }
+    val vehicles: VehicleRepository by lazy {
+        VehicleRepository(
+            session = session,
+            telemetryFactory = ControlTelemetryConfirmationFactory { loadStatus, budgetMs ->
+                AdjudicatedTelemetryConfirmation(loadStatus, budgetMs)
+            },
+        )
+    }
 
     val statusCache: StatusCache by lazy { StatusCache(application) }
     val opPassword: OpPasswordStore by lazy { OpPasswordStore(application) }

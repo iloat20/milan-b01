@@ -15,7 +15,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.first
@@ -32,6 +31,8 @@ class VehicleRepository(
     private val api: AuthApi = AuthApi(
         controlTransport = HttpTransport(MilanHttp.controlClient),
     ),
+    /** 上层注入的遥测佐证实现；为 null 时不额外探测车况（单测/降级路径）。 */
+    private val telemetryFactory: ControlTelemetryConfirmationFactory? = null,
 ) {
 
     private data class Credentials(val stored: StoredSession, val old: OldAuth, val gateway: GatewayAuth)
@@ -296,79 +297,53 @@ class VehicleRepository(
                 opPassword = opPassword,
             )
         }
+        // 网关回执与遥测佐证并行：网关迟迟不回执时，晚于下发的新鲜车况可以更早证明执行。
+        // 非后备箱的预算短于轮询窗口，等不到也不额外拉长“执行中”。
+        val telemetryBudgetMs =
+            if (command.label == "开后备箱" || command.label == "关后备箱") TRUNK_TELEMETRY_BUDGET_MS
+            else TELEMETRY_BUDGET_MS
+        val confirmation = telemetryFactory?.create({ loadStatus(vin, carType) }, telemetryBudgetMs)
+        suspend fun telemetry(): ControlReceipt? =
+            confirmation?.confirm(command.label, issuedAtMs, preState)
+
         if (msgId.isBlank()) {
-            return trunkVerification(vin, carType, command, issuedAtMs, preState)
-                ?: ControlReceipt.AcceptedUnconfirmed(msgId = null, reason = UnconfirmedReason.NO_RECEIPT_ID)
-        }
-        // 401 时 attempt() 会刷新并重发，但新凭证只写回会话；继续用发送前的 creds 轮询
-        // 会拿旧 token 连吃 401，把已经受理的指令误判成“未确认”，所以这里重读一次会话。
-        val pollCreds = refreshIfNeeded(credentials())
-        repeat(CONTROL_POLL_ATTEMPTS) { index ->
-            delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
-            val result = runCatchingCancellable {
-                api.queryControlResult(
-                    old = pollCreds.old,
-                    gateway = pollCreds.gateway,
-                    deviceId = pollCreds.stored.deviceId,
-                    vin = vin,
-                    carType = carType,
-                    appRegion = region,
-                    msgId = msgId,
-                )
-            }.getOrNull()
-            if (result?.confirmed == true) {
-                return ControlReceipt.Confirmed(
-                    msgId = msgId,
-                    state = result.state,
-                    source = ConfirmationSource.GATEWAY,
-                )
+            return if (command.momentary) {
+                ControlReceipt.AcceptedUnconfirmed(msgId = null, reason = UnconfirmedReason.NO_RECEIPT_ID)
+            } else {
+                telemetry()
+                    ?: ControlReceipt.AcceptedUnconfirmed(msgId = null, reason = UnconfirmedReason.NO_RECEIPT_ID)
             }
         }
-        return trunkVerification(vin, carType, command, issuedAtMs, preState)
-            ?: ControlReceipt.AcceptedUnconfirmed(msgId = msgId, reason = UnconfirmedReason.NO_CONFIRMATION)
-    }
-
-    /**
-     * 后备箱类指令用遥测二次确认（对齐 leapauto）：网关回执只代表"收下了"，
-     * 必须以 bbcmBackDoorStatus 的实际变化为准；其它指令返回 null。
-     *
-     * 只有真的看到目标状态才返回 Confirmed；等不到返回 null，由调用方落到"已发出、未确认"。
-     */
-    private suspend fun trunkVerification(
-        vin: String,
-        carType: String,
-        command: ControlCommand,
-        issuedAtMs: Long,
-        preState: String?,
-    ): ControlReceipt? {
-        val target = when (command.label) {
-            "开后备箱" -> TRUNK_OPEN
-            "关后备箱" -> TRUNK_CLOSED
-            else -> return null
-        }
-        val targetOpen = target == TRUNK_OPEN
-        // 下发前已是目标状态，或没有下发前的证据：之后看到目标状态也不能归因给这次指令。
-        if (preState != com.milan.b01.domain.ControlPreState.MISMATCH) return null
-        // 交互链路不能为“等遥测”占住按钮几十秒：兜底确认有硬预算，超时按 SENT_UNCONFIRMED 交给裁决。
-        return withTimeoutOrNull(TRUNK_TELEMETRY_BUDGET_MS) {
-            repeat(TRUNK_TELEMETRY_MAX_ATTEMPTS) { index ->
+        return coroutineScope {
+            val proof = if (command.momentary) null else async { telemetry() }
+            // 401 时 attempt() 会刷新并重发，但新凭证只写回会话；继续用发送前的 creds 轮询
+            // 会拿旧 token 连吃 401，把已经受理的指令误判成“未确认”，所以这里重读一次会话。
+            val pollCreds = refreshIfNeeded(credentials())
+            repeat(CONTROL_POLL_ATTEMPTS) { index ->
                 delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
-                val observed = runCatchingCancellable { loadStatus(vin, carType) }.getOrNull()
-                    ?: return@repeat
-                // 没有服务端采集时间，或遥测早于下发，都不能证明这次执行。
-                if (!observed.hasServerCapturedAt) return@repeat
-                if (observed.capturedAtMs < issuedAtMs) return@repeat
-                // 不能和 "1"/"0" 全等：厂商也会给 true/open/带空格的 "1"，按 StatusMapper 归一。
-                val actualOpen = StatusMapper.trunkOpen(observed.signals) ?: return@repeat
-                if (actualOpen == targetOpen) {
-                    return@withTimeoutOrNull ControlReceipt.Confirmed(
-                        msgId = null,
-                        state = "车辆状态已确认",
-                        source = ConfirmationSource.TELEMETRY,
+                proof?.takeIf { it.isCompleted }?.await()?.let { return@coroutineScope it }
+                val result = runCatchingCancellable {
+                    api.queryControlResult(
+                        old = pollCreds.old,
+                        gateway = pollCreds.gateway,
+                        deviceId = pollCreds.stored.deviceId,
+                        vin = vin,
+                        carType = carType,
+                        appRegion = region,
+                        msgId = msgId,
+                    )
+                }.getOrNull()
+                if (result?.confirmed == true) {
+                    proof?.cancel()
+                    return@coroutineScope ControlReceipt.Confirmed(
+                        msgId = msgId,
+                        state = result.state,
+                        source = ConfirmationSource.GATEWAY,
                     )
                 }
             }
-            null
+            proof?.await()
+                ?: ControlReceipt.AcceptedUnconfirmed(msgId = msgId, reason = UnconfirmedReason.NO_CONFIRMATION)
         }
     }
 
@@ -479,8 +454,8 @@ class VehicleRepository(
         const val CONTROL_FIRST_DELAY_MS = 300L // 网关常在 ~0.3s 内可查，尽早拿回执
         const val CONTROL_POLL_INTERVAL_MS = 500L
         const val CONTROL_POLL_ATTEMPTS = 8
-        const val TRUNK_TELEMETRY_MAX_ATTEMPTS = 6
-        const val TRUNK_TELEMETRY_BUDGET_MS = 8_000L // 超时按未确认交给车况裁决
+        const val TRUNK_TELEMETRY_BUDGET_MS = 6_000L // 与网关轮询并行，超时交给车况裁决
+        const val TELEMETRY_BUDGET_MS = 3_000L // 其它可观测动作：短于轮询窗口，不拖长“执行中”
 
         /** 一次控车从下发到确认的总预算；必须小于 WorkManager 的 10 分钟上限。 */
         const val CONTROL_TOTAL_TIMEOUT_MS = 90_000L
@@ -488,7 +463,5 @@ class VehicleRepository(
         /** 能耗报表/充电历史是页面级读取：超时就交给 UI 展示可重试错误，不能无限串行。 */
         const val ENERGY_TOTAL_TIMEOUT_MS = 90_000L
         const val CHARGE_TOTAL_TIMEOUT_MS = 90_000L
-        const val TRUNK_OPEN = "1"
-        const val TRUNK_CLOSED = "0"
     }
 }
