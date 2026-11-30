@@ -51,6 +51,24 @@ class StatusMapperTest {
     }
 
     @Test
+    fun `vent purge optimistic patch uses symbolic climate values`() {
+        val signals = StatusMapper.optimisticSignals(emptyMap(), "换气除味")
+
+        // 乐观补丁必须写 climate() 认的命名值：写数字 "0" 会让循环/模式在
+        // 乐观窗口里全变成“未知”，和随后刷到的真实遥测对不上。
+        assertEquals("1", signals["acSwitch"])
+        assertEquals("out", signals["recirculationMode"])
+        assertEquals("nohotcold", signals["climateMode"])
+
+        assertEquals(true, StatusMapper.acOn(signals))
+        val status = StatusMapper.map("VIN", 0L, signals)
+        assertEquals("通风", StatusMapper.climate(status.signals).thermalLabel)
+        assertEquals("外循环", StatusMapper.climate(status.signals).recirculationLabel)
+        assertEquals("通风", StatusMapper.climate(signals).thermalLabel)
+        assertEquals("外循环", StatusMapper.climate(signals).recirculationLabel)
+    }
+
+    @Test
     fun `interior temp tolerates unit suffixes and rejects placeholder values`() {
         fun temp(raw: String?): Double? = StatusMapper.map(
             vin = "V",

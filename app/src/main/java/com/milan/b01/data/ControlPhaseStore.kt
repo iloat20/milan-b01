@@ -243,7 +243,6 @@ internal object ControlPhaseStore {
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_AT, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
-            remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_QUEUED_UNTIL, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_UNCERTAIN_AT, vin))
                 remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_CONTROL_MESSAGE, vin))

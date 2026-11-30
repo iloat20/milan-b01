@@ -378,9 +378,9 @@ object StatusMapper {
             "开哨兵" -> mapOf("sentryMode" to "1")
             "关哨兵" -> mapOf("sentryMode" to "0")
             "开空调", "极速降温", "极速升温", "极速通风" -> mapOf("acSwitch" to "1")
-            // 除霜/除味都能确认空调被拉起；除霜还额外点亮独立回读位，除味则把循环切到外循环。
+            // 除霜/除味都拉起空调；除味写命名值 out/nohotcold（climate() 只认符号值，写数字 0 会变未知）。
             "前挡除霜" -> mapOf("acSwitch" to "1", "windshieldDefrost" to "1", "acAirVolume" to "5")
-            "换气除味" -> mapOf("acSwitch" to "1", "recirculationMode" to "0", "climateMode" to "0")
+            "换气除味" -> mapOf("acSwitch" to "1", "recirculationMode" to "out", "climateMode" to "nohotcold")
             // 遮阳帘只有全开/全关两档：乐观值直接写成 100/0，与 1724 的 0..100 语义一致。
             "开遮阳帘" -> mapOf("roofOpening" to "100")
             "关遮阳帘" -> mapOf("roofOpening" to "0")

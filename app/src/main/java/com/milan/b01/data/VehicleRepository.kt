@@ -103,8 +103,9 @@ class VehicleRepository(
         // 三段接口互不依赖，并行发出去：以前串行跑完是"三跳之和"，网络抖动时那一段
         // 直接叠成十几秒的等待，还更容易被用户当成"刷新失败"。
         // 主体那段内部仍是"近 7 天 → 提车至今"的兜底，串行只发生在它自己这一支。
-        return withTimeout(ENERGY_TOTAL_TIMEOUT_MS) {
-            coroutineScope {
+        return try {
+            withTimeout(ENERGY_TOTAL_TIMEOUT_MS) {
+                coroutineScope {
                 val mainTask = async {
                     val recent = runCatchingCancellable {
                         attempt(creds) { c ->
@@ -171,7 +172,11 @@ class VehicleRepository(
                 throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
             }
             report
+                }
             }
+        } catch (e: TimeoutCancellationException) {
+            // withTimeout 抛 CancellationException 子类；原样上抛会被当成切页取消，不留错误文案。
+            throw ApiException("能耗数据加载超时，请稍后重试", stage = "energy_detail")
         }
     }
 

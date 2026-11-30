@@ -7,6 +7,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.milan.b01.R
@@ -41,7 +42,15 @@ class ControlRunService : Service() {
         val pendingId = intent?.getLongExtra(EXTRA_PENDING_ID, 0L) ?: 0L
         val label = intent?.getStringExtra(EXTRA_LABEL).orEmpty()
         // 先挂前台通知：超过 5 秒不 startForeground 会被系统直接按 ANR 杀掉。
-        runCatching { startForeground(notificationId(), notification(label)) }
+        // 挂不上（FGS 限制/权限被撤）时**必须立刻停下**：继续跑完再 stopSelf 的话，
+        // 系统会在 5 秒后抛 "did not call startForeground" 把进程打死。
+        // 队列行仍在 PENDING，WorkManager 那条 Work 会接住这次下发。
+        val foreground = runCatching { startForeground(notificationId(), notification(label)) }
+        if (foreground.isFailure) {
+            Log.w(TAG, "startForeground failed, leave it to WorkManager", foreground.exceptionOrNull())
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
 
         scope.launch {
             try {
@@ -85,6 +94,7 @@ class ControlRunService : Service() {
     private fun notificationId(): Int = BASE_NOTIFICATION_ID + counter.incrementAndGet()
 
     companion object {
+        private const val TAG = "Milan"
         private const val CHANNEL_ID = "milan_control_run"
         private const val BASE_NOTIFICATION_ID = 4100
         private const val EXTRA_PENDING_ID = "pending_id"
@@ -104,6 +114,7 @@ class ControlRunService : Service() {
                 .putExtra(EXTRA_PENDING_ID, pendingId)
                 .putExtra(EXTRA_LABEL, label)
             runCatching { ContextCompat.startForegroundService(appContext, intent) }
+                .onFailure { Log.w(TAG, "control run service not started", it) }
         }
     }
 }

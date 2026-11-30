@@ -133,7 +133,10 @@ class StatusRefreshWorker(
                     // 不能用 REPLACE：正在跑的那次可能正执行控车补发/裁决，替换会把它当场取消，
                     // 留下一条“不知道发没发”的队列行。APPEND_OR_REPLACE 让新刷新排在它之后。
                     ExistingWorkPolicy.APPEND_OR_REPLACE,
-                    OneTimeWorkRequestBuilder<StatusRefreshWorker>().build(),
+                    OneTimeWorkRequestBuilder<StatusRefreshWorker>()
+                        // 与周期任务同一套网络约束：离线时不该被拉起来再失败重试两次。
+                        .setConstraints(StatusRefreshSchedule.periodicConstraints())
+                        .build(),
                 )
             }
         }

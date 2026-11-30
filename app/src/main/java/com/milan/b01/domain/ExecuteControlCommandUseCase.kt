@@ -128,11 +128,14 @@ class ExecuteControlCommandUseCase(
 
     /** 小组件、磁贴的"一键"入口：去重 → 落库 → 入队。 */
     suspend fun enqueue(command: ControlCommand): ControlDecision {
+        // 锁外先做一次镜像快速判定：发送闸门被 Worker 占着时会一直持到 HTTP 返回
+        // （控制客户端超时 8 秒）。系统入口是广播回调，10 秒内不返回就会被系统掐掉，
+        // 用户看到的就是"点了没反应"。镜像里已有在途指令时根本没有必要等锁。
+        preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
         // 镜像去重是“读-判断-写”，两个入口同时点会同时通过；进程级锁把
         // “查 activeCount + 插入 PENDING”变成一次原子判定。
         return ControlExecutionGate.mutex.withLock {
-            // 镜像里还有别的待确认记录时，首页/磁贴已经据此置灰，但系统入口仍可能直接调到这里，
-            // 不能只靠 UI 拦。多一条未裁决指令就多发一次控车，是真实的安全风险。
+            // 拿到锁后再判一次：等锁期间可能已经有指令进入执行/待确认。
             preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
 
             // 没有车就没有 vehicleId 可写；提前拒绝比写一条注定失败的队列行更诚实。

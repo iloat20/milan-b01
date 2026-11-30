@@ -42,10 +42,20 @@ class KeystoreCipher(private val keyAlias: String) : StringCipher {
         return String(cipher.doFinal(payload, IV_BYTES, payload.size - IV_BYTES), Charsets.UTF_8)
     }
 
-    @Synchronized
-    private fun secretKey(): SecretKey {
+    /**
+     * 取密钥，没有就建一把。
+     *
+     * 锁必须是**跨实例共享**的：SessionRepository 在首页/数据页/Worker/LoginViewModel
+     * 各构造过一次，每个实例都持有自己的 KeystoreCipher(SESSION_KEY_ALIAS)。如果锁只在
+     * 实例上，冷启动时两个线程同时首次取 key，会各生成一把新密钥、后生成的把先生成的顶掉，
+     * 刚写进去的密文立刻解不开（表现为“登录成功但马上变未登录”）。这里对同一进程内
+     * 全部实例串行，并在锁内二次查 KeyStore，确保只生成一把。
+     */
+    private fun secretKey(): SecretKey = synchronized(KEY_LOCK) {
         val keyStore = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        (keyStore.getEntry(keyAlias, null) as? KeyStore.SecretKeyEntry)?.let {
+            return@synchronized it.secretKey
+        }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
             KeyGenParameterSpec.Builder(
@@ -57,7 +67,7 @@ class KeystoreCipher(private val keyAlias: String) : StringCipher {
                 .setKeySize(256)
                 .build(),
         )
-        return generator.generateKey()
+        generator.generateKey()
     }
 
     private companion object {
@@ -65,5 +75,8 @@ class KeystoreCipher(private val keyAlias: String) : StringCipher {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_BYTES = 12
         const val TAG_BITS = 128
+
+        /** 进程级建钥闸门；不同 alias 也共用一把锁，建钥只发生在首次使用，代价可忽略。 */
+        val KEY_LOCK = Any()
     }
 }
