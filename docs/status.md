@@ -1,17 +1,17 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-11-30 16:23（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.33-release.apk`）
+最后验证：2026-11-30 16:52（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.34-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.4.33` / `versionCode 136` |
-| 生成时 HEAD | `b09ed8b` |
+| 版本 | `0.4.34` / `versionCode 137` |
+| 生成时 HEAD | `663b531` |
 | 发布清单 | — |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **501 个，501 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 71（纯 JVM）+ `:app` 430（Robolectric） |
+| 单测 | **502 个，502 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 71（纯 JVM）+ `:app` 431（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.4.33-release.apk`，3,113,730 bytes，SHA-256 `d394e29dac29b1b18ef8879f899bad67f3c06ce75d86aea43ad08bc62eb96bdf` |
+| APK | `dist/MILAN-B01-0.4.34-release.apk`，3,113,774 bytes，SHA-256 `11c1911462f514c6411404584607b2e0886b476144d2250bdf46a7e588a325c3` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
