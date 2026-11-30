@@ -201,8 +201,7 @@ class VehicleRepository(
         return all.distinctBy { it.startMs to it.endMs }.sortedByDescending { it.startMs }
     }
 
-    private suspend fun fetchChargePages(
-        creds: Credentials,
+    private suspend fun fetchChargePages(        creds: Credentials,
         vin: String,
         carType: String,
         window: ChargeHistoryWindow,

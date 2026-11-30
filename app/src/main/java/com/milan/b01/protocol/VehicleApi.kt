@@ -67,9 +67,55 @@ internal class VehicleApi(private val core: AuthCore) {
         )
     }
 
+    /**
+     * 驻车实景环视照片信息：`data.fileUrl` + `data.uploadTime`。
+     *
+     * 只读接口，主机按官方客户端顺序回落（iov-api → 旧业务网关 → appRegion）；
+     * 三个主机都没有可信直链时返回 null——界面显示"暂无驻车照片"，不弹错误。
+     */
+    fun parkingPhoto(
+        old: OldAuth,
+        gateway: GatewayAuth,
+        deviceId: String,
+        vin: String,
+        carType: String,
+        appRegion: String,
+    ): JSONObject? {
+        val params = mapOf("vin" to vin)
+        val region = runCatching {
+            MilanEndpoints.requireBaseUrl(appRegion, stage = "parking_photo")
+        }.getOrNull()
+        val hosts = (listOf(
+            ProtocolConfig.IOV_HOST,
+            ProtocolConfig.OLD_BUSINESS_HOST,
+        ) + listOfNotNull(region)).distinct()
+        var last: Exception? = null
+        for (host in hosts) {
+            try {
+                val json = core.oldGetJson(
+                    host, ProtocolConfig.CHASSIS_PHOTO_PATH, params,
+                    old, gateway, deviceId, vin, carType, "parking_photo",
+                )
+                if (core.businessResult(json) !in setOf(null, "0", "200")) {
+                    last = core.businessError("读取驻车照片", json, "parking_photo")
+                    continue
+                }
+                json.optJSONObject("data")?.let { return it }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        // 照片是可选项：全部失败不是错误路径，返回 null 让界面走空态。
+        // 只有"登录真的失效"才把 401 抛出去，让上层统一走重新登录。
+        val failure = last
+        if (failure is ApiException && failure.httpStatus == 401) throw failure
+        return null
+    }
+
     /** 车况原始响应里 signalMap 的位置随车型变化，按结构嗅探。 */
-    private fun findSignalMapObject(value: Any?): JSONObject? {
-        val direct = when (value) {
+    private fun findSignalMapObject(value: Any?): JSONObject? {        val direct = when (value) {
             is JSONObject -> value.optJSONObject("signalMap") ?: value.optJSONObject("data")?.optJSONObject("signalMap")
             else -> null
         }

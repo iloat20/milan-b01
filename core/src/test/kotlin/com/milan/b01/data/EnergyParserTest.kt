@@ -179,4 +179,75 @@ class EnergyParserTest {
         assertTrue(report.isEmpty)
         assertTrue(report.rawFields.isNotEmpty())
     }
+
+    /** 2026-11-17 12:00 Asia/Shanghai。 */
+    private val nov17Noon: Long =
+        java.time.Instant.parse("2026-11-17T04:00:00Z").toEpochMilli()
+
+    @Test
+    fun `当天里程与逐日能耗只认 day 等于今天的那一行`() {
+        val response = JSONObject(
+            """
+            {"code":0,"data":{
+              "detail":[
+                {"day":"2026-11-16","accumulatedMileage":34.5},
+                {"day":"2026-11-17","accumulatedMileage":12.4,"accumulatedEnergy":2.1},
+                {"day":"2026-11-18","accumulatedMileage":99.0}
+              ]
+            }}
+            """.trimIndent(),
+        )
+
+        val report = EnergyParser.parse(recentMileage = response, nowMs = nov17Noon)
+
+        // 今天用 2026-11-17 那行，不拿"最后一行"（11-18，还是明天）冒充今天。
+        assertEquals(12.4, report.todayMileageKm!!, 1e-6)
+        assertEquals(2.1, report.todayEnergyKwh!!, 1e-6)
+    }
+
+    @Test
+    fun `逐日能耗缺失时用当天行程合计，行程不全则保持空`() {
+        val withTrips = JSONObject(
+            """
+            {"code":0,"data":{
+              "detail":[{"day":"2026-11-17","accumulatedMileage":20.0}],
+              "drivingRecordList":[
+                {"routeStartTs":1794897000000,"routeEndTs":1794898800000,"totalMileage":8.0,"totalEnergy":1.2},
+                {"routeStartTs":1794900600000,"routeEndTs":1794902400000,"totalMileage":12.0,"totalEnergy":1.8}
+              ]
+            }}
+            """.trimIndent(),
+        )
+        val report = EnergyParser.parse(recentMileage = withTrips, nowMs = nov17Noon)
+        assertEquals(20.0, report.todayMileageKm!!, 1e-6)
+        assertEquals(3.0, report.todayEnergyKwh!!, 1e-6)
+
+        // 其中一段没有电量：合计就不成立，不能把 1.2 kWh 显示成"今天用了 1.2"。
+        val partial = JSONObject(
+            """
+            {"code":0,"data":{
+              "detail":[{"day":"2026-11-17","accumulatedMileage":20.0}],
+              "drivingRecordList":[
+                {"routeStartTs":1794897000000,"routeEndTs":1794898800000,"totalMileage":8.0,"totalEnergy":1.2},
+                {"routeStartTs":1794900600000,"routeEndTs":1794902400000,"totalMileage":12.0}
+              ]
+            }}
+            """.trimIndent(),
+        )
+        val partialReport = EnergyParser.parse(recentMileage = partial, nowMs = nov17Noon)
+        assertNull(partialReport.todayEnergyKwh)
+        assertEquals(20.0, partialReport.todayMileageKm!!, 1e-6)
+    }
+
+    @Test
+    fun `没有今天的行就不编一个当天里程`() {
+        val report = EnergyParser.parse(
+            recentMileage = JSONObject(
+                """{"code":0,"data":{"detail":[{"day":"2026-11-15","accumulatedMileage":34.5}]}}""",
+            ),
+            nowMs = nov17Noon,
+        )
+        assertNull(report.todayMileageKm)
+        assertNull(report.todayEnergyKwh)
+    }
 }

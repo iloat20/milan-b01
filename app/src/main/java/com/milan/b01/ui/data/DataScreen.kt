@@ -117,7 +117,13 @@ fun DataScreen(
                         item(key = "overview-mileage") { MileageSection(report, state.nowMs) }
                     }
                     if (report.serverTrips.isNotEmpty()) {
-                        item(key = "overview-trip-summary") { TripSummaryCard(report.serverTrips) }
+                        item(key = "overview-trip-summary") {
+                            TripSummaryCard(
+                                trips = report.serverTrips,
+                                expanded = state.tripsExpanded,
+                                onToggle = { viewModel.onIntent(DataIntent.ToggleTrips) },
+                            )
+                        }
                     }
                     if (report.weeklyTrend.isNotEmpty()) {
                         item(key = "overview-weekly") { WeeklyTrendSection(report, state.nowMs) }

@@ -58,6 +58,45 @@ internal fun MileageSection(report: EnergyReport, nowMs: Long) {
             }
         } ?: "车端统计",
     ) {
+        // 当天一行：车端 `detail[]` 里 `day == 今天` 的那行 + 今日能耗（逐日字段或当天行程合计）。
+        // 当天还没结束时这两个数只代表"截至这次刷新"，所以标签就叫"今天"，不加"全天"。
+        val todayKm = report.todayMileageKm
+        val todayEnergy = report.todayEnergyKwh
+        if (todayKm != null || todayEnergy != null) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                HeroStat(
+                    label = "今天",
+                    value = todayKm?.let { "${formatNumber(it)} km" } ?: "—",
+                    modifier = Modifier.weight(1f),
+                )
+                HeroStat(
+                    label = "今日能耗",
+                    value = todayEnergy?.let { "${formatNumber(it)} kWh" } ?: "—",
+                    modifier = Modifier.weight(1f),
+                )
+                val todayAverage = if (todayKm != null && todayEnergy != null && todayKm > 0.0) {
+                    todayEnergy / todayKm * 100.0
+                } else {
+                    null
+                }
+                if (todayAverage != null) {
+                    HeroStat(
+                        label = "今日电耗",
+                        value = "${formatNumber(todayAverage)} kWh/100km",
+                        modifier = Modifier.weight(1.4f),
+                    )
+                }
+            }
+            if (todayEnergy == null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "今日能耗暂无：车端没有逐日能耗字段，当天行程也不完整。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Faint,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         if (points.isNotEmpty()) {
             TrendChart(points, unit = "km", showPeak = false)
             mileageSummary(points, recentWindow)?.let { summary ->

@@ -44,6 +44,9 @@ sealed interface DataIntent {
     /** 展开/收起服务端原始字段。 */
     data object ToggleRawFields : DataIntent
 
+    /** 展开/收起云端逐段行程明细。 */
+    data object ToggleTrips : DataIntent
+
     /** 用户主动关掉错误提示（不触发重取）。 */
     data object DismissError : DataIntent
 }
@@ -64,6 +67,8 @@ data class DataUiState(
     /** 本地记录的固定统计窗口（天，固定 30 天）；车端统计各自按自然日/自然周取数，不受它影响。 */
     val windowDays: Int = LOCAL_RECORD_DAYS,
     val rawFieldsVisible: Boolean = false,
+    /** 云端逐段行程是否展开成完整列表（默认折叠，避免把数据页拉长两屏）。 */
+    val tripsExpanded: Boolean = false,
     /** 零跑服务端充电历史（新到旧）；本地会话只通过 [stats] 读取，服务端记录没有 SOC。 */
     val serverSessions: List<ServerChargeSession> = emptyList(),
     /** 服务端充电历史单独失败的原因；为空表示本轮没有失败（可能是服务端确认无记录）。 */
@@ -312,6 +317,8 @@ class DataViewModel internal constructor(
             DataIntent.ForceRefresh -> requestLoad(showLoading = true)
 
             DataIntent.ToggleRawFields -> _state.update { it.copy(rawFieldsVisible = !it.rawFieldsVisible) }
+
+            DataIntent.ToggleTrips -> _state.update { it.copy(tripsExpanded = !it.tripsExpanded) }
 
             DataIntent.DismissError -> _state.update { it.copy(error = null) }
         }

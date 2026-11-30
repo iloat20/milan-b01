@@ -176,7 +176,7 @@ class DataInsightScreenshotTest {
                         .background(MilanBackground)
                         .padding(20.dp),
                 ) {
-                    TripSummaryCard(trips)
+                    TripSummaryCard(trips, expanded = false, onToggle = {})
                 }
             }
         }

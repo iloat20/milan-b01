@@ -25,9 +25,11 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,10 +96,14 @@ internal sealed interface LocationAddressState {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun LocationCard(status: VehicleStatus) {
+    // 驻车照片不依赖定位：车没上报位置时也要能看照片（照片由车端在上次驻车时上传）。
+    var photoOpen by remember { mutableStateOf(false) }
     val latitude = status.latitude
     val longitude = status.longitude
     if (!AmapUrls.validCoordinate(latitude, longitude)) {
         UnlocatedCard()
+        ParkingPhotoEntry { photoOpen = true }
+        if (photoOpen) ParkingPhotoDialog(vin = status.vin) { photoOpen = false }
         return
     }
     val lat = latitude!!
@@ -153,6 +159,27 @@ internal fun LocationCard(status: VehicleStatus) {
         onNavigate = onNavigate,
         onRetryMap = { retry++ },
     )
+    ParkingPhotoEntry { photoOpen = true }
+    if (photoOpen) ParkingPhotoDialog(vin = status.vin) { photoOpen = false }
+}
+
+/**
+ * 驻车环视照片入口：一行文字按钮，和地图/导航同属"车在哪、周围什么样"这一段。
+ *
+ * 单独一行而不是塞进坐标行：坐标行已经放不下第二个按钮，且照片是点击后才联网的可选项。
+ */
+@Composable
+private fun ParkingPhotoEntry(onClick: () -> Unit) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Text(
+            "查看驻车环视照片",
+            style = MaterialTheme.typography.labelMedium,
+            color = MilanSecondary,
+        )
+    }
 }
 
 /** 无网络依赖的纯展示层：截图测试与降级态复用同一份排版。 */

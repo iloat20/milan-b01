@@ -2,6 +2,7 @@ package com.milan.b01.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.util.Locale
 
 /** 趋势图上的一个点：`label` 是日期/周次，`value` 是 kWh、km 或 kWh/100km。 */
@@ -90,6 +91,19 @@ data class EnergyReport(
     val recentMileageKm: Double? = null,
     /** 近 7 天每日里程，`label` 为服务端返回的 `day`（ISO 日期）。 */
     val mileageTrend: List<EnergyPoint> = emptyList(),
+    /**
+     * 当天（车端时区 Asia/Shanghai）的里程；车端当天没有这一行时为 null。
+     *
+     * 只认 `detail[]` 里 `day == 今天` 的那一行，不按"最后一行"猜：接口回退到提车至今时，
+     * 最后一行不一定是今天。当天还没结束时这个值只代表"截至这次刷新"。
+     */
+    val todayMileageKm: Double? = null,
+    /**
+     * 当天能耗（kWh）：车端逐日能耗字段优先，其次用当天云端行程的能耗合计。
+     *
+     * 两者都没有时保持 null——绝不按"SOC 差 × 电池容量"反推，容量不是接口字段。
+     */
+    val todayEnergyKwh: Double? = null,
     /** 近 6 周百公里能耗，`label`/`endLabel` 为 `weekStart`/`weekEnd`。 */
     val weeklyTrend: List<EnergyPoint> = emptyList(),
     /** 上周能耗构成（驱动/空调/停车等待机）。 */
@@ -114,6 +128,8 @@ data class EnergyReport(
             totalMileageKm == null &&
             deliveryDays == null &&
             recentMileageKm == null &&
+            todayMileageKm == null &&
+            todayEnergyKwh == null &&
             mileageTrend.isEmpty() &&
             weeklyTrend.isEmpty() &&
             composition.isEmpty() &&
@@ -183,8 +199,8 @@ object EnergyParser {
      */
     private const val RAW_SCAN_LIMIT = 120
 
-    /** 驾驶摘要只取最近 30 段云端行程；3 年回退明细可能很长，不让 UI 持有整段历史。 */
-    private const val MAX_SERVER_TRIPS = 30
+    /** 驾驶摘要只取最近若干段云端行程；3 年回退明细可能很长，不让 UI 持有整段历史。 */
+    private const val MAX_SERVER_TRIPS = 200
 
     /** 每个数值字段都新建 Regex 会反复编译同一个模式；数据页一次刷新要解析几十个值。 */
     private val NUMBER = Regex("-?\\d+(?:\\.\\d+)?")
@@ -208,13 +224,19 @@ object EnergyParser {
         nowMs: Long = System.currentTimeMillis(),
         vin: String = "",
     ): EnergyReport {
-        val mileage = recentMileage?.let(::parseMileage)
+        val mileage = recentMileage?.let { parseMileage(it, nowMs) }
         val week = weekly?.let(::parseWeekly)
         val breakdown = composition?.let(::parseComposition) ?: EnergyBreakdown()
         val trips = recentMileage
             ?.let { ServerTripParser.parseEnergyDetail(it, vin) }
             .orEmpty()
             .take(MAX_SERVER_TRIPS)
+        // 今日能耗兜底：车端没给逐日能耗字段时，用当天云端行程的能耗合计。
+        // 当天任何一段行程缺电量都不合计——partial sum 会显示成"今天只用了 3 kWh"。
+        val today = todayIso(nowMs)
+        val todayTripEnergy = trips.filter { it.startMs in todayRangeMs(nowMs) }
+            .takeIf { rows -> rows.isNotEmpty() && rows.all { it.energyKwh != null } }
+            ?.sumOf { it.energyKwh ?: 0.0 }
 
         val raw = ArrayList<Pair<String, String>>()
         for (payload in listOfNotNull(recentMileage, weekly, composition)) {
@@ -229,6 +251,8 @@ object EnergyParser {
             deliveryDays = mileage?.deliveryDays,
             recentMileageKm = mileage?.recentMileageKm,
             mileageTrend = mileage?.daily.orEmpty(),
+            todayMileageKm = mileage?.todayMileageKm,
+            todayEnergyKwh = mileage?.todayEnergyKwh ?: todayTripEnergy,
             weeklyTrend = week?.weekly.orEmpty(),
             composition = breakdown.toSlices(),
             breakdown = breakdown,
@@ -253,17 +277,24 @@ object EnergyParser {
         val totalMileageKm: Double?,
         val cumulativeEnergyKwh: Double?,
         val deliveryDays: Int?,
+        val todayMileageKm: Double? = null,
+        val todayEnergyKwh: Double? = null,
     )
+
+    /** 一天的原始行：里程必有，逐日能耗是可选字段（服务端不一定返回）。 */
+    private data class DayRow(val day: String, val km: Double, val energyKwh: Double?)
 
     /**
      * `mileage/energy/detail`：`data.detail[]` 每行是 `{day, accumulatedMileage}`。
      *
      * 只取最近 8 行、展示最近 7 行（与官方 App 一致）：接口带 7 天窗口时这是完整的 7 天，
      * 不带窗口（提车至今回退）时则退化为"最近 7 个有数据的日子"，仍然比整段历史更贴近当下。
+     *
+     * `day == 今天` 的那一行单独取出来做"当天里程/能耗"，只认日期相等，不按"最后一行"猜。
      */
-    private fun parseMileage(response: JSONObject): Mileage? {
+    private fun parseMileage(response: JSONObject, nowMs: Long): Mileage? {
         val data = response.optJSONObject("data") ?: return null
-        val rows = ArrayList<EnergyPoint>()
+        val rows = ArrayList<DayRow>()
         val detail = optArray(data, "detail", "details")
         if (detail != null) {
             for (index in 0 until detail.length()) {
@@ -275,19 +306,30 @@ object EnergyParser {
                     ?.takeIf { it.isNotEmpty() }
                     ?: continue
                 val km = number(item.opt("accumulatedMileage"))?.takeIf { it >= 0.0 } ?: continue
-                rows += EnergyPoint(day, km)
+                // 逐日能耗：实测/文档都没确认字段名，这里按已知变体宽容读取；
+                // 缺就是 null，不拿"相邻两天相减"之类的推算补位。
+                val energy = listOf(
+                    "accumulatedEnergy", "totalEnergy", "dayEnergy", "energy",
+                    "accumulatedElectricity", "electricityConsumption",
+                ).firstNotNullOfOrNull { key ->
+                    item.opt(key)?.takeIf { it != JSONObject.NULL }?.let(::number)?.takeIf { it >= 0.0 }
+                }
+                rows += DayRow(day, km, energy)
             }
         }
         // 服务端不保证按 day 升序；先按日期排序再取最近 7 天，
         // 否则“近 7 天里程”会变成“响应里最后 7 行”的任意窗口。
-        val sortedRows = rows.sortedBy { it.label }
+        val sortedRows = rows.sortedBy { it.day }
         val displayed = sortedRows.takeLast(RECENT_MILEAGE_ROWS)
+        val todayRow = sortedRows.firstOrNull { it.day == todayIso(nowMs) }
         return Mileage(
-            daily = displayed,
-            recentMileageKm = displayed.takeIf { it.isNotEmpty() }?.sumOf { it.value },
+            daily = displayed.map { EnergyPoint(it.day, it.km) },
+            recentMileageKm = displayed.takeIf { it.isNotEmpty() }?.sumOf { it.km },
             totalMileageKm = numberAt(data, "totalmileage", "totalMileage"),
             cumulativeEnergyKwh = numberAt(data, "totalEnergy", "totalenergy"),
             deliveryDays = integer(optAt(data, "deliveryDays", "deliverydays")),
+            todayMileageKm = todayRow?.km,
+            todayEnergyKwh = todayRow?.energyKwh,
         )
     }
 
@@ -348,6 +390,19 @@ object EnergyParser {
     }
 
     // ------------------------------------------------------------ 工具
+
+    /** 车端统计用的自然日：按站点时区（Asia/Shanghai）算，不跟随手机时区。 */
+    private fun todayIso(nowMs: Long): String =
+        Instant.ofEpochMilli(nowMs).atZone(DrivingRecordRange.siteZone).toLocalDate().toString()
+
+    /** 当天 00:00（含）到次日 00:00（不含）的毫秒区间；用于挑出"今天的行程"。 */
+    private fun todayRangeMs(nowMs: Long): LongRange {
+        val zone = DrivingRecordRange.siteZone
+        val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+        val begin = today.atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        return begin until end
+    }
 
     /** 递归摊平响应，只保留标量；达到 [limit] 后停止，避免为了折叠区遍历整段历史。 */
     private fun flatten(
