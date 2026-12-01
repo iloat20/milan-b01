@@ -14,6 +14,7 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.EnergyBreakdown
 import com.milan.b01.data.EnergyPoint
@@ -23,6 +24,7 @@ import com.milan.b01.data.EnergySliceKind
 import com.milan.b01.ui.data.DataUiState
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -108,6 +110,37 @@ class HomeMoreSectionsScreenshotTest {
     }
 
     @Test
+    fun `每次点开用车数据触发一次刷新，收起不触发`() {
+        var refreshes = 0
+        val report = EnergyReport(
+            averageConsumption = 13.2,
+            todayMileageKm = 12.0,
+            capturedAtMs = 1_763_000_000_000L,
+        )
+        compose.setContent {
+            MilanTheme {
+                HomeMoreSections(
+                    dataState = DataUiState(report = report, nowMs = 1_763_000_000_000L),
+                    onRefreshData = { refreshes += 1 },
+                    onToggleRawFields = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("用车数据").performClick()
+        compose.waitForIdle()
+        assertEquals("展开即刷新", 1, refreshes)
+
+        compose.onNodeWithText("用车数据").performClick()
+        compose.waitForIdle()
+        assertEquals("收起不刷新", 1, refreshes)
+
+        compose.onNodeWithText("用车数据").performClick()
+        compose.waitForIdle()
+        assertEquals("再次展开再刷新一次", 2, refreshes)
+    }
+
+    @Test
     fun `首页折叠行摘要显示数据与我的`() {
         compose.setContent {
             MilanTheme {
@@ -121,14 +154,14 @@ class HomeMoreSectionsScreenshotTest {
                         HomeSectionRow(
                             icon = com.milan.b01.ui.icons.MilanIconKind.Data,
                             title = "用车数据",
-                            subtitle = "13.2 kWh/100km · 今日 12 km · 更新 10 分钟前",
+                            subtitle = "13.2 kWh/100km · 今日 12 km",
                             expanded = false,
                             onToggle = {},
                         ) { Text("展开内容") }
                         HomeSectionRow(
                             icon = com.milan.b01.ui.icons.MilanIconKind.Person,
                             title = "我的",
-                            subtitle = "零跑 B01 · 138****0000 · v0.4.44",
+                            subtitle = "零跑 B01 · 138****0000 · v0.4.47",
                             expanded = false,
                             onToggle = {},
                         ) { Text("展开内容") }

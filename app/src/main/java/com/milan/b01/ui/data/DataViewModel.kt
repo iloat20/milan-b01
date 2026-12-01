@@ -18,14 +18,15 @@ import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.EnergyReportResult
 import com.milan.b01.domain.LOCAL_RECORD_DAYS
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 
 /**
@@ -215,8 +216,18 @@ class DataViewModel internal constructor(
         },
     )
 
-    private val _state = MutableStateFlow(DataUiState(isLoading = true))
+    private val _state = MutableStateFlow(DataUiState())
     val state: StateFlow<DataUiState> = _state.asStateFlow()
+
+    /**
+     * 真正的取数请求队列。
+     *
+     * 不能直接监听 [DataUiState.loadToken]：StateFlow 一创建就会发射初始 0，
+     * 让 DataViewModel 在构造时自动打一轮接口；换车/登出时为了作废旧结果也会推高
+     * token，但那次并不想取数。用独立 Channel 只接“用户/页面明确要求刷新”的票，
+     * 构造后保持静默，直到第一次点开「用车数据」或进入数据页。
+     */
+    private val loadRequests = Channel<Long>(Channel.BUFFERED)
 
     private val useCases = AppUseCases.of(application)
     private val session = useCases.session
@@ -238,16 +249,18 @@ class DataViewModel internal constructor(
                         val newVin = stored.selectedVin
                         val newEpoch = stored.sessionEpoch
                         if (newVin != selectedVin || newEpoch != selectedEpoch) {
+                            val firstObservation = selectedEpoch < 0
                             val epochChanged = newEpoch != selectedEpoch
                             selectedVin = newVin
                             selectedEpoch = newEpoch
                             // 换车/换会话后旧报表不再属于当前页面，不能在新车/新账号上继续显示。
-                            if (epochChanged || _state.value.vin != newVin) {
+                            // 只清空状态、不自动取数：能耗报表只在用户点开「用车数据」时刷新。
+                            // 首次观察会话时不清：用户可能在 Session 流首次发射前就点开了卡片，
+                            // 这一轮结果本来就属于当前 VIN，不能因为会话刚落定就被丢掉。
+                            if (!firstObservation && (epochChanged || _state.value.vin != newVin)) {
                                 _state.value = DataUiState(
-                                    isLoading = true,
                                     loadToken = _state.value.loadToken + 1,
                                 )
-                                requestLoad(showLoading = true)
                             }
                         }
                     } else if (hadSession) {
@@ -265,13 +278,10 @@ class DataViewModel internal constructor(
                 resetAfterSignOut()
             }
         }
-        // 每次 loadToken 变化触发一次取数；collectLatest 会在新票到来时取消上一张票的协程，
+        // 每次 requestLoad 投一张票；collectLatest 在新票到来时取消上一张票的协程，
         // 所以"强制刷新打断在途请求"不需要额外持有 Job。
         viewModelScope.launch {
-            state
-                .map { it.loadToken }
-                .distinctUntilChanged()
-                .collectLatest { token -> load(token) }
+            loadRequests.receiveAsFlow().collectLatest { token -> load(token) }
         }
     }
 
@@ -317,9 +327,13 @@ class DataViewModel internal constructor(
         }
     }
 
-    /** 唯一的"开始一轮取数"入口：清错误、按需置加载中、换票。旧票写入会被 [load] 里的比对挡掉。 */
+    /** 唯一的"开始一轮取数"入口：清错误、按需置加载中、换票，再把票投进取数队列。 */
     private fun requestLoad(showLoading: Boolean) {
-        _state.update { it.copy(isLoading = showLoading, error = null, loadToken = it.loadToken + 1) }
+        // 原子地拿新票：换车/登出可能同时在推高 loadToken，先读后写会把票写回去。
+        val token = _state.updateAndGet {
+            it.copy(isLoading = showLoading, error = null, loadToken = it.loadToken + 1)
+        }.loadToken
+        loadRequests.trySend(token)
     }
 
     private suspend fun load(token: Long) {

@@ -161,6 +161,9 @@ class DataViewModelIntentTest {
             }
         }
         val (viewModel, _) = newViewModel(loader)
+        // 构造后保持静默，首次点开/进入数据页才取数。
+        assertEquals(false, viewModel.state.value.isLoading)
+        viewModel.onIntent(DataIntent.Refresh)
         assertTrue("首次加载应在途", viewModel.state.value.isLoading)
 
         // 第一次请求还挂在 gate 上时强制刷新：新请求会取消旧协程，但旧协程会"跑完"并返回旧结果。
@@ -189,7 +192,8 @@ class DataViewModelIntentTest {
             result()
         }
         val (viewModel, _) = newViewModel(loader)
-
+        // 构造不自动取数，先模拟用户第一次点开「用车数据」。
+        viewModel.onIntent(DataIntent.Refresh)
         // 首次加载还没回来：此时的 Refresh 应当被忽略（不打断用户刚发起的请求）。
         assertTrue("首次加载应在途", viewModel.state.value.isLoading)
         viewModel.onIntent(DataIntent.Refresh)
@@ -209,13 +213,28 @@ class DataViewModelIntentTest {
     }
 
     @Test
+    fun `构造后不自动取数，第一次明确刷新才打接口`() {
+        var loads = 0
+        val (viewModel, _) = newViewModel {
+            loads += 1
+            result()
+        }
+        assertEquals("DataViewModel 构造后应保持静默", 0, loads)
+        assertEquals(false, viewModel.state.value.isLoading)
+
+        viewModel.onIntent(DataIntent.ForceRefresh)
+        assertEquals(1, loads)
+    }
+
+    @Test
     fun `数据新鲜时 Refresh 不再打接口，ForceRefresh 仍然取数`() {
         var loads = 0
         val (viewModel, _) = newViewModel {
             loads += 1
             result()
         }
-        // 构造时的首轮加载已经完成（UnconfinedTestDispatcher 同步跑完）。
+        // 首次由用户点开触发，取完才算“数据新鲜”。
+        viewModel.onIntent(DataIntent.ForceRefresh)
         assertEquals(1, loads)
         assertEquals(false, viewModel.state.value.isLoading)
 

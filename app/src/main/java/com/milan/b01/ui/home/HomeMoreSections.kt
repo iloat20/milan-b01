@@ -29,16 +29,13 @@ import com.milan.b01.ui.data.EnergyBreakdownCard
 import com.milan.b01.ui.data.MileageSection
 import com.milan.b01.ui.data.OverviewHero
 import com.milan.b01.ui.data.RawFields
-import com.milan.b01.ui.data.ReportUpdatedLine
 import com.milan.b01.ui.data.VehicleTotalsCard
 import com.milan.b01.ui.data.WeeklyTrendSection
 import com.milan.b01.ui.data.dataPageVisibility
 import com.milan.b01.ui.data.formatKm
 import com.milan.b01.ui.data.formatNumber
-import com.milan.b01.ui.data.relativeTime
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.profile.ProfileContent
-import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanWarningAccent
 
@@ -76,7 +73,12 @@ internal fun HomeMoreSections(
             title = "用车数据",
             subtitle = dataSubtitle(dataState),
             expanded = expanded == "data",
-            onToggle = { toggle("data") },
+            onToggle = {
+                val opening = expanded != "data"
+                toggle("data")
+                // 「用车数据」只在点开时取一次最新报表；收起、页面恢复都不再自动打接口。
+                if (opening) onRefreshData()
+            },
         ) {
             HomeDataCards(
                 state = dataState,
@@ -114,12 +116,8 @@ internal fun HomeDataCards(
         modifier = modifier.fillMaxWidth(),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                dataFreshness(state),
-                style = MaterialTheme.typography.labelSmall,
-                color = MilanTertiary,
-                modifier = Modifier.weight(1f),
-            )
+            // 不在卡片里显示“更新于几分钟前”：数字只在点开时刷新，时间戳只会制造焦虑。
+            Spacer(Modifier.weight(1f))
             TextButton(
                 onClick = onRefresh,
                 enabled = !state.isLoading,
@@ -171,10 +169,6 @@ internal fun HomeDataCards(
             )
         }
 
-        if (report != null && report.capturedAtMs > 0) {
-            ReportUpdatedLine(report)
-        }
-
         if (state.error != null && visibility.hasAnyData) {
             Text(
                 "数据刷新失败：${state.error}",
@@ -192,7 +186,7 @@ internal fun dataSubtitle(state: DataUiState): String {
         return when {
             state.isLoading -> "同步中…"
             state.error != null -> "读取失败"
-            else -> "暂无数据"
+            else -> "点开刷新"
         }
     }
     val prefix = when {
@@ -207,23 +201,8 @@ internal fun dataSubtitle(state: DataUiState): String {
             report.recentMileageKm != null -> add("近 7 天 ${formatKm(report.recentMileageKm)}")
         }
         if (state.serverSessions.isNotEmpty()) add("充电 ${state.serverSessions.size} 次")
-        // 折叠状态也要能判断这组数字有多旧；展开后的完整时间仍在卡头。
-        val atMs = state.loadedAtMs.takeIf { it > 0 } ?: report.capturedAtMs.takeIf { it > 0 }
-        atMs?.let { add("更新 ${relativeTime(it, state.nowMs)}") }
     }
     return prefix + parts.joinToString(" · ").ifBlank { "暂无数据" }
-}
-
-private fun dataFreshness(state: DataUiState): String {
-    val atMs = state.loadedAtMs.takeIf { it > 0 } ?: state.report?.capturedAtMs?.takeIf { it > 0 }
-    return when {
-        state.reportStale -> atMs?.let { "上次成功更新 ${relativeTime(it, state.nowMs)}" }
-            ?: "显示上次成功的数据"
-        state.report != null -> atMs?.let { "更新于 ${relativeTime(it, state.nowMs)}" }
-            ?: "已更新"
-        state.isLoading -> "同步中…"
-        else -> "暂无数据"
-    }
 }
 
 private fun maskPhone(phone: String?): String? {

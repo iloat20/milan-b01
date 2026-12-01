@@ -217,10 +217,28 @@ internal fun ColumnScope.TrendChart(
         points.map { it.value }.takeIf { it.isNotEmpty() }?.average()?.takeIf { it.isFinite() }
     }
     val barColor = MilanChartBar
+    // 每个柱子先给数字：只看高度无法知道“今天到底是 9 km 还是 10 km”。
+    // 7 天/6 周窗口每格至少 45dp，10sp 的数字放得下；与下方 Canvas 使用同样的
+    // 等宽槽位，数字和柱子中心一一对齐。
+    Row(modifier = Modifier.fillMaxWidth()) {
+        points.forEachIndexed { index, point ->
+            Text(
+                formatNumber(point.value),
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (index == points.lastIndex) MilanText else Muted,
+                fontSize = MilanTextSize.Chart,
+                maxLines = 1,
+                softWrap = false,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            )
+        }
+    }
+    Spacer(Modifier.height(3.dp))
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
-            .height(132.dp),
+            .height(128.dp),
     ) {
         val count = points.size.coerceAtLeast(1)
         val slot = size.width / count

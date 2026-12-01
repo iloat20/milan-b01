@@ -68,8 +68,8 @@ fun HomeScreen(
     // ON_PAUSE 或离开组合时执行 onPauseOrDispose，避免手写 repeatOnLifecycle/awaitCancellation。
     LifecycleResumeEffect(viewModel, dataViewModel) {
         viewModel.onIntent(HomeIntent.Start)
-        // 24 小时内有数据就只更新时间基准；失败/过期才真正取数。
-        dataViewModel.onIntent(DataIntent.Refresh)
+        // 能耗报表只在用户点开「用车数据」时刷新（见 HomeMoreSections），
+        // 这里不再跟着每次回到前台自动打一轮接口。
         onPauseOrDispose {
             viewModel.onIntent(HomeIntent.Stop)
         }

@@ -9,8 +9,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -73,6 +75,10 @@ class DataInsightScreenshotTest {
         }
 
         compose.onNodeWithText("能耗趋势").assertExists()
+        // 每周一个柱子，也要每周一个数字；不能只让用户看高低。
+        listOf("12.8", "12.2", "12.1", "11.4").forEach {
+            compose.onNodeWithText(it).assertExists()
+        }
         compose.onNodeWithText("近 4 周均值", substring = true).assertExists()
         compose.onNodeWithText("较上周", substring = true).assertExists()
         capture("data-weekly-insight-360dp.png")
@@ -145,6 +151,11 @@ class DataInsightScreenshotTest {
         compose.onNodeWithText("日均").assertExists()
         compose.onNodeWithText("有行驶").assertExists()
         compose.onNodeWithText("5/7 天").assertExists()
+        // 7 天每个柱子都要有对应数值，零里程也要显示 0。
+        compose.onAllNodesWithText("0").assertCountEquals(2)
+        listOf("12", "18", "24", "7", "9").forEach {
+            compose.onNodeWithText(it).assertExists()
+        }
         capture("data-mileage-insight-360dp.png")
     }
 
