@@ -66,26 +66,7 @@ private val ProfileDialogProperties = DialogProperties(
 /** 我的：账户 / 控车 / 车辆参数 / 刷新与后台 / 数据 / 关于。 */
 @Composable
 fun ProfileScreen(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val useCases = remember(context) { AppUseCases.of(context) }
-    val session = useCases.session
-    val settingsRepository = remember(context) { SettingsRepository(context) }
-    val opPasswordStore = useCases.opPassword
-    val scope = rememberCoroutineScope()
-    val stored by session.session.collectAsStateWithLifecycle(initialValue = null)
-    val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
     val wide = rememberWideLayout()
-
-    var editing by remember { mutableStateOf<EditTarget?>(null) }
-    var showAbout by remember { mutableStateOf(false) }
-    var editingOpPassword by remember { mutableStateOf(false) }
-    var hasOpPassword by remember { mutableStateOf(false) }
-    var showLogoutConfirm by remember { mutableStateOf(false) }
-
-    LaunchedEffect(opPasswordStore) {
-        hasOpPassword = opPasswordStore.get()?.isNotBlank() == true
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -101,7 +82,40 @@ fun ProfileScreen(modifier: Modifier = Modifier) {
             color = MilanText,
         )
         Spacer(Modifier.height(18.dp))
+        ProfileContent()
+    }
+}
 
+/**
+ * 我的页的全部卡片与弹窗，不含标题和整页滚动。
+ *
+ * 首页「我的」折叠卡直接复用这一份：设置项、操作密码和退出登录只有一个出口，
+ * 不会出现“首页改了、我的页没改”的两套状态。
+ */
+@Composable
+internal fun ProfileContent(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val useCases = remember(context) { AppUseCases.of(context) }
+    val session = useCases.session
+    val settingsRepository = remember(context) { SettingsRepository(context) }
+    val opPasswordStore = useCases.opPassword
+    val scope = rememberCoroutineScope()
+    val stored by session.session.collectAsStateWithLifecycle(initialValue = null)
+    val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
+
+    var editing by remember { mutableStateOf<EditTarget?>(null) }
+    var showAbout by remember { mutableStateOf(false) }
+    var editingOpPassword by remember { mutableStateOf(false) }
+    var hasOpPassword by remember { mutableStateOf(false) }
+    var showLogoutConfirm by remember { mutableStateOf(false) }
+
+    LaunchedEffect(opPasswordStore) {
+        hasOpPassword = opPasswordStore.get()?.isNotBlank() == true
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+    ) {
         AccountCard(
             nickname = stored?.selectedNickname?.ifBlank { null } ?: "零跑 B01",
             phone = stored?.phone,

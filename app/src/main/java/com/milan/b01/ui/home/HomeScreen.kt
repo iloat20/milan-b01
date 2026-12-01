@@ -178,6 +178,8 @@ fun HomeScreen(
                         wide = wide,
                         onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
                     )
+                    Spacer(Modifier.height(12.dp))
+                    HomeMoreSections()
                 }
 
                 state.error?.let { error ->

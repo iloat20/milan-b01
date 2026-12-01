@@ -1,0 +1,172 @@
+package com.milan.b01.ui.home
+
+import android.app.Application
+import android.graphics.Bitmap
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.milan.b01.data.EnergyBreakdown
+import com.milan.b01.data.EnergyPoint
+import com.milan.b01.data.EnergyReport
+import com.milan.b01.data.EnergySlice
+import com.milan.b01.data.EnergySliceKind
+import com.milan.b01.ui.data.DataUiState
+import com.milan.b01.ui.theme.MilanBackground
+import com.milan.b01.ui.theme.MilanTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+import java.nio.file.Paths
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "w360dp-h900dp-mdpi", application = Application::class)
+class HomeMoreSectionsScreenshotTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun `首页数据卡按数据页顺序渲染`() {
+        val nowMs = 1_763_000_000_000L
+        val report = EnergyReport(
+            averageConsumption = 13.2,
+            cumulativeEnergyKwh = 1_240.0,
+            totalMileageKm = 9_800.0,
+            deliveryDays = 128,
+            recentMileageKm = 46.0,
+            todayMileageKm = 12.0,
+            todayEnergyKwh = 1.7,
+            mileageTrend = listOf(
+                EnergyPoint("2026-11-24", 6.0),
+                EnergyPoint("2026-11-25", 8.0),
+                EnergyPoint("2026-11-26", 5.0),
+                EnergyPoint("2026-11-27", 9.0),
+                EnergyPoint("2026-11-28", 7.0),
+                EnergyPoint("2026-11-29", 6.0),
+                EnergyPoint("2026-11-30", 5.0),
+            ),
+            weeklyTrend = listOf(
+                EnergyPoint("2026-10-19", 13.8),
+                EnergyPoint("2026-10-26", 13.1),
+                EnergyPoint("2026-11-02", 14.2),
+                EnergyPoint("2026-11-09", 12.9),
+                EnergyPoint("2026-11-16", 13.4),
+                EnergyPoint("2026-11-23", 13.2),
+            ),
+            composition = listOf(
+                EnergySlice("驱动", 52.6, EnergySliceKind.DRIVE),
+                EnergySlice("空调", 8.1, EnergySliceKind.AC),
+                EnergySlice("停车/哨兵", 2.4, EnergySliceKind.OTHER),
+            ),
+            breakdown = EnergyBreakdown(52.6, 8.1, 2.4),
+            rankLabel = "31%",
+            capturedAtMs = nowMs - 600_000L,
+        )
+        val state = DataUiState(
+            report = report,
+            loadedAtMs = nowMs - 600_000L,
+            nowMs = nowMs,
+        )
+
+        compose.setContent {
+            MilanTheme {
+                Box(
+                    Modifier
+                        .requiredWidth(360.dp)
+                        .background(MilanBackground)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    HomeDataCards(state = state, onRefresh = {})
+                }
+            }
+        }
+
+        compose.onNodeWithText("综合能耗 · 车端").assertExists()
+        compose.onNodeWithText("能耗趋势").assertExists()
+        compose.onNodeWithText("车辆累计").assertExists()
+        compose.onNodeWithText("刷新").assertExists()
+
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File(outputDir(), "home-data-cards-360dp.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("[screenshot] home-data-cards-360dp.png ${bitmap.width}x${bitmap.height} -> ${file.absolutePath}")
+    }
+
+    @Test
+    fun `首页折叠行摘要显示数据与我的`() {
+        compose.setContent {
+            MilanTheme {
+                Box(
+                    Modifier
+                        .requiredWidth(360.dp)
+                        .background(MilanBackground)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    Column {
+                        HomeSectionRow(
+                            icon = com.milan.b01.ui.icons.MilanIconKind.Chart,
+                            title = "用车数据",
+                            subtitle = "13.2 kWh/100km · 今日 12 km · 充电 3 次",
+                            expanded = false,
+                            onToggle = {},
+                        ) { Text("展开内容") }
+                        HomeSectionRow(
+                            icon = com.milan.b01.ui.icons.MilanIconKind.Person,
+                            title = "我的",
+                            subtitle = "零跑 B01 · 138****0000 · v0.4.41",
+                            expanded = false,
+                            onToggle = {},
+                        ) { Text("展开内容") }
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("用车数据").assertExists()
+        compose.onNodeWithText("我的").assertExists()
+    }
+
+    @Test
+    fun `首页我的卡复用设置内容`() {
+        compose.setContent {
+            MilanTheme {
+                Box(
+                    Modifier
+                        .requiredWidth(360.dp)
+                        .background(MilanBackground)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                ) {
+                    com.milan.b01.ui.profile.ProfileContent()
+                }
+            }
+        }
+        compose.onNodeWithText("零跑 B01").assertExists()
+        compose.onNodeWithText("操作密码").assertExists()
+        compose.onNodeWithText("退出登录").assertExists()
+
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File(outputDir(), "home-profile-content-360dp.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("[screenshot] home-profile-content-360dp.png ${bitmap.width}x${bitmap.height} -> ${file.absolutePath}")
+    }
+
+    private fun outputDir(): File {
+        val cwd = Paths.get(System.getProperty("user.dir") ?: ".").toAbsolutePath()
+        val root = if (cwd.fileName?.toString() == "app") cwd.parent else cwd
+        return File(root.toFile(), "build/reports/screenshots").apply { mkdirs() }
+    }
+}
