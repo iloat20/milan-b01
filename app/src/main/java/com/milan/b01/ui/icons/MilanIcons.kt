@@ -21,7 +21,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.milan.b01.R
 import kotlin.math.cos
 import kotlin.math.sin
 import com.milan.b01.ui.theme.MilanText
@@ -41,8 +40,14 @@ enum class MilanIconKind {
     Trunk,
     TrunkClosed,
     Window,
+    WindowClosed,
+    WindowAjar,
+    WindowHalf,
     Horn,
     Snowflake,
+    Cooling,
+    Fan,
+    Defrost,
     Bolt,
     Chart,
     Person,
@@ -58,39 +63,6 @@ enum class MilanIconKind {
     Battery,
     Clock,
     Shield,
-}
-
-/** 小尺寸状态行/车身卡可用的共享 VectorDrawable；没有的继续走 Canvas。 */
-private fun actionIconRes(kind: MilanIconKind): Int? = when (kind) {
-    MilanIconKind.Lock -> R.drawable.ic_action_lock
-    MilanIconKind.Unlock -> R.drawable.ic_action_unlock
-    // 后备箱没有 18dp 矢量版：状态行/车身卡走 Canvas，首页/小组件不在快捷行展示。
-    MilanIconKind.Trunk -> null
-    MilanIconKind.TrunkClosed -> null
-    MilanIconKind.Window -> R.drawable.ic_action_window
-    MilanIconKind.Horn -> R.drawable.ic_tesla_horn
-    MilanIconKind.Snowflake -> R.drawable.ic_action_climate
-    MilanIconKind.Bolt -> R.drawable.ic_action_bolt
-    else -> null
-}
-
-/**
- * 一级动作的实心 glyph；首页快捷动作与 4×2 小组件**共用这一份**，是唯一出口。
- * 小组件（Glance）不许直接写 `R.drawable.ic_tesla_*`，否则两边各改一半就会"图标和首页不一样"。
- */
-internal fun actionSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
-    MilanIconKind.Lock -> R.drawable.ic_tesla_lock
-    MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
-    // 后备箱回到 0.3.99 那一版线稿（`ic_action_trunk`，开/合共用）：0.4.8–0.4.10 的双态
-    // 车侧车模 24dp 下像“一辆车”，用户明确要求改回原来的，小组件跟着首页同一份。
-    // 车身卡仍用 ic_tesla_trunk 行李箱 glyph。
-    MilanIconKind.Trunk -> R.drawable.ic_action_trunk
-    MilanIconKind.TrunkClosed -> R.drawable.ic_action_trunk
-    MilanIconKind.Snowflake -> R.drawable.ic_tesla_climate
-    MilanIconKind.Bolt -> R.drawable.ic_tesla_bolt
-    MilanIconKind.Shield -> R.drawable.ic_tesla_sentry
-    MilanIconKind.Horn -> R.drawable.ic_tesla_horn
-    else -> null
 }
 
 /**
@@ -301,6 +273,15 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
             }
             line(0.5f, 0.34f, 0.5f, 0.72f)
         }
+
+        // 这几个 kind 都有 24dp 矢量资源（上方 actionIconRes 已映射），Canvas 分支只用于
+        // 保持 when 穷尽；正常路径不会走到这里。
+        MilanIconKind.WindowClosed,
+        MilanIconKind.WindowAjar,
+        MilanIconKind.WindowHalf,
+        MilanIconKind.Cooling,
+        MilanIconKind.Fan,
+        MilanIconKind.Defrost -> Unit
 
         MilanIconKind.Horn -> {
             path {

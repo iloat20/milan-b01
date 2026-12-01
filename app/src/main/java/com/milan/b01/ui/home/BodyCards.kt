@@ -119,6 +119,12 @@ private fun BodyControlCard(
         ControlCommands.byLabel("车窗通风") to "微开",
         ControlCommands.byLabel("车窗半开") to "半开",
     )
+    // 三档各自的窗位图标：全关填满、微开中段、半开只剩底部窄条。
+    val windowIcons = listOf(
+        MilanIconKind.WindowClosed,
+        MilanIconKind.WindowAjar,
+        MilanIconKind.WindowHalf,
+    )
     val windowPercent = status.windows.mapNotNull { it.percent }.takeIf { it.isNotEmpty() }?.average()
     val trunkCommand = trunkOpen?.let { open ->
         ControlCommands.byLabel(if (open) "关后备箱" else "开后备箱")
@@ -146,7 +152,7 @@ private fun BodyControlCard(
                 }
                 MilanCircleAction(
                     label = label,
-                    icon = MilanIconKind.Window,
+                    icon = windowIcons[index],
                     modifier = Modifier.weight(1f),
                     busy = command != null && running == command.label,
                     enabled = running == null && windowsOpen != null && command != null,

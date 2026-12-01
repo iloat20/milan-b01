@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 制冷：三根 60° 主轴 + 每个端点 V 形分叉；20dp 下比多层分叉更清楚。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M12.00,3.20 L12.00,20.80 M12.00,4.70 L9.80,2.50 M12.00,4.70 L14.20,2.50 M19.62,7.60 L4.38,16.40 M18.32,8.35 L19.13,5.34 M18.32,8.35 L21.33,9.16 M19.62,16.40 L4.38,7.60 M18.32,15.65 L21.33,14.84 M18.32,15.65 L19.13,18.66" />
+</vector>

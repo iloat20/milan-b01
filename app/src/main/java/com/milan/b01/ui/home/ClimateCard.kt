@@ -134,11 +134,12 @@ internal fun ClimateCard(
                             label = command.label,
                             icon = when (command.label) {
                                 "关空调", "开空调" -> MilanIconKind.Power
-                                "极速降温" -> MilanIconKind.Snowflake
+                                "极速降温" -> MilanIconKind.Cooling
                                 "极速升温" -> MilanIconKind.Thermo
-                                "前挡除霜" -> MilanIconKind.Window
+                                "极速通风" -> MilanIconKind.Fan
+                                "前挡除霜" -> MilanIconKind.Defrost
                                 "换气除味" -> MilanIconKind.Refresh
-                                else -> MilanIconKind.Window
+                                else -> MilanIconKind.Power
                             },
                             busy = running == command.label,
                             enabled = running == null,

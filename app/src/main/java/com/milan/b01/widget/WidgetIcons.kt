@@ -6,7 +6,7 @@ import com.milan.b01.ui.icons.MilanIconKind
  * 小组件四枚按钮用哪一枚图标。
  *
  * 唯一规则：与首页快捷行（`ui/home/QuickControls.kt`）取同一组 [MilanIconKind]，
- * 再由 `ui/icons/MilanIcons.kt` 的 `actionSurfaceImageRes` 解析成同一个 VectorDrawable。
+ * 再由 `ui/icons/MilanIconResources.kt` 的 `actionSurfaceImageRes` 解析成同一个 VectorDrawable。
  * 小组件这一侧不允许出现任何 `R.drawable.ic_tesla_*` 字面量 —— 0.4.8 就是两边各写一份，
  * 才会出现"小组件图标和首页不一样"。
  */

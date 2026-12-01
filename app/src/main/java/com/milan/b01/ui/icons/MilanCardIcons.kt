@@ -31,6 +31,12 @@ private fun cardSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Shield -> R.drawable.ic_tesla_sentry
     MilanIconKind.Tire -> R.drawable.ic_tesla_tire
     MilanIconKind.Window -> R.drawable.ic_tesla_window
+    MilanIconKind.WindowClosed -> R.drawable.ic_window_closed
+    MilanIconKind.WindowAjar -> R.drawable.ic_window_ajar
+    MilanIconKind.WindowHalf -> R.drawable.ic_window_half
+    MilanIconKind.Cooling -> R.drawable.ic_climate_snowflake
+    MilanIconKind.Fan -> R.drawable.ic_tesla_climate
+    MilanIconKind.Defrost -> R.drawable.ic_climate_defrost
     MilanIconKind.Trunk, MilanIconKind.TrunkClosed -> R.drawable.ic_tesla_trunk
     else -> null
 }
