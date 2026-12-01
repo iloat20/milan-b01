@@ -61,6 +61,7 @@ class HomeSectionsTest {
                     running = null,
                     wide = false,
                     onControl = {},
+                    sinceChargeKm = 128.0,
                 )
             }
         }
@@ -73,6 +74,14 @@ class HomeSectionsTest {
         compose.onNodeWithText("空调运行中").assertDoesNotExist()
         compose.onNodeWithText("充电功率").assertDoesNotExist()
         compose.onNodeWithText("位置").assertExists()
+    }
+
+    @Test
+    fun `车辆状态行显示自充电后里程而不是总里程`() {
+        setContent()
+
+        compose.onNodeWithText("自充电后 128 km", substring = true).assertExists()
+        compose.onNodeWithText("12,000 km", substring = true).assertDoesNotExist()
     }
 
     @Test

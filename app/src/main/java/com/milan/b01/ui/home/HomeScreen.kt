@@ -57,6 +57,10 @@ fun HomeScreen(
     val dataViewModel: DataViewModel = viewModel()
     val dataState by dataViewModel.state.collectAsStateWithLifecycle()
     val wide = rememberWideLayout()
+    // 用车数据卡里的自充电里程与首页同车时才采用；否则用首页自己读的本地值。
+    val dataSinceChargeKm = dataState.sinceCharge
+        ?.takeIf { dataState.vin.isNotBlank() && dataState.vin == state.vehicle?.vin }
+        ?.distanceKm
 
     fun refreshAll() {
         viewModel.onIntent(HomeIntent.Refresh)
@@ -183,6 +187,7 @@ fun HomeScreen(
                         running = controlGate(state),
                         wide = wide,
                         onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                        sinceChargeKm = dataSinceChargeKm ?: state.sinceChargeKm,
                     )
                 }
 

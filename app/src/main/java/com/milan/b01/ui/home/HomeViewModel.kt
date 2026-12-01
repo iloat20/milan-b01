@@ -67,6 +67,7 @@ class HomeViewModel(
 
     // 首帧本地预载；退出登录会 cancel，再登录必须能重新创建，否则 start() 只会 join 一个已取消的 Job。
     private var seedJob: Job? = null
+
     init {
         viewModelScope.launch {
             var hadSession = false
@@ -136,6 +137,8 @@ class HomeViewModel(
     private fun start() {
         if (pollJob?.isActive == true) return
         signedOut = false
+        // 车辆状态行的“自充电后”里程只读本地历史，不触发能耗接口。
+        viewModelScope.launch { loadSinceCharge() }
         val seed = seedJob ?: viewModelScope.launch { seedFromCache() }.also { seedJob = it }
         pollJob = viewModelScope.launch {
             seed.join()
@@ -176,8 +179,10 @@ class HomeViewModel(
         if (_state.value.refreshing) _state.update { it.copy(refreshing = false) } // 离页清掉假转圈
     }
 
-    private fun refresh() = viewModelScope.launch {
-        if (!signedOut) load(showRefreshIndicator = true)
+    private fun refresh() {
+        if (signedOut) return
+        viewModelScope.launch { loadSinceCharge() }
+        viewModelScope.launch { load(showRefreshIndicator = true) }
     }
 
     /**
@@ -397,6 +402,11 @@ class HomeViewModel(
                 )
             }
         }
+    }
+
+    private suspend fun loadSinceCharge() {
+        val epoch = sessionEpoch
+        _state.loadLocalSinceCharge(useCases) { !signedOut && epoch == sessionEpoch }
     }
 
     private suspend fun load(showRefreshIndicator: Boolean = false) {

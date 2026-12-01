@@ -2,6 +2,7 @@ package com.milan.b01.ui.home
 
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
+import com.milan.b01.ui.data.formatNumber
 import java.util.Locale
 
 /**
@@ -36,3 +37,14 @@ internal fun isParked(status: VehicleStatus): Boolean =
 /** 总里程带千位分隔；缺失保持占位符。 */
 internal fun odometerText(status: VehicleStatus): String =
     status.odometerKm?.let { String.format(Locale.US, "%,d km", it.toInt()) } ?: "--"
+
+/**
+ * 自上次充电后的行驶里程。
+ *
+ * 数据来自本地采样重建的 `SinceCharge.distanceKm`，不是车况里的总里程；
+ * 当前充电周期的基线还没建立时保持占位符，不能拿 0 冒充“没动过”。
+ */
+internal fun sinceChargeValue(km: Double?): String =
+    km?.takeIf { it.isFinite() && it >= 0.0 }?.let { "${formatNumber(it)} km" } ?: "--"
+
+internal fun sinceChargeText(km: Double?): String = "自充电后 ${sinceChargeValue(km)}"

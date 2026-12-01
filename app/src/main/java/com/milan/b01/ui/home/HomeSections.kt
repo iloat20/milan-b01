@@ -23,6 +23,7 @@ internal fun HomeSections(
     running: String?,
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
+    sinceChargeKm: Double? = null,
 ) {
     // 配置变更（旋转/字体缩放）后保留当前展开项，避免用户刚展开的卡片被自动收起。
     var expandedSection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -73,11 +74,11 @@ internal fun HomeSections(
         HomeSectionRow(
             icon = MilanIconKind.Chart,
             title = "车辆状态",
-            subtitle = vehicleSubtitle(status),
+            subtitle = vehicleSubtitle(status, sinceChargeKm),
             expanded = expandedSection == "vehicle",
             onToggle = { toggle("vehicle") },
         ) {
-            VehicleFacts(status, wide = wide)
+            VehicleFacts(status, wide = wide, sinceChargeKm = sinceChargeKm)
         }
         HomeSectionRow(
             icon = MilanIconKind.Location,
@@ -91,9 +92,9 @@ internal fun HomeSections(
     }
 }
 
-private fun vehicleSubtitle(status: VehicleStatus): String = buildString {
+private fun vehicleSubtitle(status: VehicleStatus, sinceChargeKm: Double?): String = buildString {
     if (isParked(status)) append("已驻车 · ")
-    append(odometerText(status))
+    append(sinceChargeText(sinceChargeKm))
     append(" · 胎压 ")
     append(tyreHealthSummary(status))
 }

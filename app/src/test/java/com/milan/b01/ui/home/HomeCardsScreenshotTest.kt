@@ -157,7 +157,7 @@ class HomeCardsScreenshotTest {
     @Config(qualifiers = "w360dp-h1000dp-mdpi")
     fun `行驶数据与四轮胎压截图`() {
         renderAndSave("home-redesign-health-360dp.png") {
-            VehicleFacts(status)
+            VehicleFacts(status, sinceChargeKm = 128.0)
         }
     }
 
@@ -170,7 +170,7 @@ class HomeCardsScreenshotTest {
         renderAndSave("home-redesign-wide-700dp.png", width = 700.dp) {
             BodySection(status = openDoor, running = null, wide = true, onControl = {})
             ChargeCard(status = status, running = null, wide = true, onControl = {})
-            VehicleFacts(status, wide = true)
+            VehicleFacts(status, wide = true, sinceChargeKm = 128.0)
         }
     }
 
@@ -192,6 +192,7 @@ class HomeCardsScreenshotTest {
                     running = null,
                     wide = false,
                     onControl = {},
+                    sinceChargeKm = 128.0,
                 )
             }
         }
@@ -215,6 +216,7 @@ class HomeCardsScreenshotTest {
                     running = null,
                     wide = true,
                     onControl = {},
+                    sinceChargeKm = 128.0,
                 )
             }
         }

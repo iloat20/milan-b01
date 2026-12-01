@@ -31,7 +31,11 @@ import com.milan.b01.ui.theme.MilanTextSize
  * 现在用一条留白分组，主读数大、单位小，和特斯拉 App 的车辆摘要一致。
  */
 @Composable
-internal fun VehicleFacts(status: VehicleStatus, wide: Boolean = false) {
+internal fun VehicleFacts(
+    status: VehicleStatus,
+    wide: Boolean = false,
+    sinceChargeKm: Double? = null,
+) {
     Column(verticalArrangement = Arrangement.spacedBy(HomeDensity.gap)) {
         MilanCard(padding = HomeDensity.card) {
             HomeCardHead(
@@ -45,11 +49,11 @@ internal fun VehicleFacts(status: VehicleStatus, wide: Boolean = false) {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    DriveSummary(status, Modifier.weight(1f))
+                    DriveSummary(status, sinceChargeKm, Modifier.weight(1f))
                     TyreSummary(status, Modifier.weight(1f))
                 }
             } else {
-                DriveSummary(status)
+                DriveSummary(status, sinceChargeKm)
                 Spacer(Modifier.height(18.dp))
                 TyreSummary(status)
             }
@@ -63,7 +67,11 @@ internal fun VehicleFacts(status: VehicleStatus, wide: Boolean = false) {
 }
 
 @Composable
-private fun DriveSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
+private fun DriveSummary(
+    status: VehicleStatus,
+    sinceChargeKm: Double?,
+    modifier: Modifier = Modifier,
+) {
     if (isParked(status)) {
         val gear = gearText(status.gear)
         val gearLetter = gear.removeSuffix(" 挡")
@@ -92,12 +100,12 @@ private fun DriveSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    odometerText(status),
+                    sinceChargeValue(sinceChargeKm),
                     style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
                     fontWeight = FontWeight.Medium,
                     color = MilanText,
                 )
-                Text("总里程", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+                Text("自充电后", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
             }
         }
     } else {
@@ -108,7 +116,7 @@ private fun DriveSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
                 Modifier.weight(1f),
             )
             Metric("挡位", gearText(status.gear), Modifier.weight(1f))
-            Metric("总里程", odometerText(status), Modifier.weight(1f))
+            Metric("自充电后", sinceChargeValue(sinceChargeKm), Modifier.weight(1f))
         }
     }
 }

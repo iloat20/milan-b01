@@ -32,6 +32,13 @@ data class HomeUiState(
     val refreshing: Boolean = false,
     val vehicle: Vehicle? = null,
     val status: VehicleStatus? = null,
+    /**
+     * 自上次充电后的行驶里程（本地采样重建的充电周期增量）。
+     *
+     * 由 [HomeViewModel] 单独读本地历史得到，不依赖「用车数据」卡片是否打开；
+     * -1 等非法值不往这里写，null 由界面显示占位符。
+     */
+    val sinceChargeKm: Double? = null,
     val error: String? = null,
     val updatedAtMs: Long = 0L,
     /** 当前车况来源；null 表示还没有任何车况（骨架屏/未登录）。 */

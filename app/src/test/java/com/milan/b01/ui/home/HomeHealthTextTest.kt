@@ -93,6 +93,15 @@ class HomeHealthTextTest {
     }
 
     @Test
+    fun `自充电后里程缺失保持占位符`() {
+        assertEquals("自充电后 128 km", sinceChargeText(128.0))
+        assertEquals("自充电后 12.5 km", sinceChargeText(12.5))
+        assertEquals("自充电后 --", sinceChargeText(null))
+        assertEquals("自充电后 --", sinceChargeText(Double.NaN))
+        assertEquals("自充电后 --", sinceChargeText(-1.0))
+    }
+
+    @Test
     fun `胎压只报已上报数量，不推断正常`() {
         assertEquals("4/4 已上报", tyreHealthSummary(status(tyres = listOf(2.5, 2.6, 2.7, 2.5))))
         assertEquals("2/4 已上报", tyreHealthSummary(status(tyres = listOf(2.5, 2.6, null, null))))
