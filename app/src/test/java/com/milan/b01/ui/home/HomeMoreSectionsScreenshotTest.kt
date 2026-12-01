@@ -91,7 +91,7 @@ class HomeMoreSectionsScreenshotTest {
                         .background(MilanBackground)
                         .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    HomeDataCards(state = state, onRefresh = {})
+                    HomeDataCards(state = state, onRefresh = {}, onToggleRawFields = {})
                 }
             }
         }
@@ -128,7 +128,7 @@ class HomeMoreSectionsScreenshotTest {
                         HomeSectionRow(
                             icon = com.milan.b01.ui.icons.MilanIconKind.Person,
                             title = "我的",
-                            subtitle = "零跑 B01 · 138****0000 · v0.4.41",
+                            subtitle = "零跑 B01 · 138****0000 · v0.4.42",
                             expanded = false,
                             onToggle = {},
                         ) { Text("展开内容") }

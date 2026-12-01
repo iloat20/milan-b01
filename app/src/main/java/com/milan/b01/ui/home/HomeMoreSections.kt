@@ -24,12 +24,15 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.BuildConfig
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.ui.data.ChargingSection
+import com.milan.b01.ui.data.ControlEventCard
 import com.milan.b01.ui.data.DataIntent
 import com.milan.b01.ui.data.DataUiState
 import com.milan.b01.ui.data.DataViewModel
 import com.milan.b01.ui.data.EnergyBreakdownCard
 import com.milan.b01.ui.data.MileageSection
 import com.milan.b01.ui.data.OverviewHero
+import com.milan.b01.ui.data.RawFields
+import com.milan.b01.ui.data.ReportUpdatedLine
 import com.milan.b01.ui.data.VehicleTotalsCard
 import com.milan.b01.ui.data.WeeklyTrendSection
 import com.milan.b01.ui.data.dataPageVisibility
@@ -85,6 +88,7 @@ internal fun HomeMoreSections() {
             HomeDataCards(
                 state = dataState,
                 onRefresh = { dataViewModel.onIntent(DataIntent.ForceRefresh) },
+                onToggleRawFields = { dataViewModel.onIntent(DataIntent.ToggleRawFields) },
             )
         }
         HomeSectionRow(
@@ -107,6 +111,7 @@ internal fun HomeMoreSections() {
 internal fun HomeDataCards(
     state: DataUiState,
     onRefresh: () -> Unit,
+    onToggleRawFields: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val visibility = dataPageVisibility(state)
@@ -157,6 +162,24 @@ internal fun HomeDataCards(
         if (report != null && report.hasVehicleTotals) {
             Spacer(Modifier.height(14.dp))
             VehicleTotalsCard(report, state)
+        }
+
+        if (state.controlSummary.hasAny) {
+            Spacer(Modifier.height(14.dp))
+            ControlEventCard(state.controlSummary, state.windowDays, state.nowMs)
+        }
+
+        if (report != null && report.rawFields.isNotEmpty()) {
+            Spacer(Modifier.height(14.dp))
+            RawFields(
+                report = report,
+                expanded = state.rawFieldsVisible,
+                onToggle = onToggleRawFields,
+            )
+        }
+
+        if (report != null && report.capturedAtMs > 0) {
+            ReportUpdatedLine(report)
         }
 
         if (state.error != null && visibility.hasAnyData) {
