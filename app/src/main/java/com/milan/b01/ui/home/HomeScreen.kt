@@ -180,9 +180,11 @@ fun HomeScreen(
                         wide = wide,
                         onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
                     )
-                    Spacer(Modifier.height(12.dp))
-                    HomeMoreSections()
                 }
+
+                // 数据与「我的」不依赖车况：车辆状态读取失败时，设置入口仍要可达。
+                Spacer(Modifier.height(12.dp))
+                HomeMoreSections()
 
                 state.error?.let { error ->
                     if (status != null) {
