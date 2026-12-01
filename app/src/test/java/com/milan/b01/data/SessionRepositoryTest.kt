@@ -195,6 +195,37 @@ class SessionRepositoryTest {
         assertEquals(0, session.toGatewayAuth().signKey.size)
     }
 
+    @Test
+    fun `snapshot reuses decrypted session and invalidates on vehicle change`() = runBlocking {
+        val cipher = object : StringCipher {
+            var decrypts = 0
+                private set
+
+            override fun encrypt(plain: String): String = "memory:$plain"
+
+            override fun decrypt(stored: String): String {
+                decrypts++
+                return stored.removePrefix("memory:")
+            }
+        }
+        val repository = SessionRepository(context, cipher)
+        repository.save("13800000000", oldAuth(), gatewayAuth())
+        val first = repository.snapshot()
+        val decryptsAfterFirst = cipher.decrypts
+
+        // DataStore 原始值没变：第二次不再解密，直接返回同一份不可变会话。
+        assertEquals(first, repository.snapshot())
+        assertEquals(decryptsAfterFirst, cipher.decrypts)
+
+        repository.selectVehicle("TESTVIN0000000002", "B01", "第二台")
+        val second = repository.snapshot()
+        assertEquals("TESTVIN0000000002", second?.selectedVin)
+        assertTrue("换车必须让解密缓存失效", cipher.decrypts > decryptsAfterFirst)
+
+        repository.clear()
+        assertNull(repository.snapshot())
+    }
+
     private fun oldAuth(account: String = "account-1", token: String = "T".repeat(64)) = OldAuth(
         accountId = account,
         token = token,

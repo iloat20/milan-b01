@@ -23,6 +23,11 @@ import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
+/** 按解码后的字节数而不是张数计量的位图 LRU。 */
+private class BitmapLruCache(maxBytes: Int) : LruCache<String, Bitmap>(maxBytes) {
+    override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+}
+
 /**
  * 高德 Web 服务客户端：静态地图 + 逆地理编码。
  *
@@ -35,21 +40,39 @@ object AmapClient {
 
     private const val TAG = "MilanAmap"
 
+    /** 解码后的位图缓存上限；按 `Bitmap.byteCount` 计数，不按张数。 */
+    private const val IMAGE_CACHE_BYTES = 4 * 1024 * 1024
+
     private val apiKey: String = BuildConfig.AMAP_WEB_KEY.trim()
 
     val enabled: Boolean get() = apiKey.isNotEmpty()
 
     /** 复用全局连接池，只把超时收紧：地图失败不该拖住 40 秒的控车超时。 */
     private val http: OkHttpClient by lazy {
-        MilanHttp.client.newBuilder()
+        MilanHttp.readClient.newBuilder()
             .callTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
-    /** 一张 960×480 的 PNG 解码后约 1.8 MB；保留最近 8 个位置，覆盖常见 GPS 抖动。 */
-    private val imageCache = object : LruCache<String, Bitmap>(8) {}
+    /**
+     * 一张 960×480 的 RGB_565 位图约 0.9 MB；缓存按**字节**而不是“条数”封顶 4 MiB，
+     * 约等于 4 个位置。以前按 8 条计数，8 张 ARGB_8888 会常驻约 14 MB；现在即使
+     * 4 张也只要约 3.7 MB。地图本身会被压暗，RGB_565 的色阶损失不可见。
+     */
+    private val imageCache = BitmapLruCache(IMAGE_CACHE_BYTES)
 
     private val addressCache = object : LruCache<String, String>(32) {}
+
+    /**
+     * 系统内存紧张时释放地图位图；不清则进程后台也会一直抱着几 MB 的解码结果。
+     *
+     * 只在 running low / complete 级别调用（见 `MilanApplication.onTrimMemory`），
+     * 普通 `UI_HIDDEN` 不清：否则每次切后台再回来都要重新下载一次静态图。
+     */
+    fun trimMemory() {
+        imageCache.evictAll()
+        addressCache.evictAll()
+    }
 
     fun imageCacheKey(latitude: Double, longitude: Double): String =
         String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
@@ -82,7 +105,11 @@ object AmapClient {
                         return@withContext null
                     }
                     if (bytes.isEmpty()) return@withContext null
-                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    // 地图不需要 alpha；RGB_565 直接把每像素从 4 字节降到 2 字节。
+                    val options = BitmapFactory.Options().apply {
+                        inPreferredConfig = Bitmap.Config.RGB_565
+                    }
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                     if (bitmap == null) {
                         Log.w(TAG, "static map decode failed")
                         return@withContext null

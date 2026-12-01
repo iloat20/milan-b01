@@ -31,6 +31,20 @@ object MilanHttp {
     }
 
     /**
+     * 只读资源专用 client：静态地图等无副作用的 GET 允许 OkHttp 在连接层失败时
+     * 换一条连接重试。池里的连接被服务端/网络设备提前回收时，下一次打开位置卡
+     * 不必等到用户手动重试；控车、登录与会话续期仍走关闭自动重试的
+     * [client]/[controlClient]，避免非幂等请求被重放。
+     *
+     * 与 [client] 共享连接池/Dispatcher，不额外占用线程或 socket。
+     */
+    val readClient: OkHttpClient by lazy {
+        client.newBuilder()
+            .retryOnConnectionFailure(true)
+            .build()
+    }
+
+    /**
      * 控车链路专用 client：单次请求必须短，才能让轮询总时长可控。
      *
      * 与 [client] 共享连接池/Dispatcher；只覆盖超时，不改变连接复用。

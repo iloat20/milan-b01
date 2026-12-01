@@ -2,6 +2,7 @@ package com.milan.b01.data
 
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -170,28 +171,63 @@ class SessionRepository(
         val sessionEpoch = longPreferencesKey("session_epoch")
     }
 
+    /** 最近一次解密结果；DataStore 的原始值不变时，热路径不再重复做一次 Keystore 解密。 */
+    private data class CachedSession(
+        val values: Map<Preferences.Key<*>, Any>,
+        val session: StoredSession?,
+    )
+
+    @Volatile
+    private var cachedSession: CachedSession? = null
+
     val session: Flow<StoredSession?> = context.sessionDataStore.data.map { prefs ->
+        decode(prefs)
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * 会话的一次性同步快照。
+     *
+     * 车况刷新、控车和能耗读取每轮都会多次读会话（凭证、切车校验、代次校验），
+     * 以前每次都走 `session.first()`，即重新收集 DataStore 并对整组敏感字段做一次解密。
+     * 这里按 DataStore 的原始键值对缓存解密结果：登录/登出/换车/续期会改变原始值，
+     * 下一次 [snapshot] 自然失效并重新解密；没有变化时只返回同一份不可变 [StoredSession]。
+     *
+     * 缓存的是磁盘上已经存在的那份值，不延长任何凭证寿命；[session] 流仍用于 UI
+     * 连续观察登录状态。
+     */
+    suspend fun snapshot(): StoredSession? = withContext(Dispatchers.IO) {
+        decode(context.sessionDataStore.data.first())
+    }
+
+    private fun decode(prefs: Preferences): StoredSession? {
+        val values = prefs.asMap()
+        cachedSession?.takeIf { it.values == values }?.let { return it.session }
         val accountId = open(prefs[Keys.accountId].orEmpty(), SessionSecretKind.ACCOUNT)
         val oldToken = open(prefs[Keys.oldToken].orEmpty(), SessionSecretKind.OLD_TOKEN)
-        if (accountId.isBlank() || oldToken.isBlank()) return@map null
-        StoredSession(
-            phone = open(prefs[Keys.phone].orEmpty(), SessionSecretKind.PHONE),
-            accountId = accountId,
-            oldToken = oldToken,
-            oldRefreshToken = open(prefs[Keys.oldRefresh].orEmpty(), SessionSecretKind.OLD_REFRESH),
-            oldTokenExpired = prefs[Keys.oldExpired].orEmpty(),
-            oldTokenObtainedAtMs = prefs[Keys.oldObtainedAt].orEmpty().toLongOrNull() ?: 0L,
-            deviceId = prefs[Keys.deviceId].orEmpty(),
-            accessToken = open(prefs[Keys.accessToken].orEmpty(), SessionSecretKind.ACCESS_TOKEN),
-            gatewayRefreshToken = open(prefs[Keys.gatewayRefresh].orEmpty(), SessionSecretKind.GATEWAY_REFRESH),
-            signKeyBase64 = open(prefs[Keys.signKey].orEmpty(), SessionSecretKind.SIGN_KEY),
-            gatewayExpiresAtMs = prefs[Keys.gatewayExpiresAt].orEmpty().toLongOrNull() ?: 0L,
-            selectedVin = open(prefs[Keys.selectedVin].orEmpty(), SessionSecretKind.VIN),
-            selectedCarType = prefs[Keys.selectedCarType].orEmpty(),
-            selectedNickname = prefs[Keys.selectedNickname].orEmpty(),
-            sessionEpoch = prefs[Keys.sessionEpoch] ?: 0L,
-        )
-    }.flowOn(Dispatchers.IO)
+        val decoded = if (accountId.isBlank() || oldToken.isBlank()) {
+            null
+        } else {
+            StoredSession(
+                phone = open(prefs[Keys.phone].orEmpty(), SessionSecretKind.PHONE),
+                accountId = accountId,
+                oldToken = oldToken,
+                oldRefreshToken = open(prefs[Keys.oldRefresh].orEmpty(), SessionSecretKind.OLD_REFRESH),
+                oldTokenExpired = prefs[Keys.oldExpired].orEmpty(),
+                oldTokenObtainedAtMs = prefs[Keys.oldObtainedAt].orEmpty().toLongOrNull() ?: 0L,
+                deviceId = prefs[Keys.deviceId].orEmpty(),
+                accessToken = open(prefs[Keys.accessToken].orEmpty(), SessionSecretKind.ACCESS_TOKEN),
+                gatewayRefreshToken = open(prefs[Keys.gatewayRefresh].orEmpty(), SessionSecretKind.GATEWAY_REFRESH),
+                signKeyBase64 = open(prefs[Keys.signKey].orEmpty(), SessionSecretKind.SIGN_KEY),
+                gatewayExpiresAtMs = prefs[Keys.gatewayExpiresAt].orEmpty().toLongOrNull() ?: 0L,
+                selectedVin = open(prefs[Keys.selectedVin].orEmpty(), SessionSecretKind.VIN),
+                selectedCarType = prefs[Keys.selectedCarType].orEmpty(),
+                selectedNickname = prefs[Keys.selectedNickname].orEmpty(),
+                sessionEpoch = prefs[Keys.sessionEpoch] ?: 0L,
+            )
+        }
+        cachedSession = CachedSession(values, decoded)
+        return decoded
+    }
 
     /** 首次登录/登出后并发调用 deviceId() 时只能生成一次标识。 */
     private val deviceIdMutex = DEVICE_ID_MUTEX

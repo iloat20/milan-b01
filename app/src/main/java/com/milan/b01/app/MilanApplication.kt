@@ -1,11 +1,13 @@
 package com.milan.b01.app
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.util.Log
 import android.os.StrictMode
 import com.milan.b01.BuildConfig
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.app.di.AppUseCases
+import com.milan.b01.map.AmapClient
 import com.milan.b01.protocol.ProtocolConfig
 import com.milan.b01.protocol.ProtocolEnvironment
 import com.milan.b01.util.AppScopes
@@ -77,5 +79,21 @@ class MilanApplication : Application() {
         }
         // 15 分钟一次的后台车况刷新，供桌面小组件读取。
         StatusRefreshWorker.schedulePeriodic(this)
+    }
+
+    /**
+     * 系统进入内存压力/后台清理级别时释放地图位图。
+     *
+     * 不清 `UI_HIDDEN`/`BACKGROUND`：这两级只是切到后台，立刻回前台的概率高，
+     * 清掉会让用户看到一次不必要的重新下载。`RUNNING_LOW/CRITICAL` 和
+     * `MODERATE/COMPLETE` 才是系统明确在收内存。
+     */
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val releaseMap = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW ||
+            level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE
+        if (releaseMap) AmapClient.trimMemory()
     }
 }

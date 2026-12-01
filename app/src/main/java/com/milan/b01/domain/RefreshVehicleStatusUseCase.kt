@@ -11,7 +11,6 @@ import com.milan.b01.data.VehicleStatus
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -71,7 +70,7 @@ class RefreshVehicleStatusUseCase(
         var expectedEpoch: Long? = null
         var fence: SessionFence? = null
         return try {
-        val stored = session.session.first() ?: return VehicleStatusResult.NotLoggedIn
+        val stored = session.snapshot() ?: return VehicleStatusResult.NotLoggedIn
         expectedAccount = stored.accountId
         expectedEpoch = stored.sessionEpoch
         val accountFence = stored.fenceFor(stored.selectedVin)
@@ -150,7 +149,7 @@ class RefreshVehicleStatusUseCase(
     }
 
     private suspend fun liveSession(): StoredSession? = try {
-        session.session.first()
+        session.snapshot()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -166,7 +165,7 @@ class RefreshVehicleStatusUseCase(
                 name = null,
                 error = message,
                 fence = fence,
-                vin = fence?.vin?.takeIf { it.isNotBlank() },
+                vin = fence.vin.takeIf { it.isNotBlank() },
             )
         }
         return VehicleStatusResult.NoVehicle(message)

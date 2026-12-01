@@ -21,7 +21,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -59,6 +58,12 @@ class HomeViewModel(
 
     /** 首页刷新代次：轮询/下拉/切车都会发起请求，只有最后发起的那次结果能写 UI。 */
     private var loadToken = 0L
+
+    /** 并发车况请求的单飞闸门：轮询/下拉/控车补拉不会同时各开一条 HTTP。 */
+    private val loadGate = HomeLoadGate()
+
+    /** 连续车况失败次数：轮询按它指数退避，成功后归零。 */
+    private var consecutiveFailures = 0
 
     // 首帧本地预载；退出登录会 cancel，再登录必须能重新创建，否则 start() 只会 join 一个已取消的 Job。
     private var seedJob: Job? = null
@@ -109,6 +114,8 @@ class HomeViewModel(
         pollJob = null
         seedJob?.cancel()
         seedJob = null
+        loadGate.clearQueue()
+        consecutiveFailures = 0
         _state.value = HomeUiState()
     }
 
@@ -134,17 +141,38 @@ class HomeViewModel(
             seed.join()
             val seconds = pollIntervalSeconds()
             _state.update { it.copy(pollSeconds = seconds) }
-            load()
+            if (shouldLoadNow()) load()
             while (isActive) {
-                delay(_state.value.pollSeconds.coerceIn(5, 600) * 1000L)
+                delay(
+                    HomePollPolicy.delayMs(
+                        nowMs = System.currentTimeMillis(),
+                        updatedAtMs = _state.value.updatedAtMs,
+                        pollSeconds = _state.value.pollSeconds,
+                        cloudStatus = _state.value.statusSource == HomeStatusSource.CLOUD &&
+                            _state.value.status != null,
+                        failures = consecutiveFailures,
+                    ),
+                )
                 load()
             }
         }
     }
 
+    /** 云端数据还在一个轮询周期内时，快速前后台切换不重复请求。 */
+    private fun shouldLoadNow(): Boolean = HomePollPolicy.shouldLoadNow(
+        nowMs = System.currentTimeMillis(),
+        updatedAtMs = _state.value.updatedAtMs,
+        pollSeconds = _state.value.pollSeconds,
+        cloudStatus = _state.value.statusSource == HomeStatusSource.CLOUD &&
+            _state.value.status != null,
+        failures = consecutiveFailures,
+    )
+
     private fun stop() {
         pollJob?.cancel()
         pollJob = null
+        // 离页后不能再把排队的刷新补跑出去；在途请求自然结束，不在这里新开连接。
+        loadGate.clearQueue()
         if (_state.value.refreshing) _state.update { it.copy(refreshing = false) } // 离页清掉假转圈
     }
 
@@ -339,7 +367,7 @@ class HomeViewModel(
     private suspend fun seedFromCache() {
         if (signedOut) return
         val epoch = sessionEpoch
-        val stored = runCatching { useCases.session.session.first() }.getOrNull() ?: return
+        val stored = runCatching { useCases.session.snapshot() }.getOrNull() ?: return
         if (signedOut || epoch != sessionEpoch) return
         if (stored.selectedVin.isBlank()) return
         val snapshot = runCatching { mirror.peekOnIo() }.getOrNull() ?: return
@@ -372,6 +400,24 @@ class HomeViewModel(
     }
 
     private suspend fun load(showRefreshIndicator: Boolean = false) {
+        if (!loadGate.begin(showRefreshIndicator)) {
+            // 已有请求在途：只登记“结束后补跑”，不在同一时刻再开一条连接。
+            if (showRefreshIndicator && !_state.value.refreshing) {
+                _state.update { it.copy(refreshing = true) }
+            }
+            return
+        }
+        try {
+            loadOnce(showRefreshIndicator)
+        } finally {
+            val queuedShowIndicator = loadGate.end()
+            if (queuedShowIndicator != null && !signedOut) {
+                viewModelScope.launch { load(queuedShowIndicator) }
+            }
+        }
+    }
+
+    private suspend fun loadOnce(showRefreshIndicator: Boolean) {
         if (showRefreshIndicator) _state.update { it.copy(refreshing = true) }
         if (signedOut) {
             if (showRefreshIndicator) _state.update { it.copy(refreshing = false) }
@@ -381,74 +427,17 @@ class HomeViewModel(
         val token = ++loadToken
         val result = statusRefresh.execute(_state.value.vehicle)
         // 退出/切车/重登都可能发生在请求返回前：signedOut、代次、loadToken 任一不符，旧结果都不能写 UI。
-        // 同一会话内 loadToken 还能挡住“下拉刷新比 30 秒轮询晚返回”的覆盖。
+        // 同一会话内 loadToken 还能挡住“下拉刷新比轮询晚返回”的覆盖。
         if (signedOut || epoch != sessionEpoch || token != loadToken) return
         // 同一次结果里的控车相位必须来自同一份镜像快照；分 5 次 peek 可能被后台写入插队。
         val mirrorSnapshot = mirror.peek()
         when (result) {
-            is VehicleStatusResult.Loaded -> _state.update {
-                it.copy(
-                    loading = false,
-                    refreshing = false,
-                    vehicle = result.snapshot.vehicle,
-                    status = result.snapshot.effective,
-                    error = null,
-                    updatedAtMs = result.snapshot.observed.capturedAtMs,
-                    statusSource = HomeStatusSource.CLOUD,
-                    // 每轮刷新后同步"待裁决"标记：它由 UseCase 里的裁决流程写入/清除。
-                    uncertainCommand = mirrorSnapshot?.uncertainLabel,
-                    verification = mirrorSnapshot?.verification,
-                    verificationExtraCount = mirrorSnapshot?.verificationExtraCount ?: 0,
-                    controlMessage = it.controlMessage ?: mirrorSnapshot?.controlMessage,
-                    controlFailed = if (it.controlMessage != null) {
-                        it.controlFailed
-                    } else {
-                        mirrorSnapshot?.controlFailed == true
-                    },
-                )
-            }
-
-            VehicleStatusResult.NotLoggedIn -> _state.update {
-                it.copy(
-                    loading = false,
-                    refreshing = false,
-                    error = "登录已失效，请重新登录",
-                    vehicle = null,
-                    status = null,
-                    updatedAtMs = 0,
-                    uncertainCommand = null,
-                    verification = null,
-                    verificationExtraCount = 0,
-                    controlMessage = null,
-                    controlFailed = false,
-                    runningCommand = null,
-                    pendingCommand = null,
-                )
-            }
-
-            is VehicleStatusResult.NoVehicle -> _state.update {
-                it.copy(
-                    loading = false,
-                    refreshing = false,
-                    error = result.message,
-                    // 车都没选/列表为空时不能留下上一台车的状态，否则卡片仍可点、点了却静默返回。
-                    vehicle = null,
-                    status = null,
-                    updatedAtMs = 0,
-                    uncertainCommand = null,
-                    verification = null,
-                    verificationExtraCount = 0,
-                    controlMessage = null,
-                    controlFailed = false,
-                    runningCommand = null,
-                    pendingCommand = null,
-                )
-            }
-
-            is VehicleStatusResult.Failed -> _state.update {
-                it.copy(loading = false, refreshing = false, error = result.message)
-            }
+            is VehicleStatusResult.Loaded -> consecutiveFailures = 0
+            is VehicleStatusResult.Failed ->
+                consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(MAX_TRACKED_FAILURES)
+            else -> consecutiveFailures = 0
         }
+        _state.update { it.afterStatusResult(result, mirrorSnapshot) }
     }
 
     /** 进入页面读一次轮询间隔；之后只由 settings 流更新。 */
@@ -460,5 +449,8 @@ class HomeViewModel(
     private companion object {
         /** 即使车况没变化，也至少这个间隔把时间戳推给小组件/磁贴一次。 */
         const val WIDGET_PUSH_INTERVAL_MS = 60_000L
+
+        /** 连续失败只统计到 8× 退避，更多次数不再增加等待。 */
+        const val MAX_TRACKED_FAILURES = 4
     }
 }

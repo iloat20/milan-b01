@@ -13,7 +13,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /** 本地记录的固定统计窗口（天）；不再由界面切换，避免和服务端的 7 天 / 6 周统计混为一谈。 */
@@ -88,7 +87,7 @@ class RefreshEnergyReportUseCase(
         val days = rangeDays.coerceIn(1, 365)
         // DataStore 文件损坏/IO 异常以前会把进程带崩，这里统一转成"未选车"或错误文案。
         val stored = trace("readSession") {
-            capture { session.session.first() }.getOrNull()
+            capture { session.snapshot() }.getOrNull()
         }
         val vin = vehicleId?.vin?.takeIf { it.isNotBlank() } ?: stored?.selectedVin.orEmpty()
         if (stored == null || vin.isBlank()) {

@@ -5,7 +5,6 @@ import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.protocol.ControlCommands
-import kotlinx.coroutines.flow.first
 
 /** 一轮重放的结果，只用于日志与测试断言。 */
 data class ReplayResult(
@@ -38,7 +37,7 @@ class ReplayPendingCommandsUseCase(
 ) {
 
     suspend fun execute(nowMs: Long = System.currentTimeMillis()): ReplayResult {
-        val stored = session.session.first() ?: return ReplayResult(requeued = 0, candidates = 0)
+        val stored = session.snapshot() ?: return ReplayResult(requeued = 0, candidates = 0)
         val vin = stored.selectedVin
         if (vin.isBlank()) return ReplayResult(requeued = 0, candidates = 0)
         val sessionEpoch = stored.sessionEpoch
@@ -73,7 +72,7 @@ class ReplayPendingCommandsUseCase(
         // 交给界面；旧会话行只落 CANCELLED，绝不把旧失败文案刷到当前 VIN。
         val exhaustedFailures = queue.closeExhausted(vin, sessionEpoch, nowMs = nowMs)
         if (exhaustedFailures > 0) {
-            val live = session.session.first()
+            val live = session.snapshot()
             if (live?.sessionEpoch == sessionEpoch && live.selectedVin == vin) {
                 // 队列行已经 FAILED，但镜像里的“已排队”不会自己消失，会一直禁按钮到 TTL。
                 mirror.finish(
@@ -105,7 +104,7 @@ class ReplayPendingCommandsUseCase(
                 continue
             }
             // 账本读完后用户仍可能刚好重登/切车；入队 Work 和 mirror 前再读一次当前会话。
-            val live = session.session.first()
+            val live = session.snapshot()
             if (live == null || live.sessionEpoch != sessionEpoch || live.selectedVin != vin) {
                 queue.markFinished(row.id, ControlQueueStatus.CANCELLED)
                 continue

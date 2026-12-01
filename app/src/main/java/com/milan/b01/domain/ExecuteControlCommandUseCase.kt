@@ -20,7 +20,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -139,7 +138,7 @@ class ExecuteControlCommandUseCase(
             preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
 
             // 没有车就没有 vehicleId 可写；提前拒绝比写一条注定失败的队列行更诚实。
-            val stored = session.session.first()
+            val stored = session.snapshot()
             val vin = stored?.selectedVin.orEmpty()
             if (vin.isBlank()) return ControlDecision.Ignored("登录已失效，请打开 App")
 
@@ -182,7 +181,7 @@ class ExecuteControlCommandUseCase(
         // 首页缓存的车辆可能已落后于会话选中车；不能把 A 车的指令按 B 车会话发出去。
         // 单测可不建会话（sender 是假的），因此仅在会话存在且已选车时校验。
         val stored = try {
-            session.session.first()
+            session.snapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -207,7 +206,7 @@ class ExecuteControlCommandUseCase(
         ControlExecutionGate.mutex.withLock {
             // 等锁期间用户可能已经切车/换号，插入前再核对一次当前会话。
             val live = try {
-                session.session.first()
+                session.snapshot()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -276,7 +275,7 @@ class ExecuteControlCommandUseCase(
             return ControlOutcome.Ignored("已被另一入口接管")
         }
         val stored = try {
-            session.session.first()
+            session.snapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -391,7 +390,7 @@ class ExecuteControlCommandUseCase(
 
     /** 读当前会话；网络返回后判断旧回执是否还属于发起时的会话。 */
     private suspend fun liveSession(): StoredSession? = try {
-        session.session.first()
+        session.snapshot()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {

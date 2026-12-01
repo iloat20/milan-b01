@@ -5,7 +5,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
-import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StoredSession
 import com.milan.b01.app.di.AppUseCases
@@ -21,7 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -101,7 +99,7 @@ class ControlWorker(
 
     /** 读会话失败按“无会话”处理，但协程取消必须继续抛出，不能被 runCatching 吞掉。 */
     private suspend fun liveSessionOrNull(): StoredSession? = try {
-        SessionRepository(applicationContext).session.first()
+        app.session.snapshot()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -181,8 +179,8 @@ class ControlWorker(
         val command = ControlCommands.resolve(row.commandType)
             ?: return fail(pendingId, "未知指令 ${row.commandType}", row.vehicleId)
 
-        val session = SessionRepository(applicationContext)
-        val stored = session.session.first()
+        val session = app.session
+        val stored = session.snapshot()
             ?: return fail(pendingId, "登录已失效，请打开 App", row.vehicleId)
         if (stored.selectedVin.isBlank()) return fail(pendingId, "还没有选中车辆", row.vehicleId)
         // 队列行属于哪台车就发哪台车；用户已经切到另一台时，绝不能把旧车指令发到新车。
@@ -203,7 +201,7 @@ class ControlWorker(
 
         val result = ControlExecutionGate.mutex.withLock {
             // 等锁期间用户可能又切了车，重新读一次会话再决定。
-            val live = session.session.first()
+            val live = session.snapshot()
             // 账号已经换了：这条旧队列行不属于当前用户，不能再发，也不要把旧账号的
             // 失败文案写进新账号的镜像。登出流程通常会清掉队列表，这里只是兜底；
             // 必须落一个终态，否则这行会一直是 PENDING，之后可能被 Replay 当成

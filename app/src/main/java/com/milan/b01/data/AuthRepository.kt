@@ -10,7 +10,6 @@ import com.milan.b01.security.SecurityGateway
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 /**
@@ -110,7 +109,7 @@ class DefaultAuthRepository(
      */
     private suspend fun readVehicleCount(): LoginResult.SignedIn {
         val stored = try {
-            sessions.session.first()
+            sessions.snapshot()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

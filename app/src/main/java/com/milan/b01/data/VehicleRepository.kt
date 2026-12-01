@@ -17,7 +17,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.flow.first
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -48,7 +47,7 @@ class VehicleRepository(
     private val regionMutex = Mutex()
 
     private suspend fun credentials(): Credentials {
-        val stored = session.session.first() ?: throw ApiException("登录已失效，请重新登录", stage = "session")
+        val stored = session.snapshot() ?: throw ApiException("登录已失效，请重新登录", stage = "session")
         return Credentials(stored, stored.toOldAuth(), stored.toGatewayAuth())
     }
 
@@ -411,7 +410,7 @@ class VehicleRepository(
 
     private suspend fun refresh(creds: Credentials): Credentials = refreshMutex.withLock {
         // 锁内再看一眼会话：别的协程可能已经刷过，直接复用，避免把新 token 又刷失效。
-        val latest = runCatchingCancellable { session.session.first() }.getOrNull()
+        val latest = runCatchingCancellable { session.snapshot() }.getOrNull()
         if (latest != null && latest.accountId != creds.stored.accountId) {
             // 续期锁等待期间已经换号：不能拿新账号的 token 去重试旧账号请求。
             // 返回旧凭证让这次请求按失败收场，由上层按会话代次丢弃结果。

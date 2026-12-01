@@ -7,7 +7,6 @@ import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
-import kotlinx.coroutines.flow.first
 
 /** 一次裁决的结果，用于日志与单测断言。 */
 data class AdjudicationReport(
@@ -161,7 +160,7 @@ class AdjudicateUncertainCommandsUseCase(
     /** 裁决循环里再读一次会话；测试无 session 时只靠队列账本（不额外阻断）。 */
     private suspend fun sessionStillExpected(epoch: Long): Boolean {
         val live = session ?: return true
-        return live.session.first()?.sessionEpoch == epoch
+        return live.snapshot()?.sessionEpoch == epoch
     }
 
     /** 只清掉与这条指令对应的记录，避免把刚发出的下一条的"待确认"一起清掉。 */

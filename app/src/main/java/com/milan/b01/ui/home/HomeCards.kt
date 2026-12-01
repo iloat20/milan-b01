@@ -204,8 +204,10 @@ internal fun RawSignals(status: VehicleStatus) {
     if (status.signals.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val dump = remember(status.signals) {
-        status.signals.entries.joinToString("\n") { "${it.key} = ${it.value}" }
+    val dump = remember(status.signals, expanded) {
+        // 折叠时只保留计数，不把几百条信号拼成一份一直挂在 Composition 里的字符串；
+        // “复制”按钮需要时再按当前参数现拼。
+        if (expanded) signalDump(status.signals) else ""
     }
     Column(
         modifier = Modifier
@@ -225,7 +227,7 @@ internal fun RawSignals(status: VehicleStatus) {
             TextButton(
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Milan raw signals", dump))
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Milan raw signals", signalDump(status.signals)))
                     Toast.makeText(context, "原始信号已复制", Toast.LENGTH_SHORT).show()
                 },
             ) {
@@ -243,3 +245,6 @@ internal fun RawSignals(status: VehicleStatus) {
         }
     }
 }
+
+private fun signalDump(signals: Map<String, String>): String =
+    signals.entries.joinToString("\n") { "${it.key} = ${it.value}" }
