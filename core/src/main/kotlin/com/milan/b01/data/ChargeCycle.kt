@@ -1,5 +1,7 @@
 package com.milan.b01.data
 
+import kotlin.math.abs
+
 /**
  * "自上次充电以来"的采样摘要：从最近一次已结束充电的结束点，到当前采样为止，
  * 行驶了多少公里、SOC 如何变化。
@@ -59,10 +61,10 @@ object ChargeCycleBuilder {
             null
         }
         val candidates = if (currentSession == null) sortedSessions else sortedSessions - currentSession
-        val base = candidates.lastOrNull() ?: return null
+        val base = candidates.lastOrNull() ?: return fallbackSinceCharge(ordered, chargingNow)
 
         val baseIndex = ordered.indexOfLast { it.atMs <= base.endMs }
-        if (baseIndex < 0) return null
+        if (baseIndex < 0) return fallbackSinceCharge(ordered, chargingNow)
         val baseSample = ordered[baseIndex]
 
         // 充电中时，统计终点应停在本次充电开始的那一刻：
@@ -88,6 +90,9 @@ object ChargeCycleBuilder {
             null
         }
 
+        // 会话能被重建，但基线采样恰好没有里程时，仍试着从原始 charging 采样里拿一条里程。
+        if (distanceKm == null) return fallbackSinceCharge(ordered, chargingNow)
+
         return SinceCharge(
             chargedAtMs = base.endMs,
             distanceKm = distanceKm,
@@ -97,4 +102,101 @@ object ChargeCycleBuilder {
             sampledAtMs = endSample.atMs,
         )
     }
+
+    /**
+     * 会话重建失败时的兜底：只要本地存过任意一条 charging 采样，就能给出近似值。
+     *
+     * 采样很稀疏，用户可能只在充电中打开过一次 App：SOC 只涨了不到 0.5%，
+     * `ChargeSessionBuilder` 会丢掉这段（不足一次完整充电），但“上次充电后开了多少”
+     * 仍然可以从这条 charging 采样的里程表算到当前。基线取该段最后一条 charging
+     * 采样（最接近充电结束），不是第一度采样。
+     *
+     * 当前正在充电且之前没有已结束的充电段时，没有可用的“上次充电”基点，返回 null；
+     * 不把本次充电刚开始的 0 km 冒充成上次充电后的行驶里程。
+     */
+    private fun fallbackSinceCharge(
+        ordered: List<SampleView>,
+        chargingNow: Boolean,
+    ): SinceCharge? {
+        if (ordered.isEmpty()) return null
+        val blockStarts = buildList {
+            ordered.forEachIndexed { index, sample ->
+                if (sample.charging && (index == 0 || !ordered[index - 1].charging)) add(index)
+            }
+        }
+        val endIndex = if (chargingNow) blockStarts.lastOrNull() ?: return null else ordered.lastIndex
+        val baseBlock = if (chargingNow) blockStarts.dropLast(1).lastOrNull()
+            else blockStarts.lastOrNull()
+        // 一条 charging 采样都没有，或当前这次充电是本地唯一一段：
+        // 还可能是“App 整夜没开、但 SOC 在驻车期间大幅上升”的充电，用 SOC 跳变再识别一次。
+        if (baseBlock == null) return inferredSinceCharge(ordered, endIndex, chargingNow)
+
+        var baseIndex = baseBlock
+        while (baseIndex + 1 < endIndex && ordered[baseIndex + 1].charging) baseIndex++
+        val base = ordered[baseIndex]
+        val end = ordered[endIndex]
+        val baseOdo = base.odometerKm
+        val endOdo = end.odometerKm
+        val distanceKm = if (baseOdo != null && endOdo != null) {
+            (endOdo - baseOdo).takeIf { it >= 0.0 }
+        } else {
+            null
+        }
+        return SinceCharge(
+            chargedAtMs = base.atMs,
+            distanceKm = distanceKm,
+            socFrom = base.soc,
+            socTo = end.soc,
+            chargingNow = chargingNow,
+            sampledAtMs = end.atMs,
+        )
+    }
+
+    /**
+     * 连 charging 状态都没采到时的最后兜底：识别“驻车期间 SOC 大幅上升”。
+     *
+     * 夜里充电时 App 可能被系统冻结，一条 charging 采样都没有；但充电前、充电后
+     * 各有一条普通采样，且**里程表没动**（车一直停着）——这正是充电的指纹。
+     * 只认同时满足以下条件的相邻采样，宁可返回空也不猜：
+     * - SOC 上升至少 5 个百分点；
+     * - 两条采样间隔不超过 48 小时；
+     * - 两条采样的里程表相差不超过 1 km（排除“开车去充电”造成的里程混入）。
+     *
+     * 基线取跳变前的那条采样：车在充电期间没动，它的里程就是充电结束时的里程。
+     */
+    private fun inferredSinceCharge(
+        ordered: List<SampleView>,
+        endIndex: Int,
+        chargingNow: Boolean,
+    ): SinceCharge? {
+        var baseIndex = -1
+        for (index in 0 until endIndex) {
+            val before = ordered[index]
+            val after = ordered[index + 1]
+            val beforeOdo = before.odometerKm ?: continue
+            val afterOdo = after.odometerKm ?: continue
+            if (after.soc - before.soc < INFERRED_MIN_GAIN_SOC) continue
+            if (after.atMs - before.atMs > INFERRED_MAX_GAP_MS) continue
+            if (abs(afterOdo - beforeOdo) > INFERRED_MAX_PARKED_KM) continue
+            baseIndex = index
+        }
+        if (baseIndex < 0) return null
+        val base = ordered[baseIndex]
+        val end = ordered[endIndex]
+        val baseOdo = base.odometerKm ?: return null
+        val endOdo = end.odometerKm ?: return null
+        val distanceKm = (endOdo - baseOdo).takeIf { it >= 0.0 } ?: return null
+        return SinceCharge(
+            chargedAtMs = base.atMs,
+            distanceKm = distanceKm,
+            socFrom = base.soc,
+            socTo = end.soc,
+            chargingNow = chargingNow,
+            sampledAtMs = end.atMs,
+        )
+    }
+
+    private const val INFERRED_MIN_GAIN_SOC = 5.0
+    private const val INFERRED_MAX_GAP_MS = 48 * 60 * 60_000L
+    private const val INFERRED_MAX_PARKED_KM = 1.0
 }

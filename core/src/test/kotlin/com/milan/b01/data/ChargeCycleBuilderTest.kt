@@ -92,6 +92,84 @@ class ChargeCycleBuilderTest {
     }
 
     @Test
+    fun `充电采样不足半个百分点时仍能给出里程`() {
+        val samples = listOf(
+            sample(0, 50.0, 6000.0, charging = true),
+            sample(60, 50.2, 6000.0, charging = true),
+            sample(120, 48.0, 6020.0),
+        )
+
+        val since = ChargeCycleBuilder.build(samples, nowMs = minutes(120))
+
+        assertEquals(20.0, since!!.distanceKm!!, 0.001)
+        assertEquals(50.2, since.socFrom, 0.001)
+        assertEquals(48.0, since.socTo, 0.001)
+    }
+
+    @Test
+    fun `当前充电且没有上一段充电时仍返回空`() {
+        val samples = listOf(
+            sample(0, 50.0, 6000.0, charging = true),
+            sample(60, 50.2, 6000.0, charging = true),
+        )
+
+        assertNull(ChargeCycleBuilder.build(samples, nowMs = minutes(60)))
+    }
+
+    @Test
+    fun `当前充电时兜底取上一段充电的最后一条采样`() {
+        val samples = listOf(
+            sample(0, 40.0, 6000.0, charging = true),
+            sample(30, 40.2, 6000.0, charging = true),
+            sample(60, 39.0, 6000.0),
+            sample(90, 38.0, 6010.0, charging = true),
+            sample(120, 39.0, 6010.0, charging = true),
+        )
+
+        val since = ChargeCycleBuilder.build(samples, nowMs = minutes(120))
+
+        assertTrue(since!!.chargingNow)
+        assertEquals(10.0, since.distanceKm!!, 0.001)
+        assertEquals(40.2, since.socFrom, 0.001)
+        assertEquals(38.0, since.socTo, 0.001)
+    }
+
+    @Test
+    fun `无充电采样时用驻车SOC跳变识别上次充电`() {
+        val samples = listOf(
+            sample(0, 20.0, 6000.0),
+            sample(600, 80.0, 6000.0),
+            sample(720, 78.0, 6030.0),
+        )
+
+        val since = ChargeCycleBuilder.build(samples, nowMs = minutes(720))
+
+        assertEquals(30.0, since!!.distanceKm!!, 0.001)
+        assertEquals(20.0, since.socFrom, 0.001)
+        assertEquals(78.0, since.socTo, 0.001)
+    }
+
+    @Test
+    fun `SOC跳变但里程也在动时不猜充电`() {
+        val samples = listOf(
+            sample(0, 20.0, 6000.0),
+            sample(600, 80.0, 6010.0),
+        )
+
+        assertNull(ChargeCycleBuilder.build(samples, nowMs = minutes(600)))
+    }
+
+    @Test
+    fun `SOC跳变不足五个百分点时不猜充电`() {
+        val samples = listOf(
+            sample(0, 20.0, 6000.0),
+            sample(600, 24.0, 6000.0),
+        )
+
+        assertNull(ChargeCycleBuilder.build(samples, nowMs = minutes(600)))
+    }
+
+    @Test
     fun `充电后未行驶时标记为仅驻车`() {
         val samples = listOf(
             sample(0, 40.0, 6000.0, charging = true),
