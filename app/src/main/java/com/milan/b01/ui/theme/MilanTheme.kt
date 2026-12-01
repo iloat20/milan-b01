@@ -95,8 +95,9 @@ object MilanSpacing {
 /**
  * 全应用字体：Google Sans Flex（SIL OFL 1.1，2025 年开放）。
  *
- * 这套字体只有拉丁/希腊/西里尔字形；中文由 Android 的字体回退链落到系统黑体，
- * 因此英文、数字与标点走 Google Sans Flex，汉字保持系统 Noto Sans CJK。
+ * 这套字体只有拉丁/希腊/西里尔字形，不含汉字；中文交给 Android 的系统字体回退，
+ * 由设备按系统语言选用自带的系统中文字体（MiSans、OPPO Sans、Noto Sans CJK 等），
+ * 因此英文、数字与标点走 Google Sans Flex，汉字始终是设备系统字体。
  */
 internal val MilanFontFamily = FontFamily(
     Font(R.font.google_sans_flex_light, FontWeight.Light),
