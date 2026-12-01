@@ -38,6 +38,13 @@ data class HomeUiState(
     val statusSource: HomeStatusSource? = null,
     /** 首页轮询间隔（秒），用于判断"这份车况有多旧"；跟随"我的 → 首页刷新"设置。 */
     val pollSeconds: Int = AppSettings.DEFAULT_POLL_SECONDS,
+    /**
+     * 手指已按下、正在读操作密码或启动下发的指令。
+     *
+     * 与 [runningCommand] 分开：这一小段还没有真正发出 HTTP，但按钮必须立刻进入 busy，
+     * 否则弱网/Keystore 首次解密时会出现“点了没反应”的空窗。
+     */
+    val startingCommand: String? = null,
     val runningCommand: String? = null,
     val controlMessage: String? = null,
     /** [controlMessage] 是失败文案（红条），而不是排队/待确认等提示（绿条）。 */

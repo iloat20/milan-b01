@@ -121,14 +121,14 @@ class HomeMoreSectionsScreenshotTest {
                         HomeSectionRow(
                             icon = com.milan.b01.ui.icons.MilanIconKind.Chart,
                             title = "用车数据",
-                            subtitle = "13.2 kWh/100km · 今日 12 km · 充电 3 次",
+                            subtitle = "13.2 kWh/100km · 今日 12 km · 更新 10 分钟前",
                             expanded = false,
                             onToggle = {},
                         ) { Text("展开内容") }
                         HomeSectionRow(
                             icon = com.milan.b01.ui.icons.MilanIconKind.Person,
                             title = "我的",
-                            subtitle = "零跑 B01 · 138****0000 · v0.4.43",
+                            subtitle = "零跑 B01 · 138****0000 · v0.4.44",
                             expanded = false,
                             onToggle = {},
                         ) { Text("展开内容") }
@@ -138,6 +138,11 @@ class HomeMoreSectionsScreenshotTest {
         }
         compose.onNodeWithText("用车数据").assertExists()
         compose.onNodeWithText("我的").assertExists()
+
+        val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
+        val file = File(outputDir(), "home-more-rows-360dp.png")
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        println("[screenshot] home-more-rows-360dp.png ${bitmap.width}x${bitmap.height} -> ${file.absolutePath}")
     }
 
     @Test

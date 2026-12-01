@@ -57,9 +57,6 @@ class HomeViewModel(
      */
     private var sessionEpoch = 0L
 
-    /** 正在读操作密码/启动控车；同步占位，挡住两次点击同时穿过 [control] 的检查。 */
-    private var controlStarting = false
-
     /** 首页刷新代次：轮询/下拉/切车都会发起请求，只有最后发起的那次结果能写 UI。 */
     private var loadToken = 0L
 
@@ -108,7 +105,6 @@ class HomeViewModel(
     private fun resetAfterSignOut() {
         sessionEpoch++
         loadToken++
-        controlStarting = false
         pollJob?.cancel()
         pollJob = null
         seedJob?.cancel()
@@ -164,7 +160,7 @@ class HomeViewModel(
      * 与小组件/磁贴用的是同一套规则。
      */
     private fun control(command: ControlCommand) {
-        if (signedOut || controlStarting) return
+        if (signedOut || _state.value.startingCommand != null) return
         if (_state.value.vehicle == null) return
         if (_state.value.runningCommand != null || _state.value.pendingCommand != null) return
         // 上一条还在等裁决：可能已经下发成功，再点一次就是下发两遍。
@@ -184,7 +180,7 @@ class HomeViewModel(
             return
         }
         // 读密码是挂起操作：同步占位挡住第二次点击，避免两条协程各弹一次密码框、后一条覆盖前一条。
-        controlStarting = true
+        _state.update { it.copy(startingCommand = command.label) }
         val epoch = sessionEpoch
         viewModelScope.launch {
             try {
@@ -204,8 +200,8 @@ class HomeViewModel(
                 }
             } finally {
                 // 只有仍属于同一段会话时才释放；resetAfterSignOut 已经复位过，旧协程不能把
-                // 新会话刚刚占上的“启动中”抢回 false。
-                if (epoch == sessionEpoch) controlStarting = false
+                // 新会话刚刚占上的“启动中”抢回 null。
+                if (epoch == sessionEpoch) _state.update { it.copy(startingCommand = null) }
             }
         }
     }
@@ -216,8 +212,7 @@ class HomeViewModel(
         val command = _state.value.pendingCommand ?: return
         val clean = password.trim()
         if (clean.isBlank()) return
-        _state.update { it.copy(pendingCommand = null) }
-        controlStarting = true
+        _state.update { it.copy(pendingCommand = null, startingCommand = command.label) }
         val epoch = sessionEpoch
         viewModelScope.launch {
             try {
@@ -226,7 +221,7 @@ class HomeViewModel(
                 if (epoch != sessionEpoch) return@launch
                 send(command, clean, epoch)
             } finally {
-                if (epoch == sessionEpoch) controlStarting = false
+                if (epoch == sessionEpoch) _state.update { it.copy(startingCommand = null) }
             }
         }
     }
@@ -239,7 +234,7 @@ class HomeViewModel(
         if (epoch != sessionEpoch) return
         val target = _state.value.vehicle ?: return
         if (signedOut) return
-        _state.update { it.copy(runningCommand = command.label, controlMessage = null, controlFailed = false) }
+        _state.update { it.copy(runningCommand = command.label, startingCommand = null, controlMessage = null, controlFailed = false) }
         var outcome: ControlOutcome? = null
         try {
             outcome = useCases.executeControl.executeInline(target, command, password)

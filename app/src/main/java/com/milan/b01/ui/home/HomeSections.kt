@@ -5,7 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.milan.b01.data.ChargeState
@@ -24,7 +24,8 @@ internal fun HomeSections(
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
 ) {
-    var expandedSection by remember { mutableStateOf<String?>(null) }
+    // 配置变更（旋转/字体缩放）后保留当前展开项，避免用户刚展开的卡片被自动收起。
+    var expandedSection by rememberSaveable { mutableStateOf<String?>(null) }
     fun toggle(section: String) {
         expandedSection = if (expandedSection == section) null else section
     }
