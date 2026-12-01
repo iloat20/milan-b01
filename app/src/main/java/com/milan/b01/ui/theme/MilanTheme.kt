@@ -7,9 +7,12 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.milan.b01.R
 
 /**
  * MILAN 设计令牌：极简黑白灰。
@@ -89,6 +92,20 @@ object MilanSpacing {
     val section = 26.dp
 }
 
+/**
+ * 全应用字体：Google Sans Flex（SIL OFL 1.1，2025 年开放）。
+ *
+ * 这套字体只有拉丁/希腊/西里尔字形；中文由 Android 的字体回退链落到系统黑体，
+ * 因此英文、数字与标点走 Google Sans Flex，汉字保持系统 Noto Sans CJK。
+ */
+internal val MilanFontFamily = FontFamily(
+    Font(R.font.google_sans_flex_light, FontWeight.Light),
+    Font(R.font.google_sans_flex_regular, FontWeight.Normal),
+    Font(R.font.google_sans_flex_medium, FontWeight.Medium),
+    Font(R.font.google_sans_flex_semi_bold, FontWeight.SemiBold),
+    Font(R.font.google_sans_flex_bold, FontWeight.Bold),
+)
+
 private val MilanTypography = Typography(
     displayLarge = TextStyle(
         fontWeight = FontWeight.Light,
@@ -115,6 +132,30 @@ private val MilanTypography = Typography(
     labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp),
     labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.5.sp),
     labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.4.sp),
+).withFontFamily(MilanFontFamily)
+
+/**
+ * 把字体铺到 Typography 的全部 15 个角色。
+ *
+ * 只改当前显式定义的 11 个会漏掉 M3 组件自己取的 displaySmall / titleLarge 等角色，
+ * 那些文字会退回系统字体，看起来一半新一半旧。
+ */
+private fun Typography.withFontFamily(fontFamily: FontFamily): Typography = Typography(
+    displayLarge = displayLarge.copy(fontFamily = fontFamily),
+    displayMedium = displayMedium.copy(fontFamily = fontFamily),
+    displaySmall = displaySmall.copy(fontFamily = fontFamily),
+    headlineLarge = headlineLarge.copy(fontFamily = fontFamily),
+    headlineMedium = headlineMedium.copy(fontFamily = fontFamily),
+    headlineSmall = headlineSmall.copy(fontFamily = fontFamily),
+    titleLarge = titleLarge.copy(fontFamily = fontFamily),
+    titleMedium = titleMedium.copy(fontFamily = fontFamily),
+    titleSmall = titleSmall.copy(fontFamily = fontFamily),
+    bodyLarge = bodyLarge.copy(fontFamily = fontFamily),
+    bodyMedium = bodyMedium.copy(fontFamily = fontFamily),
+    bodySmall = bodySmall.copy(fontFamily = fontFamily),
+    labelLarge = labelLarge.copy(fontFamily = fontFamily),
+    labelMedium = labelMedium.copy(fontFamily = fontFamily),
+    labelSmall = labelSmall.copy(fontFamily = fontFamily),
 )
 
 private val MilanColors = darkColorScheme(
