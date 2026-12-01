@@ -19,13 +19,14 @@ import com.milan.b01.ui.theme.MilanText
  * 空调、充电、车、哨兵、位置来自参考截图；车窗、后备箱、轮圈是按同一套
  * 实心几何补画的，避免卡内 14dp 继续混线稿。
  */
-private fun cardSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
+internal fun cardSurfaceImageRes(kind: MilanIconKind): Int? = when (kind) {
     MilanIconKind.Lock -> R.drawable.ic_tesla_lock
     MilanIconKind.Unlock -> R.drawable.ic_tesla_unlock
     MilanIconKind.Snowflake -> R.drawable.ic_tesla_climate
     MilanIconKind.Bolt -> R.drawable.ic_tesla_bolt
     MilanIconKind.Car -> R.drawable.ic_tesla_car
     MilanIconKind.Chart -> R.drawable.ic_tesla_chart
+    MilanIconKind.Data -> R.drawable.ic_tesla_trend
     MilanIconKind.Person -> R.drawable.ic_tesla_person
     MilanIconKind.Location -> R.drawable.ic_tesla_arrow
     MilanIconKind.Shield -> R.drawable.ic_tesla_sentry

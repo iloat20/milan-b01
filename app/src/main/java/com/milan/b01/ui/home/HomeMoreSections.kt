@@ -72,7 +72,7 @@ internal fun HomeMoreSections(
 
     Column(modifier = Modifier.fillMaxWidth()) {
         HomeSectionRow(
-            icon = MilanIconKind.Chart,
+            icon = MilanIconKind.Data,
             title = "用车数据",
             subtitle = dataSubtitle(dataState),
             expanded = expanded == "data",

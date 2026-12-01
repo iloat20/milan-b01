@@ -119,7 +119,7 @@ class HomeMoreSectionsScreenshotTest {
                 ) {
                     Column {
                         HomeSectionRow(
-                            icon = com.milan.b01.ui.icons.MilanIconKind.Chart,
+                            icon = com.milan.b01.ui.icons.MilanIconKind.Data,
                             title = "用车数据",
                             subtitle = "13.2 kWh/100km · 今日 12 km · 更新 10 分钟前",
                             expanded = false,

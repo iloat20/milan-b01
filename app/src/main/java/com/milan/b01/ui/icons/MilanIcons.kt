@@ -50,6 +50,7 @@ enum class MilanIconKind {
     Defrost,
     Bolt,
     Chart,
+    Data,
     Person,
     Refresh,
     Thermo,
@@ -346,6 +347,16 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
             box(0.19f, 0.52f, 0.15f, 0.30f, 0.075f)
             box(0.42f, 0.28f, 0.15f, 0.54f, 0.075f)
             box(0.65f, 0.42f, 0.15f, 0.40f, 0.075f)
+        }
+
+        MilanIconKind.Data -> {
+            // 折线趋势：和“车辆状态”的三根柱状图区分开，19dp 下仍能看出上升折线。
+            path {
+                moveTo(0.16f * w, 0.78f * h)
+                lineTo(0.38f * w, 0.52f * h)
+                lineTo(0.58f * w, 0.62f * h)
+                lineTo(0.84f * w, 0.26f * h)
+            }
         }
 
         MilanIconKind.Person -> {
