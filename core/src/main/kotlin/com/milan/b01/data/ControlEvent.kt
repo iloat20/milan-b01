@@ -12,6 +12,9 @@ enum class ControlEnergyKind {
             commandType.contains("空调") ||
                 commandType.contains("降温") ||
                 commandType.contains("升温") ||
+                // 前挡除霜/换气除味也走热管理，不能落 OTHER 被能耗统计漏掉。
+                commandType.contains("前挡除霜") ||
+                commandType.contains("换气除味") ||
                 // “车窗通风”只是开窗，不是空调；只有“极速通风”才属于热管理。
                 commandType.contains("极速通风") -> CLIMATE
 

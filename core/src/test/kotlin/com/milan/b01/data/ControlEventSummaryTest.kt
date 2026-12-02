@@ -72,4 +72,20 @@ class ControlEventSummaryTest {
         assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("极速通风"))
         assertEquals(ControlEnergyKind.OTHER, ControlEnergyKind.of("车窗通风"))
     }
+
+    @Test
+    fun `defrost and air purge are climate not other`() {
+        val summary = summarizeControlEvents(
+            listOf(
+                event(1, "前挡除霜", ControlEventOutcome.CONFIRMED, 1_000L),
+                event(2, "换气除味", ControlEventOutcome.UNCONFIRMED, 2_000L),
+            ),
+        )
+
+        assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("前挡除霜"))
+        assertEquals(ControlEnergyKind.CLIMATE, ControlEnergyKind.of("换气除味"))
+        assertEquals(1, summary.climateConfirmed)
+        assertEquals(1, summary.climateUnconfirmed)
+        assertEquals(2, summary.climateTotal)
+    }
 }

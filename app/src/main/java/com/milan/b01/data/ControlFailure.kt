@@ -62,7 +62,16 @@ data class ControlFailure(
     val detail: String? = null,
     val retryable: Boolean = kind.retryable,
     val needsPassword: Boolean = kind.needsPassword,
-)
+) {
+    companion object {
+        /** 发送前就耗尽预算：请求没有产生，按“确定没下发”处理，允许用户直接重试。 */
+        fun notDeliveredTimeout(label: String) = ControlFailure(
+            kind = ControlFailureKind.NOT_DELIVERED,
+            userMessage = "「$label」尚未发出：等待发送超时，请检查网络后重试。",
+            detail = "control timeout before send",
+        )
+    }
+}
 
 /**
  * 把原始异常收敛成 [ControlFailure]。

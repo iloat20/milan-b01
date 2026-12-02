@@ -13,6 +13,7 @@ import com.milan.b01.data.ServerChargeKind
 import com.milan.b01.data.ServerChargeSession
 import com.milan.b01.domain.EnergyReportResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -189,6 +190,8 @@ class EnergyReportResultMappingTest {
             vin = "VIN-A",
             report = EnergyReport(totalMileageKm = 6120.0),
             stats = DataStats(rangeSessions = listOf(session(1))),
+            rawFieldsVisible = true,
+            loadedAtMs = 123L,
         )
         val next = result(
             vin = "VIN-B",
@@ -203,6 +206,9 @@ class EnergyReportResultMappingTest {
         // 换车后的空状态不能标成“上次成功的旧报表”。
         assertEquals(false, next.reportStale)
         assertEquals("VIN-B", next.vin)
+        // 换车不能把上一台车的“展开原始字段/已加载时间”带过去。
+        assertFalse(next.rawFieldsVisible)
+        assertEquals(0L, next.loadedAtMs)
     }
 
     @Test

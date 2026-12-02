@@ -407,6 +407,26 @@ class ControlQueueTest {
     }
 
     @Test
+    fun `clock rollback does not resurrect old pending rows`() = runBlocking {
+        // 墙钟从 5000 回拨到 1000：入队/开始时间都落在“未来”。
+        val pending = queue.enqueue(UNLOCK, VIN, nowMs = 5_000L)
+        val uncertain = queue.enqueue(LOCK, VIN, nowMs = 5_100L)
+        queue.markRunning(uncertain, nowMs = 5_100L)
+        queue.markUncertain(uncertain)
+
+        val row = queue.find(pending)!!
+        assertTrue(queue.isExpired(row, nowMs = CLOCK))
+        assertFalse("未来入队的行不能再被 claim", queue.markRunning(pending, nowMs = CLOCK))
+        assertTrue(queue.pendingForReplay(VIN, nowMs = CLOCK).isEmpty())
+        assertEquals(0, queue.activeCount(VIN, nowMs = CLOCK))
+        assertEquals("未来开始的 UNCERTAIN 不能继续挡控车", 0, queue.inFlightCount(VIN, nowMs = CLOCK))
+
+        // 这类行既不可 claim，也不能永远占表：expirePending 必须把它收口。
+        assertEquals(1, queue.expirePending(VIN, nowMs = CLOCK))
+        assertEquals(ControlQueueStatus.EXPIRED, queue.status(pending))
+    }
+
+    @Test
     fun `stale unresolved rows stop blocking after the active window`() = runBlocking {
         val id = queue.enqueue(LOCK, VIN, nowMs = 1L)
         queue.markRunning(id, nowMs = 2L)

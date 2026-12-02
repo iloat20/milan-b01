@@ -91,9 +91,15 @@ class ControlQueue(
 
     suspend fun status(id: Long): String? = find(id)?.status
 
-    /** 只有尚未 claim 的 PENDING 行才会过期；RUNNING 可能已经下发，不能按 TTL 取消。 */
+    /**
+     * 只有尚未 claim 的 PENDING 行才会过期；RUNNING 可能已经下发，不能按 TTL 取消。
+     *
+     * 墙钟回拨后 `nowMs < createdAt`：这行在“未来”入队，按正常 TTL 永远不会过期，
+     * 却也不该再被 claim，因此立即视为过期，交给 [expirePending] 收口。
+     */
     fun isExpired(row: PendingControlCommand, nowMs: Long = System.currentTimeMillis()): Boolean =
-        row.status == ControlQueueStatus.PENDING && row.expiresAtMs <= nowMs
+        row.status == ControlQueueStatus.PENDING &&
+            (nowMs < row.createdAt || row.expiresAtMs <= nowMs)
 
     /**
      * 把单条已过期的 PENDING 行转 EXPIRED。
@@ -145,10 +151,11 @@ class ControlQueue(
      *
      * 与 `FAILED` 的区别只有一个字，但对用户是两件事：FAILED 是"确定没成，可以立刻重试"，
      * UNCERTAIN 是"可能已经成了，重试会下发两次"。门锁/后备箱这类动作重两次就是事故。
+     *
+     * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
-    suspend fun markUncertain(id: Long) {
-        if (id > 0) dao.setStatus(id, ControlQueueStatus.UNCERTAIN)
-    }
+    suspend fun markUncertain(id: Long): Boolean =
+        if (id > 0) dao.setStatusIfActive(id, ControlQueueStatus.UNCERTAIN) > 0 else false
 
     /** 待裁决的行（按车架号过滤，按入队顺序）。 */
     suspend fun uncertain(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
@@ -162,10 +169,11 @@ class ControlQueue(
      * 与 `UNCERTAIN` 的区别是"确定发出过"：UNCERTAIN 是根本不知道发没发出去，
      * SENT_UNCONFIRMED 是平台已经收下（或至少请求已送达），只是车端没回执行结果。
      * 两者都不进重放集合——都可能已经执行，补发就是第二次下发。
+     *
+     * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
-    suspend fun markSentUnconfirmed(id: Long) {
-        if (id > 0) dao.setStatus(id, ControlQueueStatus.SENT_UNCONFIRMED)
-    }
+    suspend fun markSentUnconfirmed(id: Long): Boolean =
+        if (id > 0) dao.setStatusIfActive(id, ControlQueueStatus.SENT_UNCONFIRMED) > 0 else false
 
     /** 全部待裁决的行：UNCERTAIN + SENT_UNCONFIRMED（按车架号过滤）。 */
     suspend fun awaitingAdjudication(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
@@ -250,7 +258,7 @@ class ControlQueue(
     suspend fun inFlightCount(
         vin: String,
         nowMs: Long = System.currentTimeMillis(),
-    ): Int = dao.inFlightCount(vin, unresolvedCutoff(nowMs))
+    ): Int = dao.inFlightCount(vin, nowMs, unresolvedCutoff(nowMs))
 
     private fun unresolvedCutoff(nowMs: Long): Long = nowMs - UNRESOLVED_ACTIVE_WINDOW_MS
 
@@ -285,9 +293,6 @@ class ControlQueue(
     companion object {
         /** 单条指令最多补发 3 次。再多也没有意义：多半是密码失效或车端离线。 */
         const val MAX_RETRY = 3
-
-        /** 单轮重放上限的默认值：**默认只放一条**，其余保持 PENDING（见 `pendingForReplay`）。 */
-        const val MAX_REPLAY_PER_RUN = 1
 
         /** 一轮最多裁决 20 条：裁决要读遥测，条数与取数成本无关，纯粹是为了不长时间占着 Worker。 */
         const val MAX_ADJUDICATE_PER_RUN = 20

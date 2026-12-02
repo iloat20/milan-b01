@@ -48,11 +48,7 @@ data class EnergyReportResult(
     val localError: String? = null,
     val remoteError: String? = null,
     val noVehicleSelected: Boolean = false,
-) {
-    /** 本地统计是否可用（决定界面是否还画本地卡片）。 */
-    val hasLocalData: Boolean
-        get() = snapshot != null
-}
+)
 
 /**
  * 数据页的唯一取数入口：读 Session → 本地快照 → 远程能耗。

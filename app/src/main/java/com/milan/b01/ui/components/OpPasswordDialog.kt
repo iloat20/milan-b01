@@ -45,6 +45,7 @@ fun OpPasswordDialog(
     onConfirm: (String) -> Unit,
     modifier: Modifier = Modifier,
     onClear: (() -> Unit)? = null,
+    error: String? = null,
 ) {
     val state = rememberTextFieldState()
     val text = state.text.toString()
@@ -62,6 +63,10 @@ fun OpPasswordDialog(
         text = {
             Column {
                 Text(hint, style = MaterialTheme.typography.bodySmall, color = MilanSecondary)
+                if (error != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(error, style = MaterialTheme.typography.bodySmall, color = MilanError)
+                }
                 Spacer(Modifier.height(14.dp))
                 OutlinedSecureTextField(
                     state = state,

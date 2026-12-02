@@ -113,6 +113,28 @@ class ControlCompletionUseCaseTest {
         assertNull(StatusMirror.activeEffect(context, VIN))
     }
 
+    @Test
+    fun `late cancellation cannot rewrite a confirmed terminal row`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+        // Worker 已拿到网关确认并落 SUCCEEDED；此时外层 CancellationException 才到达。
+        queue.markFinished(id, ControlQueueStatus.SUCCEEDED)
+
+        completion.handleCancellation(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            issuedAtMs = 1L,
+            allowed = true,
+        )
+
+        // 条件 UPDATE 必须拒绝从终态迁入 UNCERTAIN；否则事件账本也会被改成
+        // UNCONFIRMED，用户看到“可能没执行”，实际平台已确认成功。
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.find(id)?.status)
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+        assertNull(StatusMirror.peek(context)?.controlMessage)
+    }
+
     /** 写入一帧"正在执行"的展示状态，并返回队列行 id。 */
     private suspend fun startInFlight(command: ControlCommand): Long {
         StatusMirror.write(context, StatusSnapshot(vin = VIN, locked = true))

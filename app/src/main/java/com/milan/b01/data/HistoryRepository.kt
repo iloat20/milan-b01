@@ -77,6 +77,9 @@ class HistoryRepository(private val context: Context) {
         if (last == null) return true
         val changed = last.charging != status.isCharging || abs(last.soc - soc) >= 1.0
         val interval = status.capturedAtMs - last.atMs
+        // 服务端时间回退/同一秒的乱序快照：不能用负区间做“节流”，否则充电开始/结束
+        // 这类状态翻转会被当成“距离上一条太近”丢掉。只有完全相同的快照才去重。
+        if (interval <= 0L) return changed
         val minInterval = if (status.isCharging) CHARGING_INTERVAL_MS else IDLE_INTERVAL_MS
         if (!changed && interval < minInterval) return false
         if (changed && interval < MIN_INTERVAL_MS) return false

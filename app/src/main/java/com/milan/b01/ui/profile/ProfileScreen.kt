@@ -46,7 +46,6 @@ import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.SectionHeader
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.util.ignoreFailure
 import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
@@ -54,6 +53,7 @@ import com.milan.b01.ui.theme.MilanSpacing
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.util.Locale
 import com.milan.b01.ui.theme.MilanText
@@ -107,6 +107,7 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
     var showAbout by remember { mutableStateOf(false) }
     var editingOpPassword by remember { mutableStateOf(false) }
     var hasOpPassword by remember { mutableStateOf(false) }
+    var opPasswordError by remember { mutableStateOf<String?>(null) }
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(opPasswordStore) {
@@ -296,20 +297,40 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
                 "控车（解锁、空调等）都需要它，密码会加密后保存在本机。"
             },
             hasPassword = hasOpPassword,
-            onDismiss = { editingOpPassword = false },
+            error = opPasswordError,
+            onDismiss = {
+                editingOpPassword = false
+                opPasswordError = null
+            },
             onConfirm = { value ->
                 scope.launch {
-                    ignoreFailure { opPasswordStore.save(value) }
-                    hasOpPassword = opPasswordStore.get()?.isNotBlank() == true
+                    try {
+                        opPasswordStore.save(value)
+                        hasOpPassword = opPasswordStore.get()?.isNotBlank() == true
+                        opPasswordError = null
+                        editingOpPassword = false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // 保存失败必须留在弹窗里给出可行动文案；此前 ignoreFailure
+                        // 会静默吞掉 Keystore/DataStore 写入失败，用户以为密码已生效。
+                        opPasswordError = "操作密码保存失败，请重试。"
+                    }
                 }
-                editingOpPassword = false
             },
             onClear = {
                 scope.launch {
-                    opPasswordStore.clear()
-                    hasOpPassword = false
+                    try {
+                        opPasswordStore.clear()
+                        hasOpPassword = false
+                        opPasswordError = null
+                        editingOpPassword = false
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        opPasswordError = "操作密码清除失败，请重试。"
+                    }
                 }
-                editingOpPassword = false
             },
         )
     }

@@ -18,6 +18,10 @@ internal class EnergyApi(private val core: AuthCore) {
      * 与 [energyDetail] 是同一个接口，区别只在时间单位与业务参数名：
      * 这个接口用 `vin` + 毫秒 `begintime/endtime`，返回 `data.detail[]`（每天里程）与
      * `data.totalmileage`、`data.totalEnergy`、`data.deliveryDays`。
+     *
+     * 注意：`vin` 仍放在 GET query 里是当前服务端契约，客户端不能安全改成 POST；
+     * 客户端自身不记录完整 URL，但代理/服务端访问日志仍可能留下 VIN，需服务端支持
+     * POST 或日志脱敏后才能消除。这是已知风险，不要在本地日志里补打 URL。
      */
     fun recentMileageEnergy(
         old: OldAuth,

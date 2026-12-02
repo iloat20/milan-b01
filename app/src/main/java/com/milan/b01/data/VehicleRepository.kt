@@ -18,6 +18,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 车辆与车况读取。
@@ -195,10 +196,17 @@ class VehicleRepository(
     ): List<ServerChargeSession> {
         val creds = refreshIfNeeded(credentials())
         val window = ChargeHistoryWindow.of(nowMs, days)
-        val all = withTimeout(CHARGE_TOTAL_TIMEOUT_MS) {
-            attempt(creds) { c ->
-                fetchChargePages(c, vin, carType, window, center(c, vin, carType))
+        val all = try {
+            withTimeout(CHARGE_TOTAL_TIMEOUT_MS) {
+                attempt(creds) { c ->
+                    fetchChargePages(c, vin, carType, window, center(c, vin, carType))
+                }
             }
+        } catch (e: TimeoutCancellationException) {
+            // 这是“数据源超时”，不是用户取消。必须转成普通失败，让
+            // RefreshEnergyReportUseCase 把 chargeHistoryError 落进结果；
+            // 直接向上抛 CancellationException 会被 DataViewModel 当成页面已销毁。
+            throw ApiException("充电历史加载超时，请稍后重试", stage = "charge_history")
         }
         return all.distinctBy { it.startMs to it.endMs }.sortedByDescending { it.startMs }
     }
@@ -242,8 +250,9 @@ class VehicleRepository(
     /**
      * 下发控车指令并等待服务端执行确认。
      *
-     * 轮询节奏对齐 leapauto ControlResultPollingPolicy：
-     * 首次等待 500ms，之后每 500ms 一次，最长约 24s。
+     * 轮询节奏对齐 leapauto ControlResultPollingPolicy 的“短窗口”实现：
+     * 首次等待 300ms，之后每 500ms 一次，共 8 次，约 3.8s（未计每轮 HTTP 耗时）。
+     * 这是产品决策：控车按钮的“执行中”不能长时间占着，晚到的执行证据由遥测裁决补足。
      *
      * 返回值必须区分"确认执行"和"已发出但未确认"：后者是一条**正常返回**，
      * 不是异常，但也绝不是成功。以前两者都是一句 String，调用方只能一律写 SUCCEEDED。
@@ -257,22 +266,31 @@ class VehicleRepository(
         command: ControlCommand,
         opPassword: String,
         preState: String? = null,
-    ): ControlReceipt =
-        try {
+    ): ControlReceipt {
+        // 90s 预算覆盖了凭证续期、region 解析、HTTP 发送与轮询。只有真正调用
+        // api.sendControl 之后超时，才允许落“已发出但未确认”；发送前超时必须报
+        // NOT_DELIVERED，否则会把“根本没发出去”显示成“可能已执行”，且不给重试入口。
+        val sendStarted = AtomicBoolean(false)
+        return try {
             withTimeout(CONTROL_TOTAL_TIMEOUT_MS) {
-                dispatchControl(vin, carType, command, opPassword, preState)
+                dispatchControl(vin, carType, command, opPassword, preState) { sendStarted.set(true) }
             }
         } catch (e: TimeoutCancellationException) {
-            // 总预算耗尽：可能已经发出，只是没等到回执；不要抛出让上层当失败重试。
-            ControlReceipt.AcceptedUnconfirmed(
-                msgId = null,
-                reason = UnconfirmedReason.NO_CONFIRMATION,
-            )
+            if (!sendStarted.get()) {
+                ControlReceipt.Failed(ControlFailure.notDeliveredTimeout(command.label))
+            } else {
+                // 已经发出，只是没等到回执；不要抛出让上层当失败重试。
+                ControlReceipt.AcceptedUnconfirmed(
+                    msgId = null,
+                    reason = UnconfirmedReason.NO_CONFIRMATION,
+                )
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             ControlReceipt.Failed(ControlFailureClassifier.classify(e, command.label))
         }
+    }
 
     private suspend fun dispatchControl(
         vin: String,
@@ -280,11 +298,14 @@ class VehicleRepository(
         command: ControlCommand,
         opPassword: String,
         preState: String?,
+        onSendStarted: () -> Unit,
     ): ControlReceipt {
         val issuedAtMs = System.currentTimeMillis()
         val creds = refreshIfNeeded(credentials())
         val region = region(creds, vin, carType)
         val msgId = attempt(creds, retryOnSoftAuthFailure = false) { c ->
+            // 标记必须紧贴 api.sendControl：前面的凭证/region 失败都还没有产生网络下发。
+            onSendStarted()
             api.sendControl(
                 old = c.old,
                 gateway = c.gateway,
@@ -414,6 +435,12 @@ class VehicleRepository(
         if (latest != null && latest.accountId != creds.stored.accountId) {
             // 续期锁等待期间已经换号：不能拿新账号的 token 去重试旧账号请求。
             // 返回旧凭证让这次请求按失败收场，由上层按会话代次丢弃结果。
+            return@withLock creds
+        }
+        if (latest != null && latest.sessionEpoch != creds.stored.sessionEpoch) {
+            // 同账号重新登录也会换 accessToken/epoch。旧请求在 401 后如果借用新会话
+            // 的 token 重发，服务端会把它当成新会话的一次合法控车——这正是跨会话重放。
+            // 必须让旧请求拿着旧凭证失败，不能“续命”。
             return@withLock creds
         }
         if (latest != null && latest.accessToken.isNotBlank() &&

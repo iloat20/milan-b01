@@ -7,6 +7,8 @@ import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.HttpTransport
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
@@ -19,6 +21,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import java.util.Base64
+import java.util.concurrent.TimeUnit
 
 /**
  * 网关 token 续期的回归测试。
@@ -68,6 +71,41 @@ class VehicleRepositoryAuthTest {
             assertEquals(VIN, status.vin)
             // 新 token 也要落盘，下一次冷启动才能直接用。
             assertEquals(NEW_TOKEN, session.session.first()?.accessToken)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun `relogin during 401 retry does not replay old request with new token`() = runBlocking {
+        val server = MockWebServer()
+        // 第一个 401 延迟返回，给“同账号重新登录”留出插队窗口。
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(401)
+                .setBody("""{"result":401}""")
+                .setBodyDelay(1, TimeUnit.SECONDS),
+        )
+        server.enqueue(MockResponse().setResponseCode(401).setBody("""{"result":401}"""))
+        server.start()
+        try {
+            val session = SessionRepository(ApplicationProvider.getApplicationContext(), PlainCipher)
+            session.save(PHONE, oldAuth(), gatewayAuth())
+            session.updateAppRegion(VIN, "https://appregion.leapmotor.com")
+            val repository = VehicleRepository(session, apiPointingAt(server))
+
+            val request = async { runCatching { repository.loadStatus(VIN, CAR_TYPE) }.exceptionOrNull() }
+            delay(400)
+            // 同账号重新登录：epoch 递增，accessToken 换新；旧请求还在等 401。
+            session.save(PHONE, oldAuth(), gatewayAuth(accessToken = NEW_TOKEN))
+
+            val error = request.await()
+            assertTrue(error is ApiException)
+            server.takeRequest()
+            val retried = server.takeRequest()
+            // 关键：旧请求不能借新会话的 token 重发，否则就是跨会话重放。
+            assertEquals(OLD_TOKEN, retried.getHeader("token"))
+            assertEquals(2, server.requestCount)
         } finally {
             server.shutdown()
         }
@@ -233,9 +271,12 @@ class VehicleRepositoryAuthTest {
         tokenObtainedAtMs = 0,
     )
 
-    private fun gatewayAuth(expiresAtMs: Long = 0) = GatewayAuth(
+    private fun gatewayAuth(
+        expiresAtMs: Long = 0,
+        accessToken: String = OLD_TOKEN,
+    ) = GatewayAuth(
         accountId = ACCOUNT_ID,
-        accessToken = OLD_TOKEN,
+        accessToken = accessToken,
         refreshToken = "refresh-old",
         signKey = ByteArray(32),
         expiresAtMs = expiresAtMs,

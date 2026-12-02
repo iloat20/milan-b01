@@ -94,9 +94,15 @@ class ControlCompletionUseCase(
         issuedAtMs: Long,
         allowed: Boolean,
     ) {
-        queue.markUncertain(pendingId)
+        val moved = queue.markUncertain(pendingId)
         if (!allowed) {
             abandonMirror(vehicleId)
+            return
+        }
+        if (!moved) {
+            // 行已经落终态（成功/失败/过期）：不能再写 UNCONFIRMED，否则事件账本会把
+            // 已确认的执行翻成“未知”。镜像仍需撤掉，避免首页残留执行中。
+            finish(null, vehicleId)
             return
         }
         events?.recordBestEffort(
@@ -150,8 +156,12 @@ class ControlCompletionUseCase(
         if (command.momentary) {
             return sentWithoutProof(pendingId, vehicleId, label, issuedAtMs, allowed)
         }
-        queue.markSentUnconfirmed(pendingId)
-        if (allowed) {
+        val moved = queue.markSentUnconfirmed(pendingId)
+        if (!allowed) {
+            abandonMirror(vehicleId)
+            return ControlCompletionResult.Unconfirmed(reason)
+        }
+        if (moved) {
             events?.recordBestEffort(
                 pendingId,
                 vehicleId,
@@ -160,12 +170,10 @@ class ControlCompletionUseCase(
                 atMs = issuedAtMs,
             )
             ignoreFailure { mirror.markSentUnconfirmed(label, reason, vehicleId) }
-            // markSentUnconfirmed 清掉 pending 相位；再 finish 一次清结果文案并刷桌面，
-            // 与 Worker 原来的收尾一致，不让首页残留“执行中”。
-            finish(null, vehicleId)
-        } else {
-            abandonMirror(vehicleId)
         }
+        // 无论是否真正迁入，都要清掉 pending 相位并刷桌面；已落终态的行不能被
+        // UNCONFIRMED 回写，但首页也不能残留“执行中”。
+        finish(null, vehicleId)
         return ControlCompletionResult.Unconfirmed(reason)
     }
 

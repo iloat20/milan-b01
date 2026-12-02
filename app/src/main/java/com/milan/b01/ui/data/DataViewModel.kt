@@ -169,7 +169,7 @@ internal fun EnergyReportResult.toUiState(
     val nextControlSummary = local?.controlEvents?.let(::summarizeControlEvents)
         ?: carry.controlSummary
     val staleReport = report == null && carry.report != null
-    return previous.copy(
+    return carry.copy(
         isLoading = false,
         vin = vin,
         windowDays = rangeDays,
@@ -372,7 +372,14 @@ class DataViewModel internal constructor(
                 ).copy(
                     // 只有成功取到远程报表才推进“已加载”时间；失败时保留旧值，
                     // 否则下一次进入页面会以为数据还新鲜，24 小时内不再重试。
-                    loadedAtMs = if (remoteSucceeded) System.currentTimeMillis() else current.loadedAtMs,
+                    // 换车后失败不能沿用上一台车的 loadedAtMs，否则新车的首次加载会被跳过。
+                    loadedAtMs = if (remoteSucceeded) {
+                        System.currentTimeMillis()
+                    } else if (current.vin == result.vin) {
+                        current.loadedAtMs
+                    } else {
+                        0L
+                    },
                 )
             }
         }

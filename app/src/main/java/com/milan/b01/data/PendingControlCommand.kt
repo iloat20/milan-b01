@@ -41,9 +41,6 @@ object ControlQueueStatus {
     const val EXPIRED = "EXPIRED"
 
     val TERMINAL = listOf(SUCCEEDED, EXECUTED, FAILED, CANCELLED, UNVERIFIED, EXPIRED)
-
-    /** 还没有结论的行（界面据此判断"有指令在途/待裁决"）。 */
-    val ACTIVE = listOf(PENDING, RUNNING, UNCERTAIN, SENT_UNCONFIRMED)
 }
 
 /**
@@ -112,9 +109,16 @@ interface PendingControlCommandDao {
     @Insert
     suspend fun insert(command: PendingControlCommand): Long
 
-    /** 状态流转：Worker 真正开始执行时 RUNNING，结束时写终态。 */
-    @Query("UPDATE pending_control SET status = :status WHERE id = :id")
-    suspend fun setStatus(id: Long, status: String)
+    /**
+     * 状态流转：只允许从 PENDING/RUNNING 迁入。
+     *
+     * 终态行不能再被迟到的取消/未确认路径改写：一旦 `SUCCEEDED/EXECUTED/FAILED/UNVERIFIED`
+     * 已经写入，`markUncertain` 只能返回 0，不能把“执行成功”翻成“结果未知”。
+     */
+    @Query(
+        "UPDATE pending_control SET status = :status WHERE id = :id AND status IN ('PENDING','RUNNING')",
+    )
+    suspend fun setStatusIfActive(id: Long, status: String): Int
 
     /**
      * 写终态，但不覆盖已经被别的路径关掉的行。
@@ -139,7 +143,10 @@ interface PendingControlCommandDao {
         "UPDATE pending_control SET status = :status, startedAtMs = :startedAtMs, " +
             "preState = COALESCE(:preState, preState), " +
             "preStateSource = COALESCE(:preStateSource, preStateSource) " +
-            "WHERE id = :id AND status = 'PENDING' AND expiresAtMs > :nowMs",
+            "WHERE id = :id AND status = 'PENDING' AND expiresAtMs > :nowMs " +
+            // 墙钟回拨后，入队时间会“晚于现在”；这种行不能再被 claim，否则一小时前的
+            // 解锁指令会在时钟追回前重新下发。createdAt 正常时恒 <= now。
+            "AND createdAt <= :nowMs",
     )
     suspend fun setStarted(
         id: Long,
@@ -212,13 +219,14 @@ interface PendingControlCommandDao {
 
     @Query(
         "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
-            "AND retryCount >= :maxRetry AND expiresAtMs > :nowMs ORDER BY createdAt ASC",
+            "AND retryCount >= :maxRetry AND expiresAtMs > :nowMs AND createdAt <= :nowMs " +
+            "ORDER BY createdAt ASC",
     )
     suspend fun exhaustedPending(vin: String, maxRetry: Int, nowMs: Long): List<PendingControlCommand>
 
     @Query(
         "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
-            "AND retryCount < :maxRetry AND expiresAtMs > :nowMs " +
+            "AND retryCount < :maxRetry AND expiresAtMs > :nowMs AND createdAt <= :nowMs " +
             "ORDER BY createdAt ASC LIMIT :limit",
     )
     suspend fun pendingForReplay(vin: String, maxRetry: Int, limit: Int, nowMs: Long): List<PendingControlCommand>
@@ -227,8 +235,9 @@ interface PendingControlCommandDao {
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
             "AND (status = 'RUNNING' " +
             "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs) " +
-            "OR (status = 'PENDING' AND expiresAtMs > :nowMs))",
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
+            "AND COALESCE(startedAtMs, createdAt) <= :nowMs) " +
+            "OR (status = 'PENDING' AND expiresAtMs > :nowMs AND createdAt <= :nowMs))",
     )
     suspend fun activeCount(vin: String, nowMs: Long, unresolvedCutoffMs: Long): Int
 
@@ -242,8 +251,9 @@ interface PendingControlCommandDao {
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND id != :id " +
             "AND (status = 'RUNNING' " +
             "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs) " +
-            "OR (status = 'PENDING' AND expiresAtMs > :nowMs)) " +
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
+            "AND COALESCE(startedAtMs, createdAt) <= :nowMs) " +
+            "OR (status = 'PENDING' AND expiresAtMs > :nowMs AND createdAt <= :nowMs)) " +
             "AND (createdAt < :createdAt OR (createdAt = :createdAt AND id < :id))",
     )
     suspend fun earlierActiveCount(
@@ -256,21 +266,28 @@ interface PendingControlCommandDao {
 
     @Query(
         "SELECT * FROM pending_control WHERE vehicleId = :vin AND status = 'PENDING' " +
-            "AND expiresAtMs <= :nowMs ORDER BY createdAt ASC",
+            "AND (createdAt > :nowMs OR expiresAtMs <= :nowMs) ORDER BY createdAt ASC",
     )
     suspend fun expiredPending(vin: String, nowMs: Long): List<PendingControlCommand>
 
-    /** 只把仍为 PENDING 的行转 EXPIRED；已被 Worker claim 的 RUNNING 行不能在这里改。 */
-    @Query("UPDATE pending_control SET status = 'EXPIRED' WHERE id = :id AND status = 'PENDING' AND expiresAtMs <= :nowMs")
+    /**
+     * 只把仍为 PENDING 的行转 EXPIRED；已被 Worker claim 的 RUNNING 行不能在这里改。
+     * `createdAt > :nowMs` 是墙钟回拨的保护：这种行既不可 claim，也不该无限期占表。
+     */
+    @Query(
+        "UPDATE pending_control SET status = 'EXPIRED' WHERE id = :id AND status = 'PENDING' " +
+            "AND (createdAt > :nowMs OR expiresAtMs <= :nowMs)",
+    )
     suspend fun expireIfPending(id: Long, nowMs: Long): Int
 
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
             "AND (status = 'RUNNING' " +
             "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs))",
+            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
+            "AND COALESCE(startedAtMs, createdAt) <= :nowMs))",
     )
-    suspend fun inFlightCount(vin: String, unresolvedCutoffMs: Long): Int
+    suspend fun inFlightCount(vin: String, nowMs: Long, unresolvedCutoffMs: Long): Int
 
     @Query("SELECT * FROM pending_control ORDER BY createdAt ASC")
     suspend fun all(): List<PendingControlCommand>

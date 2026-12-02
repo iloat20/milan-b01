@@ -130,7 +130,9 @@ object ControlAdjudication {
         preState: String? = null,
         preStateSource: String? = ControlPreStateSource.RAW,
     ): String? {
-        val expired = nowMs - issuedAtMs >= windowMs
+        // 墙钟回拨到 issuedAt 之前：这行不可能再靠“未来”的遥测裁决，立即按到期收口，
+        // 否则它会一直占着 activeCount，把后续控车全部挡死。
+        val expired = nowMs < issuedAtMs || nowMs - issuedAtMs >= windowMs
         // 没有服务端采集时间时，capturedAtMs 只是请求完成的本机墙钟；它天然晚于 issuedAt，
         // 却证明不了 payload 是下发之后采集的。这种快照不能参与因果裁决，只能继续等或到期收口。
         if (!status.hasServerCapturedAt) {
