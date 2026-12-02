@@ -111,8 +111,8 @@ object ChargeCycleBuilder {
      * 仍然可以从这条 charging 采样的里程表算到当前。基线取该段最后一条 charging
      * 采样（最接近充电结束），不是第一度采样。
      *
-     * 当前正在充电且之前没有已结束的充电段时，没有可用的“上次充电”基点，返回 null；
-     * 不把本次充电刚开始的 0 km 冒充成上次充电后的行驶里程。
+     * 当前正在充电且之前没有已结束的充电段时，没有“上次充电”的基点；
+     * 此时从本次充电起点给出 0 km，表示本次充电周期还没有产生行驶，而不是伪造旧周期。
      */
     private fun fallbackSinceCharge(
         ordered: List<SampleView>,
@@ -129,7 +129,23 @@ object ChargeCycleBuilder {
             else blockStarts.lastOrNull()
         // 一条 charging 采样都没有，或当前这次充电是本地唯一一段：
         // 还可能是“App 整夜没开、但 SOC 在驻车期间大幅上升”的充电，用 SOC 跳变再识别一次。
-        if (baseBlock == null) return inferredSinceCharge(ordered, endIndex, chargingNow)
+        if (baseBlock == null) {
+            val inferred = inferredSinceCharge(ordered, endIndex, chargingNow)
+            if (inferred != null) return inferred
+            // 当前正在充电、但本地没有上一段可用基线时，本次充电的起点就是此刻的
+            // 唯一事实：从它到现在还没行驶，显示 0 比显示 -- 更诚实，也让用户
+            // 知道采样已经生效。拔枪后若仍无上一段，才继续返回 null。
+            if (!chargingNow) return null
+            val start = ordered[endIndex]
+            return SinceCharge(
+                chargedAtMs = start.atMs,
+                distanceKm = 0.0,
+                socFrom = start.soc,
+                socTo = start.soc,
+                chargingNow = true,
+                sampledAtMs = start.atMs,
+            )
+        }
 
         var baseIndex = baseBlock
         while (baseIndex + 1 < endIndex && ordered[baseIndex + 1].charging) baseIndex++
@@ -141,6 +157,11 @@ object ChargeCycleBuilder {
             (endOdo - baseOdo).takeIf { it >= 0.0 }
         } else {
             null
+        }
+        // 有 charging 段但首尾恰好没报里程时，先试着用驻车 SOC 跳变找回基线；
+        // 找不到也要保留这个周期，distanceKm 用 null 交给界面显示占位符。
+        if (distanceKm == null) {
+            inferredSinceCharge(ordered, endIndex, chargingNow)?.let { return it }
         }
         return SinceCharge(
             chargedAtMs = base.atMs,

@@ -435,6 +435,8 @@ class HomeViewModel(
         }
         val epoch = sessionEpoch
         val token = ++loadToken
+        val wasCharging = _state.value.status?.isCharging
+        val wasOdometer = _state.value.status?.odometerKm
         val result = statusRefresh.execute(_state.value.vehicle)
         // 退出/切车/重登都可能发生在请求返回前：signedOut、代次、loadToken 任一不符，旧结果都不能写 UI。
         // 同一会话内 loadToken 还能挡住“下拉刷新比轮询晚返回”的覆盖。
@@ -448,6 +450,7 @@ class HomeViewModel(
             else -> consecutiveFailures = 0
         }
         _state.update { it.afterStatusResult(result, mirrorSnapshot) }
+        reloadSinceChargeIfNeeded(result, signedOut, wasCharging, wasOdometer, _state.value) { viewModelScope.launch { loadSinceCharge() } }
     }
 
     /** 进入页面读一次轮询间隔；之后只由 settings 流更新。 */

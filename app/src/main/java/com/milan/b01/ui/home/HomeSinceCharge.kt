@@ -2,6 +2,7 @@ package com.milan.b01.ui.home
 
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.LOCAL_RECORD_DAYS
+import com.milan.b01.domain.VehicleStatusResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -48,4 +49,23 @@ internal suspend fun MutableStateFlow<HomeUiState>.loadLocalSinceCharge(
             current.copy(sinceChargeKm = history.sinceCharge?.distanceKm)
         }
     }
+}
+
+/**
+ * 只在关键节点重读“自充电后”：本次车况已经落成采样后仍为空（首次读跑在落库前）、
+ * 充电状态刚翻转，或里程表已经动了。其余轮询不重复扫库。
+ */
+internal fun reloadSinceChargeIfNeeded(
+    result: VehicleStatusResult,
+    signedOut: Boolean,
+    wasCharging: Boolean?,
+    wasOdometer: Double?,
+    current: HomeUiState,
+    onReload: () -> Unit,
+) {
+    if (signedOut || result !is VehicleStatusResult.Loaded) return
+    val chargingChanged = wasCharging != current.status?.isCharging
+    val odometerMoved = wasOdometer != current.status?.odometerKm
+    if (!chargingChanged && !odometerMoved && current.sinceChargeKm != null) return
+    onReload()
 }

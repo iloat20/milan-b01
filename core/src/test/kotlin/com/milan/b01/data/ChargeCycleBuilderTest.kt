@@ -107,13 +107,36 @@ class ChargeCycleBuilderTest {
     }
 
     @Test
-    fun `当前充电且没有上一段充电时仍返回空`() {
+    fun `当前充电且没有上一段充电时以本次充电起点为 0 km 基线`() {
         val samples = listOf(
             sample(0, 50.0, 6000.0, charging = true),
             sample(60, 50.2, 6000.0, charging = true),
         )
 
-        assertNull(ChargeCycleBuilder.build(samples, nowMs = minutes(60)))
+        val since = ChargeCycleBuilder.build(samples, nowMs = minutes(60))
+
+        assertTrue(since!!.chargingNow)
+        assertEquals(0.0, since.distanceKm!!, 0.001)
+        assertEquals(50.0, since.socFrom, 0.001)
+        assertEquals(50.0, since.socTo, 0.001)
+        assertEquals(minutes(0), since.chargedAtMs)
+    }
+
+    @Test
+    fun `充电采样没有里程时仍能从驻车 SOC 跳变找回基线`() {
+        val samples = listOf(
+            sample(0, 30.0, 6000.0),
+            sample(60, 50.0, 6000.0),
+            sample(120, 50.0, null, charging = true),
+            sample(180, 52.0, null, charging = true),
+            sample(240, 48.0, 6030.0),
+        )
+
+        val since = ChargeCycleBuilder.build(samples, nowMs = minutes(240))
+
+        assertEquals(30.0, since!!.distanceKm!!, 0.001)
+        assertEquals(30.0, since.socFrom, 0.001)
+        assertEquals(48.0, since.socTo, 0.001)
     }
 
     @Test
