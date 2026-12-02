@@ -82,9 +82,6 @@ internal class HomeLoadGate {
     private var inFlight = false
     private var queuedShowIndicator: Boolean? = null
 
-    /** 是否已有请求在途。 */
-    val isInFlight: Boolean get() = inFlight
-
     /**
      * @return true 表示调用方现在就应该发请求；false 表示已折叠为“结束后再跑一次”。
      */

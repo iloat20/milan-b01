@@ -15,18 +15,9 @@ internal object HomeDensity {
     /** 卡片之间的间距。 */
     val gap = 8.dp
 
-    /** 分组标题上方的间距。 */
-    val section = 16.dp
-
     /** 卡片标题与内容之间的距离。 */
     val head = 10.dp
 
     /** 卡片内相邻两行的距离。 */
     val row = 6.dp
-
-    /** 状态格/胎压格的横向内边距。 */
-    val cellHorizontal = 10.dp
-
-    /** 状态格/胎压格的纵向内边距。 */
-    val cellVertical = 8.dp
 }

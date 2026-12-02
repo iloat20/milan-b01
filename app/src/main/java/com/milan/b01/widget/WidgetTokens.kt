@@ -1,7 +1,5 @@
 package com.milan.b01.widget
 
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.glance.unit.ColorProvider
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanBorder
@@ -10,8 +8,6 @@ import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
-import com.milan.b01.ui.theme.MilanSurface
-import com.milan.b01.ui.theme.MilanSurfacePressed
 import com.milan.b01.ui.theme.MilanTertiary
 
 /**
@@ -29,12 +25,6 @@ object WidgetTokens {
 
     /** 组件底色：与界面同一片纯黑。 */
     val background = ColorProvider(MilanBackground)
-
-    /** 胶囊/按钮底（原 `Chip`，0xFF17171A）。 */
-    val card = ColorProvider(MilanSurface)
-
-    /** 选中/激活态底（原 `ChipActive`，0xFF26262A）。 */
-    val cardActive = ColorProvider(MilanSurfacePressed)
 
     /** 电量条轨道（原 `Track`，0xFF242427）——比卡片亮一档，10dp 细条才在黑底上看得见。 */
     val track = ColorProvider(MilanBorder)
@@ -54,12 +44,6 @@ object WidgetTokens {
     /** 失败/告警（原 `Danger` 0xFFFF6B62，主题里是 0xFFFF453A）。 */
     val error = ColorProvider(MilanError)
 
-    /** 胶囊按钮与磁贴式圆角，与界面控件一致。 */
-    val radiusTile = MilanRadius.tile
-
     /** 小组件卡片圆角，与界面卡片一致。 */
     val radiusCard = MilanRadius.card
-
-    /** 电量条圆角（条高 10dp，半径取一半即完全圆头）。 */
-    val radiusBar = 5.dp
 }

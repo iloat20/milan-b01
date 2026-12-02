@@ -112,6 +112,9 @@ android {
     // AGP 9：resourceConfigurations 已弃用，语言过滤走 androidResources.localeFilters。
     androidResources {
         localeFilters += listOf("zh-rCN")
+        // OkHttp 的 PublicSuffixDatabase.list 只服务 HttpUrl.topDomain() 与 Cookie 域校验；
+        // 本项目不读 topDomain、也不用 OkHttp 的 CookieJar，排除后省 129 KB 原始 / 约 41 KB 压缩。
+        ignoreAssetsPatterns += "PublicSuffixDatabase.list"
     }
 
     buildFeatures {
@@ -186,7 +189,6 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
     implementation(libs.okhttp)
     implementation(libs.kotlinx.coroutines.android)
@@ -201,7 +203,6 @@ dependencies {
     // 数据页分段计时（TraceSectionMetric 依赖自定义 section 名）
     implementation(libs.androidx.tracing)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
     testImplementation(libs.junit)

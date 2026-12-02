@@ -98,6 +98,9 @@ object MilanSpacing {
  * 这套字体只有拉丁/希腊/西里尔字形，不含汉字；中文交给 Android 的系统字体回退，
  * 由设备按系统语言选用自带的系统中文字体（MiSans、OPPO Sans、Noto Sans CJK 等），
  * 因此英文、数字与标点走 Google Sans Flex，汉字始终是设备系统字体。
+ *
+ * 仓库里的 5 个 ttf 已由 `tools/subset_fonts.py` 裁到应用实际出现的字符（保留 `tnum`）；
+ * 改完 UI 文案后重跑该脚本再构建，避免新字符落到系统回退字体。
  */
 internal val MilanFontFamily = FontFamily(
     Font(R.font.google_sans_flex_light, FontWeight.Light),

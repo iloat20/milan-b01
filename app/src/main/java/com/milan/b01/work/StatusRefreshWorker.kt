@@ -55,7 +55,6 @@ class StatusRefreshWorker(
     companion object {
         private const val PERIODIC_NAME = "milan_status_periodic"
         private const val ONCE_NAME = "milan_status_once"
-        const val INTERVAL_MINUTES = 15L
 
         /**
          * 调度用的进程级作用域。
