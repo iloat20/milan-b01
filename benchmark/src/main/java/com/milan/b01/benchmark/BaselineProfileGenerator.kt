@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
  * Baseline Profile 生成器：两条关键用户旅程。
  *
  * 1. [coldStartToHome] —— 冷启动 → 会话恢复 → 首页车况就绪。
- * 2. [homeToDataTrend] —— 首页 → 数据页 → 能耗趋势，并滚动一次让图表与列表进入 profile。
+ * 2. [homeToDataCards] —— 首页 → 展开「用车数据」→ 滚动一次，让三张数据卡进入 profile。
  *
  * 前提（必须写清楚，否则会被误读成"跑不起来是代码坏了"）：
  * - 采集要**真机/模拟器**，root 或 API 33+ 均可；没有设备时插件会直接报
@@ -40,9 +40,9 @@ class BaselineProfileGenerator {
         device.waitForIdle()
     }
 
-    /** 旅程二：首页 → 数据页 → 能耗趋势（含一次列表滚动）。 */
+    /** 旅程二：首页 → 展开「用车数据」→ 滚动（含三张数据卡）。 */
     @Test
-    fun homeToDataTrend() = rule.collect(
+    fun homeToDataCards() = rule.collect(
         packageName = TARGET_PACKAGE,
         includeInStartupProfile = false,
     ) {
@@ -50,12 +50,12 @@ class BaselineProfileGenerator {
         startActivityAndWait()
         device.waitForIdle()
 
-        // 底部标签栏：车辆 / 数据 / 我的。Compose 的文本会进 UiAutomator 的节点属性。
-        device.findObject(By.text(TAB_DATA))?.click()
-        device.wait(Until.hasObject(By.textContains(TREND_TITLE)), TIMEOUT_MS)
+        // 首页折叠行：点开后组合综合能耗、近 7 天里程与车辆累计三张卡。
+        device.findObject(By.text(DATA_ROW))?.click()
+        device.wait(Until.hasObject(By.textContains(TOTAL_LABEL)), TIMEOUT_MS)
         device.waitForIdle()
 
-        // 一次上滑：让「每日里程 / 充电记录」这些列表卡片真正被组合与绘制。
+        // 一次上滑：让数据卡与下方折叠行真正被组合与绘制。
         val width = device.displayWidth
         val height = device.displayHeight
         device.swipe(width / 2, height * 3 / 4, width / 2, height / 4, SWIPE_STEPS)
@@ -64,8 +64,8 @@ class BaselineProfileGenerator {
 
     private companion object {
         const val TARGET_PACKAGE = "com.milan.b01"
-        const val TAB_DATA = "数据"
-        const val TREND_TITLE = "能耗趋势"
+        const val DATA_ROW = "用车数据"
+        const val TOTAL_LABEL = "车辆累计"
         const val TIMEOUT_MS = 5_000L
         const val SWIPE_STEPS = 20
     }

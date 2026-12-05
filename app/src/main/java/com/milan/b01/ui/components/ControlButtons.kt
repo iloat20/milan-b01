@@ -37,6 +37,9 @@ import com.milan.b01.ui.theme.MilanText
  *
  * 卡片里的空调/车身动作共用这一颗键：图标先被看见，文字只做解释；
  * 激活态用更深圆底，按下即执行，不再用一排同样重的文字方块。
+ *
+ * 0.4.59 起整组（圆 + 文字）一起缩放并带触觉：以前按下只有瞬间的 ripple，
+ * 手指离开后看不出"这一下已经被接住"。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -49,10 +52,21 @@ fun MilanCircleAction(
     active: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val pressSource = rememberPressSource()
+    val haptic = rememberControlHaptic()
     Column(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
-            .clickable(enabled = enabled && !busy, onClick = onClick)
+            .milanPressScale(pressSource, enabled = enabled && !busy)
+            .clickable(
+                enabled = enabled && !busy,
+                interactionSource = pressSource,
+                indication = null,
+                onClick = {
+                    haptic()
+                    onClick()
+                },
+            )
             .semantics {
                 role = Role.Button
                 contentDescription = if (busy) "$label，执行中" else label

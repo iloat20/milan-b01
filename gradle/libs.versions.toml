@@ -28,8 +28,6 @@ baselineprofile = "1.6.0-alpha02"
 uiautomator = "2.4.1"
 profileinstaller = "1.4.1"
 tracing = "2.1.0-alpha01"
-# AppState：Alpha（1.0.0-alpha03），只允许出现在 :spike-appstate，不进生产路径
-appstate = "1.0.0-alpha03"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
@@ -67,11 +65,6 @@ androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstall
 androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
 androidx-tracing = { module = "androidx.tracing:tracing", version.ref = "tracing" }
-appstate-statestore = { module = "androidx.appstate.statestore:statestore", version.ref = "appstate" }
-# DataStore 后端：StateStore 的持久化只有带上这个构件才存在（KMP 拆分，Android 用 -android 变体）
-appstate-statestore-datastore = { module = "androidx.appstate.statestore:statestore-datastore", version.ref = "appstate" }
-appstate-transform = { module = "androidx.appstate.transform:transform", version.ref = "appstate" }
-appstate-transform-testing = { module = "androidx.appstate.transform:transform-testing", version.ref = "appstate" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

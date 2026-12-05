@@ -5,7 +5,6 @@ import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.AuthApi
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.HttpTransport
-import com.milan.b01.protocol.MilanEndpoints
 import com.milan.b01.protocol.MilanHttp
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.util.runCatchingCancellable
@@ -39,9 +38,6 @@ class VehicleRepository(
 
     /** appRegion 按 VIN 复用：多车时 A 车的区域不能直接拿去请求 B 车。 */
     private val cachedRegions = ConcurrentHashMap<String, String>()
-
-    /** appCenter 按 VIN 复用：官方历史分页走这个分中心，不走固定网关。 */
-    private val cachedCenters = ConcurrentHashMap<String, String>()
 
     /** 并发刷新网关令牌会触发 refreshToken 轮换，必须串行化，否则先刷的那份会被作废。 */
     private val refreshMutex = Mutex()
@@ -183,69 +179,8 @@ class VehicleRepository(
     }
 
     /**
-     * 服务端充电历史。
-     *
-     * 返回记录只含起止时间、电量、AC/DC 与起点坐标，没有起止 SOC；界面不能把它
-     * 当成 [ChargeSession] 画 SOC 区间。分页按“本页满则继续”处理，最多 4 页。
+     * 服务端充电历史已随全屏数据页删除；首页不再请求该接口。
      */
-    suspend fun loadChargeHistory(
-        vin: String,
-        carType: String,
-        days: Int,
-        nowMs: Long = System.currentTimeMillis(),
-    ): List<ServerChargeSession> {
-        val creds = refreshIfNeeded(credentials())
-        val window = ChargeHistoryWindow.of(nowMs, days)
-        val all = try {
-            withTimeout(CHARGE_TOTAL_TIMEOUT_MS) {
-                attempt(creds) { c ->
-                    fetchChargePages(c, vin, carType, window, center(c, vin, carType))
-                }
-            }
-        } catch (e: TimeoutCancellationException) {
-            // 这是“数据源超时”，不是用户取消。必须转成普通失败，让
-            // RefreshEnergyReportUseCase 把 chargeHistoryError 落进结果；
-            // 直接向上抛 CancellationException 会被 DataViewModel 当成页面已销毁。
-            throw ApiException("充电历史加载超时，请稍后重试", stage = "charge_history")
-        }
-        return all.distinctBy { it.startMs to it.endMs }.sortedByDescending { it.startMs }
-    }
-
-    private suspend fun fetchChargePages(        creds: Credentials,
-        vin: String,
-        carType: String,
-        window: ChargeHistoryWindow,
-        origin: String?,
-    ): List<ServerChargeSession> = coroutineScope {
-        val records = mutableListOf<ServerChargeSession>()
-        var page = 1
-        while (page <= CHARGE_MAX_PAGES) {
-            val body = api.chargeHistory(
-                old = creds.old,
-                gateway = creds.gateway,
-                deviceId = creds.stored.deviceId,
-                vin = vin,
-                carType = carType,
-                startDate = window.startDate,
-                endDate = window.endDate,
-                timeZone = window.timeZone,
-                pageNum = page,
-                pageSize = CHARGE_PAGE_SIZE,
-                origin = origin,
-            )
-            val batch = ServerChargeParser.parse(body, vin)
-            if (batch.isEmpty()) break
-            records += batch
-            val total = ServerChargeParser.total(body)
-            if (total != null) {
-                if (records.size >= total) break
-            } else if (batch.size < CHARGE_PAGE_SIZE) {
-                break
-            }
-            page++
-        }
-        records
-    }
 
     /**
      * 下发控车指令并等待服务端执行确认。
@@ -388,23 +323,6 @@ class VehicleRepository(
     }
 
     /**
-     * 官方的充电/行程历史分页走 `getCarRoute` 返回的 appCenter，而不是写死的
-     * `appgateway.leapmotor.com`。固定网关对这两条 carownerservice 分页路由可能
-     * 只做鉴权、不转发到车辆所属分中心，表现为 HTTP 200 + `result=-1 发生错误`。
-     */
-    private suspend fun center(creds: Credentials, vin: String, carType: String): String? {
-        cachedCenters[vin]?.let { return it }
-        return regionMutex.withLock {
-            cachedCenters[vin] ?: runCatchingCancellable {
-                api.getCarRoute(creds.old, creds.gateway, creds.stored.deviceId, vin, carType)
-                    .let { it.appCenter.ifBlank { it.appRegion } }
-                    .let { MilanEndpoints.requireBaseUrl(it, stage = "app_center") }
-                    .also { cachedCenters[vin] = it }
-            }.getOrNull()
-        }
-    }
-
-    /**
      * 带一次鉴权重试的执行。
      *
      * [retryOnSoftAuthFailure] 只对"确认没执行"的失败生效：控车这类非幂等请求传 false，
@@ -475,8 +393,6 @@ class VehicleRepository(
     }
 
     private companion object {
-        const val CHARGE_PAGE_SIZE = 50
-        const val CHARGE_MAX_PAGES = 4
         const val CONTROL_FIRST_DELAY_MS = 300L // 网关常在 ~0.3s 内可查，尽早拿回执
         const val CONTROL_POLL_INTERVAL_MS = 500L
         const val CONTROL_POLL_ATTEMPTS = 8
@@ -486,8 +402,7 @@ class VehicleRepository(
         /** 一次控车从下发到确认的总预算；必须小于 WorkManager 的 10 分钟上限。 */
         const val CONTROL_TOTAL_TIMEOUT_MS = 90_000L
 
-        /** 能耗报表/充电历史是页面级读取：超时就交给 UI 展示可重试错误，不能无限串行。 */
+        /** 能耗报表是页面级读取：超时就交给 UI 展示可重试错误，不能无限串行。 */
         const val ENERGY_TOTAL_TIMEOUT_MS = 90_000L
-        const val CHARGE_TOTAL_TIMEOUT_MS = 90_000L
     }
 }

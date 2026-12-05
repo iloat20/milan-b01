@@ -122,19 +122,38 @@ class StatusRefreshWorker(
 
         /** 立即刷新一次（小组件按钮、应用内下拉刷新后调用）。 */
         fun refreshNow(context: Context) {
+            enqueueOnce(context, delayMs = 0L)
+        }
+
+        /**
+         * 控车收口后的补拉：等车端遥测跟上再取一次。
+         *
+         * 与 [refreshNow] 共用 `milan_status_once` 这条唯一链：同时有手动刷新在跑时，
+         * 这次补拉排在它后面，不会把正在执行的控车补发/裁决当场取消。
+         */
+        fun refreshSoon(context: Context, delayMs: Long) {
+            if (delayMs <= 0L) return refreshNow(context)
+            enqueueOnce(context, delayMs = delayMs)
+        }
+
+        private fun enqueueOnce(context: Context, delayMs: Long) {
             // 与 applySchedule 同理：WorkManager 未初始化时 getInstance 会抛异常，
             // 不能让一次“立即刷新”点击把进程带崩。
             ignoreFailure {
+                val request = OneTimeWorkRequestBuilder<StatusRefreshWorker>()
+                    // 手动刷新只挡离线：低电量时用户主动点刷新仍然必须立刻跑，
+                    // 周期任务的 batteryNotLow 约束不能带到这里（否则点击后毫无反应）。
+                    .setConstraints(StatusRefreshSchedule.manualConstraints())
+                    .apply {
+                        if (delayMs > 0L) setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+                    }
+                    .build()
                 WorkManager.getInstance(context).enqueueUniqueWork(
                     ONCE_NAME,
                     // 不能用 REPLACE：正在跑的那次可能正执行控车补发/裁决，替换会把它当场取消，
                     // 留下一条“不知道发没发”的队列行。APPEND_OR_REPLACE 让新刷新排在它之后。
                     ExistingWorkPolicy.APPEND_OR_REPLACE,
-                    OneTimeWorkRequestBuilder<StatusRefreshWorker>()
-                        // 手动刷新只挡离线：低电量时用户主动点刷新仍然必须立刻跑，
-                        // 周期任务的 batteryNotLow 约束不能带到这里（否则点击后毫无反应）。
-                        .setConstraints(StatusRefreshSchedule.manualConstraints())
-                        .build(),
+                    request,
                 )
             }
         }

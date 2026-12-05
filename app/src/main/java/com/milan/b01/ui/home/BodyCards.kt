@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.StatusMapper
+import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
@@ -46,6 +47,7 @@ import com.milan.b01.ui.theme.MilanBackground
 @Composable
 internal fun BodySection(
     status: VehicleStatus,
+    vehicle: Vehicle? = null,
     running: String?,
     wide: Boolean = false,
     onControl: (ControlCommand) -> Unit,
@@ -57,12 +59,12 @@ internal fun BodySection(
             horizontalArrangement = Arrangement.spacedBy(HomeDensity.gap),
         ) {
             Box(Modifier.weight(1f)) { BodyStateCard(status) }
-            Box(Modifier.weight(1f)) { BodyControlCard(status, running, onControl) }
+            Box(Modifier.weight(1f)) { BodyControlCard(status, vehicle, running, onControl) }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(HomeDensity.gap)) {
             if (showState) BodyStateCard(status)
-            BodyControlCard(status, running, onControl)
+            BodyControlCard(status, vehicle, running, onControl)
         }
     }
 }
@@ -108,6 +110,7 @@ private fun BodyStateCard(status: VehicleStatus) {
 @Composable
 private fun BodyControlCard(
     status: VehicleStatus,
+    vehicle: Vehicle?,
     running: String?,
     onControl: (ControlCommand) -> Unit,
 ) {
@@ -221,7 +224,7 @@ private fun BodyControlCard(
             )
         }
         // 遮阳帘只在车端上报 `roofOpening` 时出现：没有这套机构的车型不该看到一个点了会失败的按钮。
-        if (ControlCapability.sunshade(status)) {
+        if (ControlCapability.sunshade(status, vehicle)) {
             val opening = sunshadeOpening(status)
             val shadeOpen = opening?.let { it > 0.0 }
             val shadeCommand = shadeOpen?.let {

@@ -334,10 +334,13 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         } else {
             base
         }
-        // 三态：禁用压暗 → 功能开着点亮成绿 → 常态次级灰；图标与动作名同一个 tint。
+        // 三态：整格功能开着/刚翻到目标一侧点亮成绿 → 其余暂不可点压暗 → 常态次级灰。
+        // 点亮必须优先于禁用压暗：点完解锁的那一格要立刻变绿+开口锁，证明指令被接住；
+        // 若先按 enabled 判 Dim，整段“已排队/执行中/待确认”里它一直是灰的，
+        // 用户看到的就是“点了没反应”，直到收口才可能变绿。
         val tint = when {
-            !enabled -> Dim
             active -> Green
+            !enabled -> Dim
             else -> Muted
         }
         val iconRes = actionSurfaceImageRes(kind) ?: R.drawable.ic_tesla_car

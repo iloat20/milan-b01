@@ -3,9 +3,10 @@ package com.milan.b01.domain
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
-import com.milan.b01.data.StatusMapper
+import com.milan.b01.data.StatusOptimism
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.util.ignoreFailure
@@ -17,7 +18,8 @@ import kotlinx.coroutines.withContext
  * 一次车况刷新的产物。
  *
  * [observed] 是服务端解析结果，落采样用它（乐观状态不能进历史，否则历史会被用户的点击污染）；
- * [effective] 叠加了控车后的乐观状态，界面与小组件用它。
+ * [effective] 叠加了控车后的乐观状态，只给当前这一帧界面用；镜像落盘仍写 [observed]，
+ * 小组件在读取时由 ControlPhaseStore 的 effect 叠加，effect 过期就回到真实遥测。
  */
 data class VehicleStatusSnapshot(
     val vehicle: Vehicle,
@@ -59,6 +61,18 @@ class RefreshVehicleStatusUseCase(
      * 0 表示每次都推。
      */
     private val throttle: SurfacePushThrottle,
+    /**
+     * 从队列活动行反推展示相位；传 null 的旧测试/旧入口保持纯刷新行为。
+     * 放在车况链路而不是每次点击：车况刷新本来就是“重新读真值”的时机。
+     */
+    private val reconcile: ReconcileControlPhasesUseCase? = null,
+    /**
+     * 产品通知端口；只接收本次成功刷新得到的原始遥测，失败/回放/旧会话不会触发。
+     * 默认 null，保持旧测试与不关心通知的调用方不变。
+     */
+    private val alerts: VehicleAlertSink? = null,
+    /** 车辆列表解析后的能力缓存；首页/后台每次解析都刷新，系统入口入队时同步读。 */
+    private val capabilities: VehicleCapabilityStore? = null,
 ) {
 
     /**
@@ -87,6 +101,9 @@ class RefreshVehicleStatusUseCase(
         }
         // 发送前钉住账号 + 目标车 + 登录代次；取数、裁决、写快照之间任何一次切号/重登都失效。
         fence = stored.fenceFor(target.vin)
+        // 先按 DB 活动行校正一次镜像相位：进程重启/队列被清后，镜像可能还停在
+        // “执行中/已排队”，按钮已被 activeCount 挡住却看不到可解释的终态。
+        ignoreFailure { reconcile?.execute() }
         val observed = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
         // 取数期间可能已经退出登录/换号/切车。旧请求的副作用（写镜像、落历史、刷小组件）
         // 绝不能回灌到新会话；先核对当前会话再进入裁决与写路径。
@@ -98,11 +115,13 @@ class RefreshVehicleStatusUseCase(
             return VehicleStatusResult.NoVehicle("车辆已切换，这次刷新已取消")
         }
         // 车端遥测滞后期间，按最近一次成功的指令语义显示，避免"点了通风仍显示已关闭"。
+        // 必须连 locked / chargeState 等派生字段一起套：只补 signals 时首页锁图标仍读旧
+        // locked，下一轮轮询会把点击时翻过去的状态打回原样——这正是"车况更新了还没变化"。
         val effect = mirror.activeEffect(target.vin)
         val effective = if (effect == null) {
             observed
         } else {
-            observed.copy(signals = StatusMapper.optimisticSignals(observed.signals, effect))
+            StatusOptimism.applyTo(observed, effect)
         }
         val name = target.nickname.ifBlank { DEFAULT_NAME }
         // 裁决必须在**写快照之前**：它要读的是这一轮刚拿到的原始遥测，
@@ -113,12 +132,27 @@ class RefreshVehicleStatusUseCase(
         }
         // 裁决可能也走了 IO；写快照/刷新桌面前再确认一次，别让旧会话的裁决推动新账号的展示。
         if (!fence.matches(liveSession())) return VehicleStatusResult.NotLoggedIn
-        val pushed = pushIfDue(effective, name, fence = fence)
-        // 裁决撤掉了"结果确认中"但本轮没达到推送阈值时，界面不会自己变——补一次。
-        if (adjudication.changed && !pushed) surfaceNotifier.refresh()
+        // 落库只写原始遥测：effect 是给当前这一帧的展示推断，写完就过期。如果把
+        // effective 写进镜像，60 秒后 effect 已失效、镜子里却还留着"已上锁/充电中"，
+        // 小组件会一直显示车端从未回报过的状态，下一次控车的 preState 也会把推断
+        // 当成下发前的真值。需要翻面的那一帧由 ControlPhaseStore 的 effect + 重绘负责。
+        val pushed = pushIfDue(observed, name, fence = fence)
+        // 裁决撤掉了"结果确认中"但本轮没达到推送阈值时，界面不会自己变——补一条事件。
+        if (adjudication.changed && !pushed) {
+            surfaceNotifier.publish(SurfaceEvent.Telemetry(target.vin, "adjudication"))
+        }
         // 采样有自己的去重（SOC/状态不变时 30 分钟才落一条），保持每轮调用；
         // 写失败（磁盘满/数据库锁）不影响本次展示。
         ignoreFailure { history.record(observed) }
+        // 通知是刷新后的旁路：失败不能把一次成功的车况刷新改成 Failed。
+        // 只传 observed，不传叠加了控车乐观状态的 effective——通知不能说“已充满”是用户点出来的。
+        try {
+            alerts?.onStatus(observed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 通知渠道/权限/存储异常都不影响车况主链路。
+        }
         VehicleStatusResult.Loaded(VehicleStatusSnapshot(target, observed, effective))
     } catch (e: CancellationException) {
         // 被系统取消（进程回收 / 切页）不是业务失败，别写成"同步失败"。
@@ -174,6 +208,7 @@ class RefreshVehicleStatusUseCase(
     private suspend fun resolve(stored: com.milan.b01.data.StoredSession): Vehicle? =
         withContext(Dispatchers.IO) {
             val list = vehicles.listVehicles()
+            capabilities?.save(stored.accountId, list)
             list.firstOrNull { it.vin == stored.selectedVin } ?: list.firstOrNull()
         }
 
@@ -193,7 +228,10 @@ class RefreshVehicleStatusUseCase(
         // 快照写盘/桌面广播也是副作用；会话已经换了就整段跳过。
         if (fence != null && !fence.matches(liveSession())) return false
         val signature = status?.let { StatusSignature.of(it, name.orEmpty()) } ?: "error:$error"
-        if (!throttle.shouldPush(signature)) return false
+        // 车况没变但控车相位变了（执行中→成功/失败、已排队→执行中、待确认出现/结案），
+        // 桌面也得重画：否则收口那次主动刷新一旦漏掉，小组件会一直停在"执行中"。
+        val phase = SurfacePhaseSignature.of(mirror.peek())
+        if (!throttle.shouldPush("$signature|$phase")) return false
         if (status != null && name != null) {
             // 镜像/桌面刷新只是展示层；写失败不能让一次成功的车况刷新被外层当成网络失败，
             // 更不能把 Loaded 结果变成 Failed。
@@ -201,7 +239,7 @@ class RefreshVehicleStatusUseCase(
         } else {
             ignoreFailure { cache.writeError(error ?: "同步失败", expectedVin = vin) }
         }
-        ignoreFailure { surfaceNotifier.refresh() }
+        ignoreFailure { surfaceNotifier.publish(SurfaceEvent.Telemetry(status?.vin ?: vin.orEmpty(), "status-push")) }
         return true
     }
 

@@ -1,14 +1,17 @@
 package com.milan.b01.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -16,6 +19,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -25,15 +29,16 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
+import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.MilanNoticeCard
 import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.MilanPullIndicator
-import com.milan.b01.ui.components.SkeletonLine
 import com.milan.b01.ui.components.StatusBanner
 import com.milan.b01.ui.components.rememberWideLayout
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.data.DataIntent
 import com.milan.b01.ui.data.DataViewModel
+import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanSpacing
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -57,10 +62,8 @@ fun HomeScreen(
     val dataViewModel: DataViewModel = viewModel()
     val dataState by dataViewModel.state.collectAsStateWithLifecycle()
     val wide = rememberWideLayout()
-    // 用车数据卡里的自充电里程与首页同车时才采用；否则用首页自己读的本地值。
-    val dataSinceChargeKm = dataState.sinceCharge
-        ?.takeIf { dataState.vin.isNotBlank() && dataState.vin == state.vehicle?.vin }
-        ?.distanceKm
+    // 840dp 以上是平板/折叠屏展开：Hero 与快捷动作并排，首屏不用上下堆两层。
+    val extraWide = rememberWideLayout(840)
 
     fun refreshAll() {
         viewModel.onIntent(HomeIntent.Refresh)
@@ -95,9 +98,16 @@ fun HomeScreen(
                     .padding(horizontal = if (wide) 28.dp else MilanSpacing.screen)
                     .padding(top = 8.dp, bottom = 18.dp),
             ) {
+                // 宽屏只靠边距会把卡片拉成一条 1000dp 的长条；限宽 640dp 居中，
+                // 内容密度和手机上一致，两侧留黑而不是把每个控件抻开。
+                Column(
+                    modifier = Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth()
+                        .align(Alignment.CenterHorizontally),
+                ) {
                 TopBar(
                     title = state.vehicle?.nickname?.ifBlank { DEFAULT_TITLE } ?: DEFAULT_TITLE,
-                    vin = state.vehicle?.vin,
                     updatedAtMs = state.updatedAtMs,
                     source = state.statusSource.takeIf { state.status != null },
                     pollSeconds = state.pollSeconds,
@@ -154,7 +164,7 @@ fun HomeScreen(
 
                 if (status == null) {
                     if (state.loading) {
-                        SkeletonHome()
+                        SkeletonHome(extraWide = extraWide)
                     } else {
                         MilanNoticeCard(
                             title = "还没读到车辆状态",
@@ -164,30 +174,62 @@ fun HomeScreen(
                         )
                     }
                 } else {
-                    StatusHero(
-                        status,
-                        pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
-                            state.verificationExtraCount > 0,
-                    )
-                    Spacer(Modifier.height(10.dp))
+                    if (extraWide) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Box(Modifier.weight(1f)) {
+                                StatusHero(
+                                    status,
+                                    pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
+                                        state.verificationExtraCount > 0,
+                                )
+                            }
+                            MilanCard(
+                                modifier = Modifier.weight(0.72f),
+                                padding = HomeDensity.card,
+                            ) {
+                                HomeCardHead(icon = MilanIconKind.Lock, title = "快捷控制")
+                                Spacer(Modifier.height(8.dp))
+                                QuickControls(
+                                    status = status,
+                                    // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
+                                    running = state.runningCommand ?: state.startingCommand,
+                                    uncertain = state.uncertainCommand,
+                                    verification = state.verification,
+                                    verificationExtraCount = state.verificationExtraCount,
+                                    onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                                )
+                            }
+                        }
+                    } else {
+                        StatusHero(
+                            status,
+                            pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
+                                state.verificationExtraCount > 0,
+                        )
+                        Spacer(Modifier.height(10.dp))
 
-                    QuickControls(
-                        status = status,
-                        // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
-                        running = state.runningCommand ?: state.startingCommand,
-                        uncertain = state.uncertainCommand,
-                        verification = state.verification,
-                        verificationExtraCount = state.verificationExtraCount,
-                        onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
-                    )
+                        QuickControls(
+                            status = status,
+                            // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
+                            running = state.runningCommand ?: state.startingCommand,
+                            uncertain = state.uncertainCommand,
+                            verification = state.verification,
+                            verificationExtraCount = state.verificationExtraCount,
+                            onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
 
                     HomeSections(
                         status = status,
+                        vehicle = state.vehicle,
                         running = controlGate(state),
                         wide = wide,
                         onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
-                        sinceChargeKm = dataSinceChargeKm ?: state.sinceChargeKm,
                     )
                 }
 
@@ -196,7 +238,6 @@ fun HomeScreen(
                 HomeMoreSections(
                     dataState = dataState,
                     onRefreshData = { dataViewModel.onIntent(DataIntent.ForceRefresh) },
-                    onToggleRawFields = { dataViewModel.onIntent(DataIntent.ToggleRawFields) },
                 )
 
                 state.error?.let { error ->
@@ -211,6 +252,7 @@ fun HomeScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -223,19 +265,6 @@ fun HomeScreen(
             onDismiss = { viewModel.onIntent(HomeIntent.CancelOpPassword) },
             onConfirm = { viewModel.onIntent(HomeIntent.SubmitOpPassword(it)) },
         )
-    }
-}
-
-@Composable
-private fun SkeletonHome() {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SkeletonLine(196.dp)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            repeat(4) { Spacer(Modifier.weight(1f)) }
-        }
-        SkeletonLine(64.dp)
-        SkeletonLine(168.dp)
-        SkeletonLine(168.dp)
     }
 }
 
@@ -302,7 +331,9 @@ internal fun bodySummary(status: VehicleStatus): String {
         StatusMapper.parseBool(status.signals["fbcmHoodStatus"]) != null
     val windowsTrunkKnown = status.windowOpen != null && StatusMapper.trunkOpen(status.signals) != null
     return when {
-        panels.isNotEmpty() -> "${panels.joinToString("、")}未关"
+        // openPanels 返回的每一项已经自带“未关”（后备箱未关 / 前舱未关），
+        // 这里再拼一个“未关”会变成“后备箱未关未关”。只负责用顿号连接。
+        panels.isNotEmpty() -> panels.joinToString("、")
         // 缓存快照没有车门/前舱信号：没有证据就不能报“全部关闭”。
         !windowsTrunkKnown || !doorsKnown || !hoodKnown -> "部分状态未知"
         else -> "全部关闭"

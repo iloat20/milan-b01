@@ -7,10 +7,8 @@ data/VehicleRepository.kt|494
 protocol/AuthApi.kt|232
 ui/components/MilanUi.kt|417
 ui/control/ControlFeedback.kt|427
-ui/data/DataScreen.kt|244
-ui/data/DataViewModel.kt|415
 ui/home/HomeCards.kt|479
-ui/home/HomeScreen.kt|410
+ui/home/HomeScreen.kt|394
 ui/home/HomeViewModel.kt|469
 ui/icons/MilanIcons.kt|475
 widget/ControlWidget.kt|492

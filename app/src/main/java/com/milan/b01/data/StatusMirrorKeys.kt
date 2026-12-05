@@ -22,8 +22,13 @@ internal object StatusMirrorKeys {
     /** 排队的绝对截止时刻；与队列行的 expiresAtMs 对齐，旧数据缺失时回退 [PENDING_TTL_MS]。 */
     const val KEY_QUEUED_UNTIL = "control_queued_until"
 
-    /** 控车成功后的乐观状态最长保留 20 秒，等车端遥测追上。 */
-    const val EFFECT_TTL_MS = 20_000L
+    /**
+     * 控车后的乐观状态最长保留 60 秒，覆盖一个完整首页轮询 + 车端遥测滞后。
+     *
+     * 以前是 20 秒：首页 30 秒一轮，20 秒的 effect 会在下一份车况回来前过期，
+     * 桌面先跳回旧锁止值，看起来就是"小组件变得比首页慢"。
+     */
+    const val EFFECT_TTL_MS = 60_000L
 
     /**
      * 待裁决态在界面上的最长寿命：裁决窗口（10 分钟）+ 5 分钟余量。
@@ -80,6 +85,17 @@ internal object StatusMirrorKeys {
     const val KEY_QUEUED_AT = "control_queued_at"
     const val KEY_CONTROL_MESSAGE = "control_message"
     const val KEY_CONTROL_FAILED = "control_failed"
+    /**
+     * 当前展示相位对应的队列行 id。
+     *
+     * 没有它的时候，一条旧指令的迟到回执会把新指令刚写的“执行中”清掉：
+     * 两个入口都只认 label，而 label 在“解锁/上锁/解锁”这种连续操作里完全相同。
+     * 空/0 表示老数据或测试里的无 id 写入，按兼容路径处理。
+     */
+    const val KEY_ACTIVE_ID = "control_active_id"
+
+    /** 当前乐观 effect 对应的队列行 id；旧 effect 不能覆盖新指令的 effect。 */
+    const val KEY_EFFECT_ID = "control_effect_id"
     const val KEY_UNCERTAIN = "control_uncertain"
     const val KEY_UNCERTAIN_AT = "control_uncertain_at"
     const val KEY_VERIFY_LABEL = "control_verify_label"

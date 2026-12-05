@@ -2,6 +2,7 @@ package com.milan.b01.ui.home
 
 import com.milan.b01.data.StatusSnapshot
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -12,6 +13,9 @@ import kotlinx.coroutines.withContext
  * 现在只声明"首页需要什么"，实现见 `app/di/StatusMirrorHomeMirror`。
  */
 interface HomeMirror {
+
+    /** 进程内可观察快照；小组件/磁贴写入后，开着的首页不必等下一次轮询。 */
+    val state: StateFlow<StatusSnapshot?>
 
     /** 当前车况快照；首帧预载与控车后同步都读它。 */
     fun peek(): StatusSnapshot?

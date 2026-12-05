@@ -228,6 +228,8 @@ class LoginViewModelTest {
 
         override fun refreshStatusNow() = Unit
 
+        override fun refreshStatusSoon(delayMs: Long) = Unit
+
         override fun applyStatusSchedule() {
             scheduleApplied = true
         }

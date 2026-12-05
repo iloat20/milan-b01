@@ -37,6 +37,9 @@ keystore/
 MILAN-B01-*.apk
 dist/
 
+# 复制粘贴检测工具的中间产物
+.jscpd/
+
 # 截图/参考素材：只保留 docs/shots 顶层精选图，生成物与原始参考不进仓库
 docs/shots/icons/
 docs/shots/refs/

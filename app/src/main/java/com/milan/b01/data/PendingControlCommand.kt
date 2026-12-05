@@ -103,6 +103,17 @@ data class PendingControlCommand(
     val expiresAtMs: Long,
 )
 
+private const val UNRESOLVED_ACTIVE =
+    "status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
+        "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
+        "AND COALESCE(startedAtMs, createdAt) <= :nowMs"
+
+private const val PENDING_ACTIVE =
+    "status = 'PENDING' AND expiresAtMs > :nowMs AND createdAt <= :nowMs"
+
+private const val ACTIVE_ROW =
+    "status = 'RUNNING' OR ($UNRESOLVED_ACTIVE) OR ($PENDING_ACTIVE)"
+
 @Dao
 interface PendingControlCommandDao {
 
@@ -132,6 +143,18 @@ interface PendingControlCommandDao {
             "WHERE id = :id AND status NOT IN ('EXPIRED','CANCELLED')",
     )
     suspend fun setStatusUnlessClosed(id: Long, status: String): Int
+
+    /**
+     * 只把仍为 PENDING 的行收口。
+     *
+     * Replay / 重试耗尽路径都是“先查出 PENDING，再决定取消/失败”；中间 Worker 可能已经
+     * claim 成 RUNNING 并开始下发。无条件 UPDATE 会把一条可能已发出的指令改成“未下发”，
+     * 这里用条件 UPDATE 把决定权留给先 claim 的人。
+     */
+    @Query(
+        "UPDATE pending_control SET status = :status WHERE id = :id AND status = 'PENDING'",
+    )
+    suspend fun setStatusIfPending(id: Long, status: String): Int
 
     /**
      * 开始执行：同时记下 `startedAtMs`。
@@ -232,12 +255,7 @@ interface PendingControlCommandDao {
     suspend fun pendingForReplay(vin: String, maxRetry: Int, limit: Int, nowMs: Long): List<PendingControlCommand>
 
     @Query(
-        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND (status = 'RUNNING' " +
-            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
-            "AND COALESCE(startedAtMs, createdAt) <= :nowMs) " +
-            "OR (status = 'PENDING' AND expiresAtMs > :nowMs AND createdAt <= :nowMs))",
+        "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND ($ACTIVE_ROW)",
     )
     suspend fun activeCount(vin: String, nowMs: Long, unresolvedCutoffMs: Long): Int
 
@@ -249,11 +267,7 @@ interface PendingControlCommandDao {
      */
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin AND id != :id " +
-            "AND (status = 'RUNNING' " +
-            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
-            "AND COALESCE(startedAtMs, createdAt) <= :nowMs) " +
-            "OR (status = 'PENDING' AND expiresAtMs > :nowMs AND createdAt <= :nowMs)) " +
+            "AND ($ACTIVE_ROW) " +
             "AND (createdAt < :createdAt OR (createdAt = :createdAt AND id < :id))",
     )
     suspend fun earlierActiveCount(
@@ -282,12 +296,25 @@ interface PendingControlCommandDao {
 
     @Query(
         "SELECT COUNT(*) FROM pending_control WHERE vehicleId = :vin " +
-            "AND (status = 'RUNNING' " +
-            "OR (status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +
-            "AND COALESCE(startedAtMs, createdAt) >= :unresolvedCutoffMs " +
-            "AND COALESCE(startedAtMs, createdAt) <= :nowMs))",
+            "AND (status = 'RUNNING' OR ($UNRESOLVED_ACTIVE))",
     )
     suspend fun inFlightCount(vin: String, nowMs: Long, unresolvedCutoffMs: Long): Int
+
+    /**
+     * 当前最靠前的一条活动行，供“从 DB 反推展示相位”的对账使用。
+     *
+     * 条件与 [activeCount] 完全一致；`ORDER BY createdAt DESC` 取最新一条：
+     * 后入队的指令已经覆盖了前一条的展示语义。
+     */
+    @Query(
+        "SELECT * FROM pending_control WHERE vehicleId = :vin AND ($ACTIVE_ROW) " +
+            "ORDER BY createdAt DESC, id DESC LIMIT 1",
+    )
+    suspend fun activeRow(
+        vin: String,
+        nowMs: Long,
+        unresolvedCutoffMs: Long,
+    ): PendingControlCommand?
 
     @Query("SELECT * FROM pending_control ORDER BY createdAt ASC")
     suspend fun all(): List<PendingControlCommand>

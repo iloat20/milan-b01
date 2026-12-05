@@ -2,11 +2,11 @@ package com.milan.b01.ui.home
 
 import android.app.Application
 import android.graphics.Bitmap
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -43,8 +43,8 @@ class HomeMoreSectionsScreenshotTest {
     val compose = createComposeRule()
 
     @Test
-    fun `首页数据卡按数据页顺序渲染`() {
-        val nowMs = 1_763_000_000_000L
+    fun `首页数据卡只保留综合能耗近7天与车辆累计`() {
+        val nowMs = 1_796_011_200_000L
         val report = EnergyReport(
             averageConsumption = 13.2,
             cumulativeEnergyKwh = 1_240.0,
@@ -87,21 +87,21 @@ class HomeMoreSectionsScreenshotTest {
 
         compose.setContent {
             MilanTheme {
-                Box(
-                    Modifier
-                        .requiredWidth(360.dp)
-                        .background(MilanBackground)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    HomeDataCards(state = state, onRefresh = {}, onToggleRawFields = {})
+                Surface(modifier = Modifier.requiredWidth(360.dp), color = MilanBackground) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        HomeDataCards(state = state, onRefresh = {})
+                    }
                 }
             }
         }
 
         compose.onNodeWithText("综合能耗 · 车端").assertExists()
-        compose.onNodeWithText("能耗趋势").assertExists()
+        compose.onNodeWithText("近 7 天里程").assertExists()
         compose.onNodeWithText("车辆累计").assertExists()
-        compose.onNodeWithText("刷新").assertExists()
+        compose.onNodeWithText("刷新").assertDoesNotExist()
+        compose.onNodeWithText("能耗趋势").assertDoesNotExist()
+        compose.onNodeWithText("累计用电").assertDoesNotExist()
+        compose.onNodeWithText("原始字段").assertDoesNotExist()
 
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val file = File(outputDir(), "home-data-cards-360dp.png")
@@ -122,7 +122,6 @@ class HomeMoreSectionsScreenshotTest {
                 HomeMoreSections(
                     dataState = DataUiState(report = report, nowMs = 1_763_000_000_000L),
                     onRefreshData = { refreshes += 1 },
-                    onToggleRawFields = {},
                 )
             }
         }
@@ -144,27 +143,24 @@ class HomeMoreSectionsScreenshotTest {
     fun `首页折叠行摘要显示数据与我的`() {
         compose.setContent {
             MilanTheme {
-                Box(
-                    Modifier
-                        .requiredWidth(360.dp)
-                        .background(MilanBackground)
-                        .padding(horizontal = 16.dp),
-                ) {
-                    Column {
-                        HomeSectionRow(
-                            icon = com.milan.b01.ui.icons.MilanIconKind.Data,
-                            title = "用车数据",
-                            subtitle = "13.2 kWh/100km · 今日 12 km",
-                            expanded = false,
-                            onToggle = {},
-                        ) { Text("展开内容") }
-                        HomeSectionRow(
-                            icon = com.milan.b01.ui.icons.MilanIconKind.Person,
-                            title = "我的",
-                            subtitle = "零跑 B01 · 138****0000 · v0.4.47",
-                            expanded = false,
-                            onToggle = {},
-                        ) { Text("展开内容") }
+                Surface(modifier = Modifier.requiredWidth(360.dp), color = MilanBackground) {
+                    Box(Modifier.padding(horizontal = 16.dp)) {
+                        Column {
+                            HomeSectionRow(
+                                icon = com.milan.b01.ui.icons.MilanIconKind.Data,
+                                title = "用车数据",
+                                subtitle = "13.2 kWh/100km · 近 7 天里程 46 km · 累计 9,800 km",
+                                expanded = false,
+                                onToggle = {},
+                            ) { Text("展开内容") }
+                            HomeSectionRow(
+                                icon = com.milan.b01.ui.icons.MilanIconKind.Person,
+                                title = "我的",
+                                subtitle = "零跑 B01 · 138****0000 · v0.4.47",
+                                expanded = false,
+                                onToggle = {},
+                            ) { Text("展开内容") }
+                        }
                     }
                 }
             }
@@ -182,13 +178,10 @@ class HomeMoreSectionsScreenshotTest {
     fun `首页我的卡复用设置内容`() {
         compose.setContent {
             MilanTheme {
-                Box(
-                    Modifier
-                        .requiredWidth(360.dp)
-                        .background(MilanBackground)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    com.milan.b01.ui.profile.ProfileContent()
+                Surface(modifier = Modifier.requiredWidth(360.dp), color = MilanBackground) {
+                    Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                        com.milan.b01.ui.profile.ProfileContent()
+                    }
                 }
             }
         }

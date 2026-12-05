@@ -239,5 +239,4 @@ internal fun JSONObject.scalar(key: String): String? {
     return if (value is String) value else (value as? Number)?.toString()
 }
 
-@Suppress("unused")
 internal fun urlEncode(value: String): String = URLEncoder.encode(value, "UTF-8")

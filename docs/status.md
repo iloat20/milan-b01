@@ -1,21 +1,50 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-12-02 12:52（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.50-slim.apk`）
+最后验证：2026-12-05 10:17（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.65-release.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.4.50` / `versionCode 153` |
-| 生成时 HEAD | `4507777` |
-| 发布清单 | [`docs/releases/0.4.50.md`](releases/0.4.50.md)（原始） · [`docs/releases/0.4.50-fix.md`](releases/0.4.50-fix.md)（本版） |
+| 版本 | `0.4.65` / `versionCode 168` |
+| 生成时 HEAD | `01bb8b1` |
+| 发布清单 | `docs/releases/0.4.65.md`（APK 构建来源、Git、hash） |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **549 个，549 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 79（纯 JVM）+ `:app` 470（Robolectric） |
+| 单测 | **540 个，540 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 87（纯 JVM）+ `:app` 453（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.4.50-slim.apk`，3,095,127 bytes，SHA-256 `4948261d18f11b4320b25984788326b675348b24d33cb6d126abd99375954cb9` |
+| APK | `dist/MILAN-B01-0.4.65-release.apk`，3,112,431 bytes，SHA-256 `bc5253291bbfbe24799722cb5e564dd458f6047f070d3f17bbee07ea4cc43b7b` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+>
+> **2026-12-05 重打磨后**：工作区已修 14 处控车/首页/测试隔离缺陷，本地 `pwsh tools/verify.ps1` 为 **552 tests / 0 failure / 0 error / 0 skip**、lint 0；`:app:assembleRelease`、V2 签名与 `arm64-v8a` 也已验证，产物归档到 `dist/MILAN-B01-0.4.65-20261205.apk`（SHA-256 `23e7b30c…631bfc`）。上表的 540 与 APK 仍是当日 10:17 的发布快照，未更新发布清单、未 bump 版本。改动见 [`review/2026-12-05-重打磨-控车链路与测试隔离.md`](review/2026-12-05-重打磨-控车链路与测试隔离.md)。
+>
+> **读历史段时注意**：下方各版本段记录的是**当时**的实现，其中不少组件后来已被删除。
+> 当前代码里已不存在：底部 `TabBar` / 宽屏 `NavigationRail`（`MilanShell` 是单页首页，
+> 数据与「我的」收进首页折叠卡）、`MilanDivider`、玻璃系（`MilanGlass*` / `HomeGlassHost` /
+> `HomeBackdrop` / `GlassStyle` / `GlassOptics`）、`b01_hero.webp`、`OpenPanelHints`、
+> `ServerChargeSummary`、`DrivingBehaviorCard`、`CollectedTrip` / `TripSampleStore`。
+>
+> **截图**：`docs/shots/` 已于 0.4.59 整体删除（41 张旧图多数画着已删除的界面，如三 Tab 外壳）。
+> 历史审查文档里提到的 `docs/shots/*.png` 是当时的产出记录，文件已不存在。
+> 当前实现的预览由截图测试写到 `build/reports/screenshots/`，不纳入版本库。
+
+## 0.4.58 已验证的行为（死设置清理 / 系统入口门禁 / 首页乐观合并）
+
+- **删除电价 / 电池容量死设置**：`AppSettings`、设置页“车辆参数”卡、`NumberDialog` 与配套测试全部删除；旧 DataStore 键无读取方，保留为无害残留。
+- **小组件 / 磁贴能力门禁**：新增 `VehicleCapabilityStore`，登录与车况刷新解析车辆列表后按账号 + VIN 缓存能力/权限；`enqueue()` 与 `runQueued()` 对“已知不支持”的指令直接拒绝，缓存未知时放行。
+- **首页合并桌面 / 磁贴乐观车况**：`StatusSnapshot` 带 `controlEffect` / `controlEffectAtMs`，`VehicleStatus` 带本机 `receivedAtMs`；`HomeSurfacePhase` 只在 effect 新于当前车况时合并，点解锁后锁图标立即翻转，旧 effect 不覆盖新遥测。
+- **合并重复映射**：新增 `ControlEffects` 作为唯一字段映射；`StatusOptimism` 只保留信号补丁，`StatusSnapshotStore` 删除重复 `when`。
+- **测试**：源码 `:app` 509 + `:core` 99 = **608 通过 / 0 失败 / 0 错误 / 0 跳过**；`lintDebug` 0 error / 0 warning。发布包见 [`docs/releases/0.4.58.md`](releases/0.4.58.md)，2026-12-04 重构建后已包含全部 608 对应的源码（含 `ControlWorker` 历史 `PENDING` 行门禁）。
+- **未验证**：无 adb / 模拟器，桌面与磁贴点击后的首页图标翻转、通知与退出登录清通知栏均未真机验证。
+
+## 0.4.57 已验证的行为（全项目体检）
+
+- **能力门禁口径统一**：`VehicleCapabilities` 的能力侧合并 `abilities + funcConfig`、权限侧合并 `rights + moduleRights`，与 `abilitiesKnown/rightsKnown` 完全一致；只下发 `funcConfig`/`moduleRights` 时不再把遮阳帘、电池预热误判成“不支持/未授权”。新增两条回归用例。
+- **首页重组路径去分配**：能力词元在构造时归一化一次；`ControlCommands.byLabel()` 从 25 条线性扫描改成 Map 查表。
+- **通知与登出收口**：退出登录清 `VehicleAlertStore` 并撤掉通知栏提醒；通知删掉会让第二次同类事件静默的 `onlyAlertOnce`，小图标从 launcher 前景换成单色 `ic_tesla_car`。
+- **死代码/格式清理**：删 `AlertMemory.lastSoc`、`ControlCompletionUseCase.finish()` 的 `label/state/cause` 死参数；修 `applyEffect`/`ProfileScreen` 缩进、Manifest 残留注释、`status.ps1` 的 v2 校验。
+- **测试**：`:app` 507 + `:core` 99 = **606 通过 / 0 失败 / 0 错误 / 0 跳过**；`lintDebug` 0 error / 0 warning。具体 APK 大小、SHA-256 见 [`docs/releases/0.4.57.md`](releases/0.4.57.md)。
 
 ## 0.4.4 已验证的行为
 

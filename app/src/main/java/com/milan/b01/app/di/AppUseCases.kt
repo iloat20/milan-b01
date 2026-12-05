@@ -5,6 +5,7 @@ import android.content.Context
 import com.milan.b01.data.AuthRepository
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.ControlStateStore
 import com.milan.b01.data.ControlTelemetryConfirmationFactory
 import com.milan.b01.data.DefaultAuthRepository
 import com.milan.b01.data.HistoryRepository
@@ -12,6 +13,7 @@ import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.data.StatusCache
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.domain.AdjudicateUncertainCommandsUseCase
 import com.milan.b01.domain.AdjudicatedTelemetryConfirmation
@@ -23,12 +25,23 @@ import com.milan.b01.domain.ExecuteControlCommandUseCase
 import com.milan.b01.domain.LogoutUseCase
 import com.milan.b01.domain.RefreshEnergyReportUseCase
 import com.milan.b01.domain.RefreshVehicleStatusUseCase
+import com.milan.b01.domain.ReconcileControlPhasesUseCase
 import com.milan.b01.domain.ReplayPendingCommandsUseCase
+import com.milan.b01.domain.SerialQueue
+import com.milan.b01.domain.SurfaceEvent
+import com.milan.b01.domain.SurfaceEventBus
 import com.milan.b01.domain.SurfaceNotifier
 import com.milan.b01.domain.SurfacePushThrottle
+import com.milan.b01.notify.VehicleAlertNotifier
 import com.milan.b01.security.ShumeiSecurityGateway
 import com.milan.b01.widget.SurfaceRefresher
+import com.milan.b01.widget.SurfaceRepaintCoordinator
 import com.milan.b01.work.WorkManagerBackgroundTasks
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * 应用组合根（手写工厂，不引入 Hilt）。
@@ -44,7 +57,11 @@ class AppUseCases private constructor(private val application: Application) {
 
     val session: SessionRepository by lazy { SessionRepository(application) }
     val settings: SettingsRepository by lazy { SettingsRepository(application) }
+    /** 产品通知：只由成功车况刷新触发，按 VIN 去重。 */
+    private val vehicleAlerts: VehicleAlertNotifier by lazy { VehicleAlertNotifier(application, settings) }
     val history: HistoryRepository by lazy { HistoryRepository(application) }
+    /** 车辆能力/权限按账号 + VIN 缓存，供小组件/磁贴入队时同步读取。 */
+    val vehicleCapabilities: VehicleCapabilityStore by lazy { VehicleCapabilityStore(application) }
     val vehicles: VehicleRepository by lazy {
         VehicleRepository(
             session = session,
@@ -61,7 +78,11 @@ class AppUseCases private constructor(private val application: Application) {
 
     /** 登录链路唯一入口：协议、数美 SDK、会话落盘都在仓储实现层。 */
     val auth: AuthRepository by lazy {
-        DefaultAuthRepository(session, ShumeiSecurityGateway(application))
+        DefaultAuthRepository(
+            session,
+            ShumeiSecurityGateway(application),
+            capabilityStore = vehicleCapabilities,
+        )
     }
 
     /** 桌面镜像端口：UseCase 只表达相位，实现委托给 StatusMirror。 */
@@ -69,8 +90,53 @@ class AppUseCases private constructor(private val application: Application) {
 
     val backgroundTasks: BackgroundTasks by lazy { WorkManagerBackgroundTasks(application) }
 
+    /** 进程级协程作用域：协调器收集事件、启动对账，不依附于任何 Activity/Service。 */
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    /** 桌面重绘总线；所有控车/车况事件都从这里进协调器。 */
+    private val surfaceEvents by lazy { SurfaceEventBus() }
+
+    /** 控车准入队列：毫秒级，只包“查 + 插 + claim”。 */
+    val admissionQueue: SerialQueue by lazy { SerialQueue("control-admission") }
+
+    /** 控车发送队列：HTTP 与收尾一条一条走，弱网不挡下一次点击。 */
+    val sendQueue: SerialQueue by lazy { SerialQueue("control-send") }
+
+    /**
+     * 桌面端口：状态提交自动进总线，协调器 150ms 防抖后统一重画。
+     *
+     * `ControlStateStore.commits` 是唯一的重绘信号源：任何镜像写入都以 commit 收尾，
+     * 调用点不再需要“记得 publish”。总线仍保留给少量非相位事件（登出清缓存、
+     * 静默结案、车况推送）作兜底，防抖会把重复事件合成一帧。
+     */
     val surfaceNotifier: SurfaceNotifier by lazy {
-        SurfaceNotifier { SurfaceRefresher.refreshAll(application) }
+        SurfaceRepaintCoordinator(
+            events = surfaceEvents.events,
+            scope = appScope,
+            repaint = { SurfaceRefresher.refreshAll(application) },
+        ).start()
+        appScope.launch {
+            ControlStateStore.commits.collect { commit ->
+                surfaceEvents.publish(SurfaceEvent.Refresh("commit:${commit.cause}"))
+            }
+        }
+        SurfaceEventNotifier(surfaceEvents)
+    }
+
+    /**
+     * 进程启动即接通“写入 → 重画”。
+     *
+     * Worker 在后台跑完一条排队指令时没有页面碰 notifier；如果等到下一次点击才建立
+     * 收集协程，小组件会停在“执行中”。这里在 Application 启动时拉一次，collector
+     * 只有一个，代价是一条挂起的协程。
+     */
+    fun startSurfacePipeline() {
+        surfaceNotifier
+    }
+
+    /** 从队列活动行反推镜像相位；车况刷新与进程启动共用。 */
+    val reconcileControlPhases: ReconcileControlPhasesUseCase by lazy {
+        ReconcileControlPhasesUseCase(controlMirror, controlQueue, session)
     }
 
     /** 数据页唯一入口。 */
@@ -80,7 +146,7 @@ class AppUseCases private constructor(private val application: Application) {
 
     /** 控车终态唯一实现：首页 inline 与 ControlWorker 共用。 */
     val controlCompletion: ControlCompletionUseCase by lazy {
-        ControlCompletionUseCase(controlQueue, controlMirror, controlEvents, surfaceNotifier)
+        ControlCompletionUseCase(controlQueue, controlMirror, controlEvents)
     }
 
     /** 控车唯一入口（首页 / 小组件 / 磁贴共用）。 */
@@ -92,9 +158,11 @@ class AppUseCases private constructor(private val application: Application) {
             opPassword,
             controlQueue,
             backgroundTasks,
-            surfaceNotifier,
             events = controlEvents,
             completion = controlCompletion,
+            admissionQueue = admissionQueue,
+            sendQueue = sendQueue,
+            capabilities = vehicleCapabilities,
         )
     }
 
@@ -118,6 +186,8 @@ class AppUseCases private constructor(private val application: Application) {
             statusCache,
             backgroundTasks,
             surfaceNotifier,
+            alerts = vehicleAlerts,
+            capabilities = vehicleCapabilities,
         )
     }
 
@@ -148,7 +218,21 @@ class AppUseCases private constructor(private val application: Application) {
             adjudicateUncertainCommands,
             surfaceNotifier,
             throttle,
+            reconcileControlPhases,
+            alerts = vehicleAlerts,
+            capabilities = vehicleCapabilities,
         )
+
+    /**
+     * 停掉进程级后台收集器。
+     *
+     * 生产进程里 Application 不会变，因此永远走不到这里；Robolectric 每个用例会新建
+     * Application，旧的 [appScope] 若不取消，会继续收集全局 [ControlStateStore.commits]，
+     * 拿着上一个用例的 Context 去重建桌面，既污染测试也可能和 Robolectric 主线程互相等待。
+     */
+    private fun dispose() {
+        appScope.cancel()
+    }
 
     companion object {
         /**
@@ -157,14 +241,32 @@ class AppUseCases private constructor(private val application: Application) {
          * 以前每次 `of()` 都新建 [VehicleRepository]，它内部的 `refreshMutex/cachedRegion`
          * 就成了“每个调用方各有一把锁、各有一份区域缓存”：并发刷新并不互斥，A 车的区域
          * 还可能被 B 车复用。Repository 本身无状态，共享一个实例才是正确语义。
+         *
+         * 以 Application 实例为界：生产里 applicationContext 永远是同一个对象，行为不变；
+         * 测试里换 Application 时先取消旧后台协程再重建，避免旧实例把新用例拖住。
          */
         @Volatile
         private var instance: AppUseCases? = null
 
+        @Volatile
+        private var instanceApplication: Application? = null
+
         fun of(context: Context): AppUseCases {
             val app = context.applicationContext as Application
-            return instance ?: synchronized(this) {
-                instance ?: AppUseCases(app).also { instance = it }
+            val current = instance
+            if (current != null && instanceApplication === app) return current
+            return synchronized(this) {
+                val locked = instance
+                if (locked != null && instanceApplication === app) {
+                    locked
+                } else {
+                    // 旧实例只可能出现在测试/换 Application 的场景；先把它的收集器停掉。
+                    locked?.dispose()
+                    AppUseCases(app).also {
+                        instance = it
+                        instanceApplication = app
+                    }
+                }
             }
         }
     }

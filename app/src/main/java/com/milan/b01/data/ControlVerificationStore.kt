@@ -33,8 +33,34 @@ internal object ControlVerificationStore {
         return VerificationState(label, phase, reason, sinceMs)
     }
 
+    /**
+     * 与 [read] 相同，但只从一次 `SharedPreferences.all` 快照里取键。
+     *
+     * 小组件/磁贴一次重画会同步读整份车况，不能在这里再逐个键触发 JNI；
+     * 调用方把同一份 `all` 传进来，既减少读取次数，也保证整帧看到的是同一时刻的值。
+     */
+    internal fun read(values: Map<String, *>, now: Long, vin: String): VerificationState? {
+        val label = values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_LABEL, vin)] as? String
+            ?: return null
+        val phase = phaseOf(values, vin) ?: return null
+        val sinceMs = (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_SINCE, vin)] as? Long) ?: 0L
+        val ttlMs = if (phase == VerificationPhase.WAITING) {
+            StatusMirrorKeys.VERIFICATION_TTL_MS
+        } else {
+            StatusMirrorKeys.VERIFICATION_FINAL_TTL_MS
+        }
+        if (!StatusTtl.isFresh(now, sinceMs, ttlMs)) return null
+        val reason = (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_REASON, vin)] as? String)
+            ?.let { runCatching { UnconfirmedReason.valueOf(it) }.getOrNull() }
+        return VerificationState(label, phase, reason, sinceMs)
+    }
+
     fun phaseOf(prefs: SharedPreferences, vin: String): VerificationPhase? =
         prefs.getString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin), null)
+            ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
+
+    internal fun phaseOf(values: Map<String, *>, vin: String): VerificationPhase? =
+        (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin)] as? String)
             ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
 
     fun isWaiting(prefs: SharedPreferences, vin: String): Boolean =
@@ -62,7 +88,7 @@ internal object ControlVerificationStore {
                         pending,
                     )
                 }
-                StatusSnapshotStore.invalidate()
+                ControlStateStore.commit(context, "verify:pending-result")
             }
             return
         }
@@ -73,7 +99,7 @@ internal object ControlVerificationStore {
                 System.currentTimeMillis(),
             )
         }
-        StatusSnapshotStore.invalidate()
+        ControlStateStore.commit(context, "verify:result")
     }
 
     /**
@@ -89,7 +115,7 @@ internal object ControlVerificationStore {
         val pendingKey = StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PENDING, vin)
         if (label == null) {
             prefs.edit { clearFor(this, vin) }
-            StatusSnapshotStore.invalidate()
+            ControlStateStore.commit(context, "verify:clear")
             return
         }
         val currentLabel = prefs.getString(
@@ -102,7 +128,7 @@ internal object ControlVerificationStore {
             if (label in pending) {
                 pending -= label
                 prefs.edit { putStringSet(pendingKey, pending) }
-                StatusSnapshotStore.invalidate()
+                ControlStateStore.commit(context, "verify:clear-pending")
             }
             return
         }
@@ -133,7 +159,7 @@ internal object ControlVerificationStore {
                 )
             }
         }
-        StatusSnapshotStore.invalidate()
+        ControlStateStore.commit(context, "verify:clear")
     }
 
     /** 新指令开始时清掉上一条的待确认记录（包括已结案的卡片）。 */

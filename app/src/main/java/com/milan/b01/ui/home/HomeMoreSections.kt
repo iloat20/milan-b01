@@ -1,56 +1,44 @@
 package com.milan.b01.ui.home
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.milan.b01.BuildConfig
 import com.milan.b01.app.di.AppUseCases
-import com.milan.b01.ui.data.ChargingSection
-import com.milan.b01.ui.data.ControlEventCard
+import com.milan.b01.ui.components.maskPhone
 import com.milan.b01.ui.data.DataUiState
-import com.milan.b01.ui.data.EnergyBreakdownCard
-import com.milan.b01.ui.data.MileageSection
+import com.milan.b01.ui.data.EnergyHero
 import com.milan.b01.ui.data.OverviewHero
-import com.milan.b01.ui.data.RawFields
-import com.milan.b01.ui.data.VehicleTotalsCard
-import com.milan.b01.ui.data.WeeklyTrendSection
-import com.milan.b01.ui.data.dataPageVisibility
 import com.milan.b01.ui.data.formatKm
 import com.milan.b01.ui.data.formatNumber
+import com.milan.b01.ui.data.mileageWindowTitle
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.profile.ProfileContent
-import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanWarningAccent
 
 /**
  * 首页底部的「用车数据」「我的」两块折叠卡。
  *
- * 数据卡复用数据页的概览/趋势/充电卡片，我的卡复用 [ProfileContent]；
- * 默认只占一行摘要，展开后才付出完整卡片高度。数据和设置已经在这张首页里，
+ * 数据卡只复用概览主卡的三项数字，我的卡复用 [ProfileContent]；
+ * 默认只占一行摘要，展开后才付出卡片高度。数据和设置已经在这张首页里，
  * 不再保留底栏或全屏页入口；取数状态由 [com.milan.b01.ui.home.HomeScreen] 统一持有。
  */
 @Composable
 internal fun HomeMoreSections(
     dataState: DataUiState,
     onRefreshData: () -> Unit,
-    onToggleRawFields: () -> Unit,
 ) {
     // 旋转/字体缩放后仍保持用户正在看的那一块，不因配置变更把卡片全部收起。
     var expanded by rememberSaveable { mutableStateOf<String?>(null) }
@@ -83,7 +71,6 @@ internal fun HomeMoreSections(
             HomeDataCards(
                 state = dataState,
                 onRefresh = onRefreshData,
-                onToggleRawFields = onToggleRawFields,
             )
         }
         HomeSectionRow(
@@ -99,77 +86,34 @@ internal fun HomeMoreSections(
 }
 
 /**
- * 首页数据卡：日常主数字、趋势、充电，以及需要核对时的原始字段与控车事件。
- * 卡片顺序与 DataScreen 保持一致，用户展开后不会看到两套排序。
+ * 首页数据卡：只保留综合能耗、近 7 天里程、车辆累计三项。
+ *
+ * 趋势、充电、用电构成、控车事件与原始字段都属于“点开再看”的明细，
+ * 不再堆进首页折叠区；这里只回答“现在大概多少、最近跑了多少、总共跑了多少”。
  */
 @Composable
 internal fun HomeDataCards(
     state: DataUiState,
     onRefresh: () -> Unit,
-    onToggleRawFields: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val visibility = dataPageVisibility(state)
     val report = state.report
 
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // 不在卡片里显示“更新于几分钟前”：数字只在点开时刷新，时间戳只会制造焦虑。
-            Spacer(Modifier.weight(1f))
-            TextButton(
-                onClick = onRefresh,
-                enabled = !state.isLoading,
-            ) {
-                Text(
-                    if (state.isLoading) "刷新中…" else "刷新",
-                    color = MilanText,
-                )
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-
-        if (!visibility.skipOverviewHero) {
+        if (report != null && !report.isEmpty) {
+            EnergyHero(
+                report = report,
+                nowMs = state.nowMs,
+                totalLabel = "车辆累计",
+            )
+        } else {
+            // 加载 / 失败 / 空数据仍复用概览段的既有状态，不在首页另造一套。
             OverviewHero(state, onRefresh)
         }
 
-        if (report != null) {
-            if (report.mileageTrend.isNotEmpty()) {
-                MileageSection(report, state.nowMs)
-            }
-            if (report.weeklyTrend.isNotEmpty()) {
-                WeeklyTrendSection(report, state.nowMs)
-            }
-            if (report.composition.isNotEmpty()) {
-                Spacer(Modifier.height(14.dp))
-                EnergyBreakdownCard(report)
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-        ChargingSection(state)
-
-        if (report != null && report.hasVehicleTotals) {
-            Spacer(Modifier.height(14.dp))
-            VehicleTotalsCard(report, state)
-        }
-
-        if (state.controlSummary.hasAny) {
-            Spacer(Modifier.height(14.dp))
-            ControlEventCard(state.controlSummary, state.windowDays, state.nowMs)
-        }
-
-        if (report != null && report.rawFields.isNotEmpty()) {
-            Spacer(Modifier.height(14.dp))
-            RawFields(
-                report = report,
-                expanded = state.rawFieldsVisible,
-                onToggle = onToggleRawFields,
-            )
-        }
-
-        if (state.error != null && visibility.hasAnyData) {
+        if (state.error != null && report?.hasAnyData == true) {
             Text(
                 "数据刷新失败：${state.error}",
                 style = MaterialTheme.typography.labelSmall,
@@ -196,16 +140,10 @@ internal fun dataSubtitle(state: DataUiState): String {
     }
     val parts = buildList {
         report.derivedAverageConsumption?.let { add("${formatNumber(it, 1)} kWh/100km") }
-        when {
-            report.todayMileageKm != null -> add("今日 ${formatKm(report.todayMileageKm)}")
-            report.recentMileageKm != null -> add("近 7 天 ${formatKm(report.recentMileageKm)}")
+        report.recentMileageKm?.let {
+            add("${mileageWindowTitle(report, state.nowMs)} ${formatKm(it)}")
         }
-        if (state.serverSessions.isNotEmpty()) add("充电 ${state.serverSessions.size} 次")
+        report.totalMileageKm?.let { add("累计 ${formatKm(it)}") }
     }
     return prefix + parts.joinToString(" · ").ifBlank { "暂无数据" }
-}
-
-private fun maskPhone(phone: String?): String? {
-    if (phone.isNullOrBlank() || phone.length < 7) return null
-    return phone.take(3) + "****" + phone.takeLast(4)
 }

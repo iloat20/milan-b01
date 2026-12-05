@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.milan.b01.ui.components.MilanCard
+import com.milan.b01.ui.components.maskPhone
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanError
@@ -126,9 +127,4 @@ internal fun SettingsRow(
             MilanIcon(MilanIconKind.Chevron, size = 13.dp, tint = MilanTertiary, strokeWidth = 1.8.dp)
         }
     }
-}
-
-private fun maskPhone(phone: String?): String? {
-    if (phone.isNullOrBlank() || phone.length < 7) return null
-    return phone.take(3) + "****" + phone.takeLast(4)
 }

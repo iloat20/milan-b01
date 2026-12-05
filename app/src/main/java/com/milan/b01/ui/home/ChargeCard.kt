@@ -26,6 +26,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
 import com.milan.b01.data.ChargeState
+import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
@@ -100,6 +101,7 @@ private fun ChargeProgress(progress: Float) {
 @Composable
 internal fun ChargeCard(
     status: VehicleStatus,
+    vehicle: Vehicle? = null,
     running: String?,
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
@@ -194,7 +196,7 @@ internal fun ChargeCard(
             )
         }
         // 电池预热只在车端上报 `batteryThermalRequest` 时出现：无热管理请求位的车型不显示入口。
-        if (ControlCapability.batteryPreheat(status)) {
+        if (ControlCapability.batteryPreheat(status, vehicle)) {
             val preheatOn = batteryPreheatActive(status)
             val preheatCommand = preheatOn?.let {
                 ControlCommands.byLabel(if (it) "关电池预热" else "开电池预热")

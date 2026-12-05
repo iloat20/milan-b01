@@ -4,13 +4,6 @@ import com.milan.b01.protocol.ClimateMode
 import com.milan.b01.protocol.ControlCommands
 import kotlin.math.abs
 
-/** 一台车。 */
-data class Vehicle(
-    val vin: String,
-    val carType: String,
-    val nickname: String,
-)
-
 /**
  * 充电状态位（信号 1149 `chargeState`）。
  *
@@ -75,6 +68,8 @@ data class VehicleStatus(
      * 生产仓储在服务端没给时间时必须显式传 RECEIVE_TIME_FALLBACK。
      */
     val capturedAtSource: CapturedAtSource = CapturedAtSource.SERVER,
+    /** 本机收到这份车况的时间（墙钟）；服务端时间可能有钟差，首页合并 effect 时用它。 */
+    val receivedAtMs: Long = 0L,
 ) {
     /** 遥测时间是否具备裁决资格；本机接收时间不能被当成车端采集时间。 */
     val hasServerCapturedAt: Boolean get() = capturedAtSource == CapturedAtSource.SERVER
@@ -151,6 +146,7 @@ object StatusMapper {
             latitude = number(signals, "latitude"),
             longitude = number(signals, "longitude"),
             signals = signals,
+            receivedAtMs = System.currentTimeMillis(),
         )
     }
 
@@ -216,6 +212,8 @@ object StatusMapper {
                 WINDOW_STATUS_KEYS.forEach { put(it, if (open) "1" else "0") }
             }
         },
+        // 镜像的 updatedAt 就是本机最后一次成功写入的时间，可以直接与 effect 时间比较。
+        receivedAtMs = snapshot.updatedAtMs,
     )
 
     /** 胎压原始值可能是 bar 或 kPa，>10 视为 kPa；非有限值按缺失处理。 */

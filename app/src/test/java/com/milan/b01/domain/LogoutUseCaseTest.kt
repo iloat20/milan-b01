@@ -9,6 +9,9 @@ import com.milan.b01.data.MilanDatabase
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
+import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleCapabilities
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
@@ -52,6 +55,7 @@ class LogoutUseCaseTest {
         }
 
         override fun refreshStatusNow() = Unit
+        override fun refreshStatusSoon(delayMs: Long) = Unit
         override fun applyStatusSchedule() = Unit
     }
 
@@ -65,8 +69,7 @@ class LogoutUseCaseTest {
         session = SessionRepository(context, MemoryCipher)
         session.clear()
         opPassword = OpPasswordStore(context, MemoryCipher)
-        opPassword.clear()
-    }
+        opPassword.clear()    }
 
     @After
     fun tearDown() = runBlocking {
@@ -87,6 +90,19 @@ class LogoutUseCaseTest {
 
         val background = FakeBackgroundTasks()
         var surfaceRefreshed = false
+        var alertsCleared = 0
+        val capabilities = VehicleCapabilityStore(context)
+        capabilities.save(
+            "account-A",
+            listOf(
+                Vehicle(
+                    vin = "LPAB1234567890626",
+                    carType = "B01",
+                    nickname = "我的 B01",
+                    capabilities = VehicleCapabilities(funcConfig = setOf("sunshade")),
+                ),
+            ),
+        )
         val useCase = LogoutUseCase(
             session = session,
             opPassword = opPassword,
@@ -94,7 +110,18 @@ class LogoutUseCaseTest {
             queue = queue,
             statusCache = StatusCache(context),
             backgroundTasks = background,
-            surfaceNotifier = SurfaceNotifier { surfaceRefreshed = true },
+            surfaceNotifier = object : SurfaceNotifier {
+                override suspend fun refresh() {
+                    surfaceRefreshed = true
+                }
+            },
+            alerts = object : VehicleAlertSink {
+                override suspend fun onStatus(status: com.milan.b01.data.VehicleStatus) = Unit
+                override fun clear() {
+                    alertsCleared++
+                }
+            },
+            capabilities = capabilities,
         )
 
         val result = useCase.execute()
@@ -103,9 +130,11 @@ class LogoutUseCaseTest {
         assertNull("会话必须先失效", session.session.first())
         assertNull("操作密码不能留给下一次登录", opPassword.get())
         assertEquals("待下发指令必须清空", 0, queue.all().size)
+        assertTrue("车辆能力缓存不能留给下一账号", capabilities.load("account-A", "LPAB1234567890626").known.not())
         assertTrue(background.cancelledControl)
         assertTrue(background.cancelledRefresh)
         assertTrue(surfaceRefreshed)
+        assertEquals("通知去重状态必须随账号清掉", 1, alertsCleared)
     }
 
     private fun oldAuth() = OldAuth(

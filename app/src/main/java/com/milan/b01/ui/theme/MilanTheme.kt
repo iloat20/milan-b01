@@ -4,12 +4,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.milan.b01.R
@@ -22,6 +24,17 @@ import com.milan.b01.R
  */
 val MilanBackground = Color(0xFF000000)
 val MilanSurface = Color(0xFF141416)
+
+/**
+ * 卡片材质：顶端略亮、底端略暗的 2% 垂直渐变。
+ *
+ * 纯平 `#141416` 在 OLED 低亮度下几乎和纯黑分不出边界，卡片会"糊"在背景里；
+ * 渐变只差 6 个色阶，不引入玻璃/模糊，却能给面板一个受光的实体感。
+ * 配合 [MilanTopHighlight] 的 1px 顶部高光，边缘就立住了。
+ */
+val MilanSurfaceTop = Color(0xFF17181A)
+val MilanSurfaceBottom = Color(0xFF121214)
+val MilanTopHighlight = Color(0x0AFFFFFF)
 val MilanSurfaceHigh = Color(0xFF1E1E20)
 val MilanSurfacePressed = Color(0xFF27272A)
 val MilanBorder = Color(0xFF2A2A2C)
@@ -49,12 +62,10 @@ val MilanWarningContainer = Color(0xFF231E10)
 val MilanWarningText = Color(0xFFEFD9A5)
 val MilanWarningAccent = Color(0xFFE8C56A)
 val MilanMuted = Color(0xFF9AA0A8)
-val MilanFaint = Color(0xFF6C727C)
 val MilanTextSoft = Color(0xFFD5D8DE)
 val MilanSurfaceSubtle = Color(0xFF1F2329)
 val MilanDataSurface = Color(0xFF121417)
 val MilanMapSurface = Color(0xFF0E0E10)
-val MilanChartBar = Color(0xFF2C2C30)
 val MilanChartSlice1 = Color(0xFFB9B9BE)
 val MilanChartSlice2 = Color(0xFF7C7C82)
 val MilanChartSlice3 = Color(0xFF4C4C52)
@@ -71,25 +82,71 @@ object MilanTextSize {
 }
 
 /**
- * 圆角：卡片 6dp、控件 12dp、胶囊全圆。
+ * 圆角：卡片 8dp、控件/输入框 12dp、底部面板 24dp、胶囊全圆。
  *
- * 参考特斯拉 App 的硬朗面板：卡片只保留很轻的圆角，宽度接近贴边；
- * 不再用 16dp 的大圆角，避免首页看起来像一组浮起的胶囊。
+ * 参考特斯拉 App 的硬朗面板：圆角只比"直角"软一档，宽度接近贴边。
+ * 此前 card 6 / tile 12 / field 14 / sheet 24 四档混用，同一个页面里
+ * 相邻控件的圆角差 2dp，肉眼说不出哪里不对但会觉得"不齐"；现在收敛成
+ * 8 / 12 / 24 三档，field 并入 tile。
+ *
+ * `chip` 目前没有页面引用（0.4.59 核查），但它是"胶囊全圆"这一档的规格位：
+ * 删掉后下次要胶囊圆角又得重新决定数值并散落到页面里，所以保留为规格而不是死代码。
  */
 object MilanRadius {
-    val card = 6.dp
+    val card = 8.dp
     val tile = 12.dp
     val chip = 100.dp
-    val field = 14.dp
+    val field = 12.dp
     val sheet = 24.dp
 }
 
-/** 页面统一水平留白：手机 8dp 贴边，宽屏仍保留 28dp 呼吸位。 */
+/**
+ * 页面统一水平留白：手机 8dp 贴边，宽屏仍保留 28dp 呼吸位。
+ *
+ * `card` / `gap` 目前没有页面引用（0.4.59 核查）：页面实际用的是 `HomeDensity` 那套
+ * 更紧的首页密度。保留这两个档位是为了让"卡片内边距/卡间距"在令牌层仍有名字，
+ * 不必等下次要调时又去页面里量一个数字回来。
+ */
 object MilanSpacing {
     val screen = 8.dp
     val card = 20.dp
     val gap = 12.dp
     val section = 26.dp
+}
+
+/**
+ * 动效令牌：全应用只有"展开/收起""按压""状态变化"三类运动，各自一个规格。
+ *
+ * 0.4.59 之前整个 UI 层只有电量进度条一处动画，折叠行展开是硬切、chevron 瞬间翻转、
+ * 控车键按下没有任何反馈——不是"动效太少"，是**没有反馈**。这里给三类运动各定一个规格，
+ * 页面只引用规格，不在组件里写 `tween(300)` 这类随手数字。
+ *
+ * 取值原则：展开/收起用偏软的弹簧（内容有体积感，不该像开关一样弹一下就完）；
+ * 按压用很短的无回弹曲线（按下要跟手，回弹会显得拖）；状态变化用线性缓动（数字/进度条不该抖）。
+ */
+object MilanMotion {
+    /**
+     * 折叠行、卡片展开与收起的高度过渡。
+     *
+     * 单独给一份 `IntSize` 规格：`expandVertically`/`shrinkVertically` 收的是
+     * `FiniteAnimationSpec<IntSize>`，和下面的 `Float` 规格不是同一个类型，不能共用一个值。
+     */
+    val expandSize = spring<IntSize>(dampingRatio = 0.86f, stiffness = 420f)
+
+    /** chevron 翻转、图标切换这类标量过渡。 */
+    val expand = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
+
+    /** 展开内容淡入淡出：比高度变化略短，避免内容先淡出再被裁掉。 */
+    const val ExpandFadeMs = 180
+
+    /** 控车键按下：按下立刻到位，松开不回弹。 */
+    const val PressMs = 90
+
+    /** 按下时缩到多少：0.96 只传达"按住了"，再小就像按钮坏了。 */
+    const val PressScale = 0.96f
+
+    /** 电量、续航这类连续数值的过渡。 */
+    const val ValueMs = 600
 }
 
 /**

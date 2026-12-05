@@ -12,27 +12,19 @@ import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleCapabilities
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
- * "刚进入执行中"的那次补画：进程级、单例、不占控车关键路径。
- *
- * 单独放一个 scope 而不是每次 new 一个：一条指令只补画一次，但每个 UseCase 实例都会
- * 被首页/小组件/磁贴各拿一份，逐实例建 scope 等于多攒几个永不被取消的 Job。
+ * 入队结果：小组件/磁贴只需要知道"接没接受"，不需要等回执。
  */
-private val phaseRepaintScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
-/** 入队结果：小组件/磁贴只需要知道"接没接受"，不需要等回执。 */
 sealed interface ControlDecision {
     /** [pendingId] 是队列行 id，也是这条 Work 的唯一名；重放时用它去重。 */
     data class Accepted(val command: ControlCommand, val pendingId: Long) : ControlDecision
@@ -109,8 +101,6 @@ class ExecuteControlCommandUseCase(
     private val queue: ControlQueue,
     /** WorkManager 调度端口；由 [com.milan.b01.app.di.AppUseCases] 注入。 */
     private val backgroundTasks: BackgroundTasks,
-    /** 桌面刷新端口；测试里换成空实现，避免 Robolectric 卡在 Glance。 */
-    private val surfaceNotifier: SurfaceNotifier,
     /** 测试可以替换；生产固定走 [VehicleRepository]。 */
     private val sender: ControlSender = ControlSender { vehicle, command, password, preState ->
         vehicles.sendControl(vehicle.vin, vehicle.carType, command, password, preState)
@@ -119,7 +109,15 @@ class ExecuteControlCommandUseCase(
     private val events: ControlEventStore? = null,
     /** 首页与 Worker 共用的终态实现；不传时用同一组依赖构造，测试仍可只传旧参数。 */
     private val completion: ControlCompletionUseCase =
-        ControlCompletionUseCase(queue, mirror, events, surfaceNotifier),
+        ControlCompletionUseCase(queue, mirror, events),
+    /**
+     * 准入队列：只包“查 activeCount + 插 PENDING + claim”，毫秒级。
+     * 发送队列：包 HTTP 与收尾，弱网时只挡下一条发送，不挡下一次点击。
+     */
+    private val admissionQueue: SerialQueue = SerialQueue("control-admission"),
+    private val sendQueue: SerialQueue = SerialQueue("control-send"),
+    /** 按 VIN 缓存的能力/权限；系统入口不能等车辆列表网络往返。 */
+    private val capabilities: VehicleCapabilityStore? = null,
 ) {
 
     /** 镜像 + 队列的单飞判定；两个入口共用，避免同一组规则各写一份后走偏。 */
@@ -131,19 +129,36 @@ class ExecuteControlCommandUseCase(
         // （控制客户端超时 8 秒）。系统入口是广播回调，10 秒内不返回就会被系统掐掉，
         // 用户看到的就是"点了没反应"。镜像里已有在途指令时根本没有必要等锁。
         preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
-        // 镜像去重是“读-判断-写”，两个入口同时点会同时通过；进程级锁把
-        // “查 activeCount + 插入 PENDING”变成一次原子判定。
-        return ControlExecutionGate.mutex.withLock {
+        // 镜像去重是“读-判断-写”，两个入口同时点会同时通过；进程级准入队列把
+        // “查 activeCount + 插入 PENDING”变成一次原子判定。它只做毫秒级工作，
+        // 不包 HTTP：发送慢不能把下一次点击挡在队列外。
+        return admissionQueue.run {
             // 拿到锁后再判一次：等锁期间可能已经有指令进入执行/待确认。
-            preflight.mirrorBlockReason()?.let { return ControlDecision.Ignored(it) }
+            preflight.mirrorBlockReason()?.let { return@run ControlDecision.Ignored(it) }
 
             // 没有车就没有 vehicleId 可写；提前拒绝比写一条注定失败的队列行更诚实。
             val stored = session.snapshot()
             val vin = stored?.selectedVin.orEmpty()
-            if (vin.isBlank()) return ControlDecision.Ignored("登录已失效，请打开 App")
+            if (vin.isBlank()) return@run ControlDecision.Ignored("登录已失效，请打开 App")
+
+            // 系统入口没有首页那份车辆对象，只能读按 VIN 落盘的缓存。缓存为 UNKNOWN
+            // （首次登录/旧版本/车辆列表暂时缺字段）时 ControlCatalog 会按未知放行，
+            // 不能把“还没拿到能力”当成“车辆不支持”。
+            val capability = capabilities?.load(stored?.accountId.orEmpty(), vin)
+            if (capability != null) {
+                val gateVehicle = Vehicle(
+                    vin = vin,
+                    carType = stored?.selectedCarType.orEmpty(),
+                    nickname = stored?.selectedNickname.orEmpty(),
+                    capabilities = capability,
+                )
+                ControlCatalog.blockReason(gateVehicle, command)?.let {
+                    return@run ControlDecision.Ignored(it)
+                }
+            }
 
             // 数据库行是跨进程的权威闸门：镜像里的 pending 可能已被别的进程清掉。
-            preflight.queueBlockedReason(vin)?.let { return ControlDecision.Ignored(it) }
+            preflight.queueBlockedReason(vin)?.let { return@run ControlDecision.Ignored(it) }
 
             // preState 是因果证据，只能读原始遥测；展示层 effect 可能来自上一条指令，
             // 用它算“下发前状态”会把上一次推断当成这次的真实起点。
@@ -158,14 +173,16 @@ class ExecuteControlCommandUseCase(
             // 镜像只是展示层：写失败不能阻断 ControlWork 入队，否则会留下一条永远没人执行的 PENDING 行。
             ignoreFailure {
                 mirror.queue(
-                    command.label,
-                    vin,
+                    label = command.label,
+                    vin = vin,
                     ttlMs = ControlCommandTtl.ttlMs(command.label),
+                    pendingId = pendingId,
                 )
             }
             // 点击即翻：queue 那一步只写"已排队"文案，状态值还是旧的（已上锁）。
             // 这里立刻把展示层翻到目标一侧（未上锁 / 后备箱未关），不必等 Worker 的 begin。
-            ignoreFailure { mirror.preview(command.label, vin) }
+            // 两次镜像写入各自 commit，桌面/首页由 ControlStateStore 自动通知，不再手发事件。
+            ignoreFailure { mirror.preview(command.label, vin, pendingId) }
             backgroundTasks.enqueueControl(pendingId, command.label)
             ControlDecision.Accepted(command, pendingId)
         }
@@ -190,6 +207,12 @@ class ExecuteControlCommandUseCase(
         if (stored != null && stored.selectedVin.isNotBlank() && stored.selectedVin != vehicle.vin) {
             return ControlOutcome.Ignored("车辆已切换，请刷新首页后再试")
         }
+        // 能力/权限是硬门禁：云端明确说过不支持/未授权的指令，不能等到车端拒绝才提示。
+        // 这里的 status 传 null：首页路径只依赖车辆列表能力；信号门禁由 UI 和车况决定，
+        // 避免把一份已经过期的镜像当成“车辆现在没有这个硬件”。
+        (ControlCatalog.decide(vehicle, null, command) as? ControlAvailability.Blocked)?.let {
+            return ControlOutcome.Ignored(it.message)
+        }
         preflight.mirrorBlockReason()?.let { return ControlOutcome.Ignored(it) }
 
         // 数据库行是跨进程的权威闸门：不能只靠镜像里的 pending/queued 文案。
@@ -201,51 +224,76 @@ class ExecuteControlCommandUseCase(
         var sessionFence: SessionFence? = null
         var earlyOutcome: ControlOutcome? = null
 
-        // 锁只包“读 activeCount + 插入 PENDING + 原子 claim”，网络绝不放在锁里：
+        // 准入队列只包“读 activeCount + 插入 PENDING + 原子 claim”，网络绝不放在锁里：
         // 否则一次弱网会把首页、磁贴、Worker 全部串行挡住数分钟。
-        ControlExecutionGate.mutex.withLock {
-            // 等锁期间用户可能已经切车/换号，插入前再核对一次当前会话。
-            val live = try {
-                session.snapshot()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                null
+        //
+        // 但准入段的 worker 不属于调用方协程：调用方在等锁时被取消（用户退出首页），
+        // worker 仍会把 enqueue + markRunning 跑完，而 inline 路径又不排 Work，
+        // 这一行就会永远停在 RUNNING，activeCount 一直挡到进程重启。
+        // 因此准入段必须不可取消；若取消恰好发生在它跑完之后，补一条 UNCERTAIN 再退出。
+        try {
+            withContext(NonCancellable) {
+                admissionQueue.run {
+                    // 等锁期间用户可能已经切车/换号，插入前再核对一次当前会话。
+                    val live = try {
+                        session.snapshot()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                    if (live != null && live.selectedVin.isNotBlank() && live.selectedVin != vehicle.vin) {
+                        earlyOutcome = ControlOutcome.Ignored("车辆已切换，请刷新首页后再试")
+                        return@run
+                    }
+                    // 记录真正获准发送的会话身份；网络返回后与它比较，而不是只看当前账号/车辆。
+                    sessionFence = (live ?: stored)?.fenceFor(vehicle.vin)
+                    // 上面那次 activeCount 只是快速失败；真正的单飞判定必须在锁内重做，
+                    // 否则两个首页请求可以同时看到 0 然后各自插一条 PENDING。
+                    preflight.queueBlockedReason(vehicle.vin)?.let {
+                        earlyOutcome = ControlOutcome.Ignored(it)
+                        return@run
+                    }
+                    // 等锁期间可能又有一条指令进入“待确认”；在插入前用最新镜像再挡一次。
+                    // 这里不读 effect：待确认计数只依赖原始验证记录，且 preState 必须来自 observed。
+                    val latest = mirror.peekObserved()
+                    if ((latest?.verificationExtraCount ?: 0) > 0) {
+                        earlyOutcome = ControlOutcome.Ignored("还有待确认的控车指令，请先刷新车况")
+                        return@run
+                    }
+                    // 真正排队前的最后一帧才是“下发前状态”。锁外的快照可能已经等了几百毫秒，
+                    // 期间别的入口完成了一条指令，再拿旧快照算因果会把“本来就已经锁着”当成这次成功。
+                    preState = preStateOf(latest, vehicle.vin, command.label)
+                    pendingId = queue.enqueue(
+                        command,
+                        vehicle.vin,
+                        preState = preState,
+                        sessionEpoch = sessionFence?.epoch,
+                    )
+                    // 事件账本按“真正开始下发”的墙钟入窗；否则今天才结案的旧指令会被算成最近一次。
+                    issuedAtMs = System.currentTimeMillis()
+                    if (!queue.markRunning(pendingId)) {
+                        earlyOutcome = ControlOutcome.Ignored("这条指令已经被另一个入口接管")
+                        return@run
+                    }
+                }
             }
-            if (live != null && live.selectedVin.isNotBlank() && live.selectedVin != vehicle.vin) {
-                earlyOutcome = ControlOutcome.Ignored("车辆已切换，请刷新首页后再试")
-                return@withLock
+        } catch (e: CancellationException) {
+            // 行已经 claim 成功但调用方被取消：请求还没发出去，也可能马上要发；
+            // 按“未知”收口，既不重发也不让它占住 activeCount。
+            if (pendingId > 0L && earlyOutcome == null) {
+                withContext(NonCancellable) {
+                    val allowed = sessionFence?.matches(liveSession()) ?: true
+                    completion.handleCancellation(
+                        pendingId = pendingId,
+                        vehicleId = vehicle.vin,
+                        label = command.label,
+                        issuedAtMs = issuedAtMs,
+                        allowed = allowed,
+                    )
+                }
             }
-            // 记录真正获准发送的会话身份；网络返回后与它比较，而不是只看当前账号/车辆。
-            sessionFence = (live ?: stored)?.fenceFor(vehicle.vin)
-            // 上面那次 activeCount 只是快速失败；真正的单飞判定必须在锁内重做，
-            // 否则两个首页请求可以同时看到 0 然后各自插一条 PENDING。
-            preflight.queueBlockedReason(vehicle.vin)?.let {
-                earlyOutcome = ControlOutcome.Ignored(it)
-                return@withLock
-            }
-            // 等锁期间可能又有一条指令进入“待确认”；在插入前用最新镜像再挡一次。
-            // 这里不读 effect：待确认计数只依赖原始验证记录，且 preState 必须来自 observed。
-            val latest = mirror.peekObserved()
-            if ((latest?.verificationExtraCount ?: 0) > 0) {
-                earlyOutcome = ControlOutcome.Ignored("还有待确认的控车指令，请先刷新车况")
-                return@withLock
-            }
-            // 真正排队前的最后一帧才是“下发前状态”。锁外的快照可能已经等了几百毫秒，
-            // 期间别的入口完成了一条指令，再拿旧快照算因果会把“本来就已经锁着”当成这次成功。
-            preState = preStateOf(latest, vehicle.vin, command.label)
-            pendingId = queue.enqueue(
-                command,
-                vehicle.vin,
-                preState = preState,
-                sessionEpoch = sessionFence?.epoch,
-            )
-            // 事件账本按“真正开始下发”的墙钟入窗；否则今天才结案的旧指令会被算成最近一次。
-            issuedAtMs = System.currentTimeMillis()
-            if (!queue.markRunning(pendingId)) {
-                earlyOutcome = ControlOutcome.Ignored("这条指令已经被另一个入口接管")
-                return@withLock
-            }
+            throw e
         }
         earlyOutcome?.let { return it }
 
@@ -290,7 +338,18 @@ class ExecuteControlCommandUseCase(
         val password = savedPassword()
             ?: return abandon(pendingId, row.vehicleId, "还没设置操作密码，打开 MILAN 设置后再试")
         // 车直接从会话里拼：小组件回调里再走一次车辆列表接口要多一个往返，还会把延迟叠在本就急的动作上。
-        val vehicle = Vehicle(stored.selectedVin, stored.selectedCarType, stored.selectedNickname)
+        val cachedCapabilities = capabilities?.load(stored.accountId, row.vehicleId)
+        val vehicle = Vehicle(
+            stored.selectedVin,
+            stored.selectedCarType,
+            stored.selectedNickname,
+            capabilities = cachedCapabilities ?: VehicleCapabilities.UNKNOWN,
+        )
+        // 补发/旧版本 PENDING 行可能没经过 enqueue 的新门禁；执行前再判一次。
+        // 缓存未知时 ControlCatalog 会放行，不能因为“没缓存”把旧行当成不支持。
+        (ControlCatalog.decide(vehicle, null, command) as? ControlAvailability.Blocked)?.let {
+            return abandon(pendingId, row.vehicleId, it.message)
+        }
         val issuedAtMs = System.currentTimeMillis()
         if (!queue.markRunning(pendingId, issuedAtMs, row.preState)) {
             return ControlOutcome.Ignored("已被另一入口接管")
@@ -308,10 +367,18 @@ class ExecuteControlCommandUseCase(
 
     /** 起跑前的拒绝（没密码/没这辆车）：结案、清掉"已排队"、给一句能看懂的话。 */
     private suspend fun abandon(pendingId: Long, vehicleId: String, message: String): ControlOutcome {
-        queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+        // 两个调用时机不一样：能力门禁在 claim 之前（PENDING），sendBody 没密码在 claim 之后
+        // （RUNNING）。前者只能条件收口，后者必须覆盖自己刚 claim 的行；若已被另一入口结案，
+        // 不能再把失败文案写进镜像。
+        val moved = if (queue.find(pendingId)?.status == ControlQueueStatus.RUNNING) {
+            queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+        } else {
+            queue.finishIfPending(pendingId, ControlQueueStatus.FAILED)
+        }
+        if (!moved) return ControlOutcome.Ignored("结果已由另一入口确认")
         try {
-            mirror.finish(message, vehicleId, failed = true)
-            surfaceNotifier.refresh()
+            // finish 自己 commit，桌面由 ControlStateStore 统一通知。
+            mirror.finish(message, vehicleId, failed = true, pendingId = pendingId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -332,13 +399,49 @@ class ExecuteControlCommandUseCase(
         fence: SessionFence?,
         issuedAtMs: Long,
     ): ControlOutcome {
-        // UI 镜像失败不该阻断控车；真正的终态以队列行为准。
+        // 只有发送段串行：准入已经在 executeInline/enqueue 里完成，弱网时下一条点击
+        // 仍能立刻拿到“已排队”反馈，不会被这条 HTTP 挡在闸门外。
+        var entered = false
+        return try {
+            sendQueue.run {
+                entered = true
+                sendBody(pendingId, vehicle, command, password, preState, fence, issuedAtMs)
+            }
+        } catch (e: CancellationException) {
+            // 在队列里等待时被取消：这条行已经 claim 成 RUNNING，必须落 UNCERTAIN，
+            // 否则会一直占着 activeCount，把后续控车挡到进程重启。
+            if (!entered) {
+                withContext(NonCancellable) {
+                    val allowed = fence?.matches(liveSession()) ?: true
+                    completion.handleCancellation(
+                        pendingId = pendingId,
+                        vehicleId = vehicle.vin,
+                        label = command.label,
+                        issuedAtMs = issuedAtMs,
+                        allowed = allowed,
+                    )
+                }
+            }
+            throw e
+        }
+    }
+
+    private suspend fun sendBody(
+        pendingId: Long,
+        vehicle: Vehicle,
+        command: ControlCommand,
+        password: String,
+        preState: String?,
+        fence: SessionFence?,
+        issuedAtMs: Long,
+    ): ControlOutcome {
+        // UI 镜像失败不该阻断控车；真正的终态以队列行为准。begin 自己 commit，
+        // 桌面由 ControlStateStore 统一通知，不在发送关键路径上等 Glance。
         try {
-            mirror.begin(command.label, vehicle.vin)
-            // 已经进入"执行中"：立刻补画一次桌面，让小组件从"已排队"翻成"执行中"。
-            // 这里**不 await**：一次 Glance 重绘 100–300ms，等了就等于给下发本身加延迟；
-            // 失败也只是这一帧没画，回执之后的那次重绘会补上。
-            phaseRepaintScope.launch { ignoreFailure { surfaceNotifier.refresh() } }
+            mirror.begin(command.label, vehicle.vin, pendingId)
+        } catch (e: CancellationException) {
+            // 取消必须继续向上抛；否则一个已经被取消的协程会继续把指令发出去。
+            throw e
         } catch (_: Exception) {
             // 镜像只是展示层缓存；写失败时保持队列 RUNNING，后续回执仍会写终态。
         }

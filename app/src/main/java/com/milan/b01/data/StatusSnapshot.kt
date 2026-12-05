@@ -92,4 +92,19 @@ data class StatusSnapshot(
     val controlMessage: String? = null,
     /** [controlMessage] 是否为失败文案；跨进程重启后仍要按红条展示。 */
     val controlFailed: Boolean = false,
+    /**
+     * 当前展示值叠加的乐观控车效果；null 表示这一帧来自原始遥测。
+     *
+     * 首页订阅镜像时用它判断“这条锁止/充电翻转是不是桌面点击产生的”，
+     * [controlEffectAtMs] 必须晚于首页当前车况的接收时间才允许合并。
+     */
+    val controlEffect: String? = null,
+    val controlEffectAtMs: Long = 0L,
+    /**
+     * 当前展示相位对应的队列行 id；0 表示老数据/无 id 写入。
+     *
+     * 对账用：进程重启或 DB 与 SharedPreferences 被分开清理后，用它判断
+     * “镜像里画的这一条，还是不是 DB 里最靠前的那一条”。不参与任何文案。
+     */
+    val activeControlId: Long = 0L,
 )

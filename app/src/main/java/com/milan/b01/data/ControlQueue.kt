@@ -1,6 +1,7 @@
 package com.milan.b01.data
 
 import android.content.Context
+import android.util.Log
 import com.milan.b01.protocol.ControlCommand
 
 /**
@@ -64,6 +65,7 @@ class ControlQueue(
         preState: String? = null,
     ): Boolean {
         if (id <= 0) return false
+        if (!transitionAllowed(id, ControlQueueStatus.RUNNING, "markRunning")) return false
         return dao.setStarted(
             id = id,
             status = ControlQueueStatus.RUNNING,
@@ -72,6 +74,22 @@ class ControlQueue(
             preStateSource = preStateSourceOf(preState),
             nowMs = nowMs,
         ) > 0
+    }
+
+    /**
+     * 写状态前先过一遍显式迁移表。
+     *
+     * DAO 的条件 UPDATE 仍然保留：它是并发闸门，负责“谁先写到算谁的”。
+     * 这里只负责给非法迁移一个可读的名字，避免所有拒绝都表现为影响 0 行。
+     */
+    private suspend fun transitionAllowed(id: Long, target: String, action: String): Boolean {
+        val row = find(id) ?: return false
+        val violation = ControlCommandTransitions.violation(row.status, target)
+        if (violation != null) {
+            Log.w("Milan", "control transition rejected: $action id=$id $violation")
+            return false
+        }
+        return true
     }
 
     /**
@@ -109,17 +127,23 @@ class ControlQueue(
      */
     suspend fun expireIfPending(id: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (id <= 0) return false
+        if (!transitionAllowed(id, ControlQueueStatus.EXPIRED, "expireIfPending")) return false
         val changed = dao.expireIfPending(id, nowMs) > 0
         if (changed) sessionLedger.forget(id)
         return changed
     }
 
-    /** 按 VIN 收口所有已过期的 PENDING 行；返回真正被改写的条数。 */
-    suspend fun expirePending(vin: String, nowMs: Long = System.currentTimeMillis()): Int {
+    /**
+     * 按 VIN 收口所有已过期的 PENDING 行；返回真正被改写的行 id。
+     *
+     * 调用方清镜像时必须带其中最后一条 id：收口与清镜像之间用户可能又排了新指令，
+     * 不带 id 的 finish 会把新相位一起擦掉。
+     */
+    suspend fun expirePending(vin: String, nowMs: Long = System.currentTimeMillis()): List<Long> {
         val rows = dao.expiredPending(vin, nowMs)
-        var expired = 0
+        val expired = mutableListOf<Long>()
         for (row in rows) {
-            if (expireIfPending(row.id, nowMs)) expired++
+            if (expireIfPending(row.id, nowMs)) expired += row.id
         }
         return expired
     }
@@ -138,12 +162,36 @@ class ControlQueue(
     suspend fun runningStartedBefore(beforeMs: Long): List<PendingControlCommand> =
         dao.runningStartedBefore(beforeMs)
 
-    suspend fun markFinished(id: Long, status: String) {
-        if (id > 0) {
-            // 已过期/已取消的行不允许再被迟到路径改写终态（见 setStatusUnlessClosed）。
-            dao.setStatusUnlessClosed(id, status)
-            sessionLedger.forget(id)
-        }
+    /**
+     * 尝试把行收口到终态。
+     *
+     * @return 是否真正写进数据库。并发裁决/迟到回执可能已经先一步结了案，
+     * 调用方必须用返回值决定要不要再写事件账本和镜像，不能假定自己一定赢。
+     */
+    suspend fun markFinished(id: Long, status: String): Boolean {
+        if (id <= 0) return false
+        if (!transitionAllowed(id, status, "markFinished")) return false
+        // 已过期/已取消的行不允许再被迟到路径改写终态（见 setStatusUnlessClosed）。
+        // 只有真正写进去才忘掉账本：并发 claim 把行改成 RUNNING 时，这条 UPDATE 会落空，
+        // 不能顺手把它的会话归属抹掉，否则 Worker 下一次读账本会误判成“无归属”而取消。
+        val changed = dao.setStatusUnlessClosed(id, status)
+        if (changed > 0) sessionLedger.forget(id)
+        return changed > 0
+    }
+
+    /**
+     * 只收口仍为 PENDING 的行。
+     *
+     * 用于 Replay / 重试耗尽这类“基于查询结果做决定”的路径：查出来时是 PENDING，
+     * 不代表写回时还是。Worker 若已 claim 成 RUNNING，这里必须返回 false 并让调用方
+     * 放弃镜像写入，不能把一条可能已发出的指令改成“未下发”。
+     */
+    suspend fun finishIfPending(id: Long, status: String): Boolean {
+        if (id <= 0) return false
+        if (!transitionAllowed(id, status, "finishIfPending")) return false
+        val changed = dao.setStatusIfPending(id, status)
+        if (changed > 0) sessionLedger.forget(id)
+        return changed > 0
     }
 
     /**
@@ -155,7 +203,11 @@ class ControlQueue(
      * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
     suspend fun markUncertain(id: Long): Boolean =
-        if (id > 0) dao.setStatusIfActive(id, ControlQueueStatus.UNCERTAIN) > 0 else false
+        if (id > 0 && transitionAllowed(id, ControlQueueStatus.UNCERTAIN, "markUncertain")) {
+            dao.setStatusIfActive(id, ControlQueueStatus.UNCERTAIN) > 0
+        } else {
+            false
+        }
 
     /** 待裁决的行（按车架号过滤，按入队顺序）。 */
     suspend fun uncertain(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
@@ -173,7 +225,11 @@ class ControlQueue(
      * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
     suspend fun markSentUnconfirmed(id: Long): Boolean =
-        if (id > 0) dao.setStatusIfActive(id, ControlQueueStatus.SENT_UNCONFIRMED) > 0 else false
+        if (id > 0 && transitionAllowed(id, ControlQueueStatus.SENT_UNCONFIRMED, "markSentUnconfirmed")) {
+            dao.setStatusIfActive(id, ControlQueueStatus.SENT_UNCONFIRMED) > 0
+        } else {
+            false
+        }
 
     /** 全部待裁决的行：UNCERTAIN + SENT_UNCONFIRMED（按车架号过滤）。 */
     suspend fun awaitingAdjudication(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
@@ -210,25 +266,26 @@ class ControlQueue(
      * 不能再用全局 `UPDATE ... WHERE status='PENDING' AND retryCount>=...`：它不按 VIN/代次
      * 过滤，会把上一会话的遗留行一起改 FAILED，随后镜像又可能写到当前 VIN。
      *
-     * @return 当前会话里被收口为 FAILED 的行数
+     * @return 当前会话里真正被收口为 FAILED 的行 id；调用方用它清对应镜像相位，
+     * 不能不带 pendingId 地清，否则会误清这段时间里新排队的指令。
      */
     suspend fun closeExhausted(
         vin: String,
         expectedEpoch: Long,
         maxRetry: Int = MAX_RETRY,
         nowMs: Long = System.currentTimeMillis(),
-    ): Int {
+    ): List<Long> {
         val rows = dao.exhaustedPending(vin, maxRetry, nowMs)
-        var currentFailures = 0
+        val failed = mutableListOf<Long>()
         for (row in rows) {
             if (sessionEpoch(row.id) != expectedEpoch) {
-                markFinished(row.id, ControlQueueStatus.CANCELLED)
+                finishIfPending(row.id, ControlQueueStatus.CANCELLED)
             } else {
-                markFinished(row.id, ControlQueueStatus.FAILED)
-                currentFailures++
+                // 并发裁决/Worker claim 可能已经先把它推进了；只有本次真正写成 FAILED 才返回。
+                if (finishIfPending(row.id, ControlQueueStatus.FAILED)) failed += row.id
             }
         }
-        return currentFailures
+        return failed
     }
 
     suspend fun pendingForReplay(
@@ -259,6 +316,18 @@ class ControlQueue(
         vin: String,
         nowMs: Long = System.currentTimeMillis(),
     ): Int = dao.inFlightCount(vin, nowMs, unresolvedCutoff(nowMs))
+
+    /**
+     * 当前最靠前的一条活动行，用于把展示镜像从数据库反推回来。
+     *
+     * “活动”与 [activeCount] 同一口径：RUNNING、未过期的 PENDING、15 分钟内未裁决的
+     * UNCERTAIN/SENT_UNCONFIRMED。取最新一条而不是最早一条：后入队的指令已经覆盖了
+     * 前一条的展示语义，镜像应该跟最后一条走。
+     */
+    suspend fun activeRow(
+        vin: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): PendingControlCommand? = dao.activeRow(vin, nowMs, unresolvedCutoff(nowMs))
 
     private fun unresolvedCutoff(nowMs: Long): Long = nowMs - UNRESOLVED_ACTIVE_WINDOW_MS
 

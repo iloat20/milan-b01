@@ -1,6 +1,7 @@
 package com.milan.b01.ui.home
 
 import com.milan.b01.data.StatusSnapshot
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
@@ -17,6 +18,8 @@ class HomeMirrorIoTest {
         val caller = Thread.currentThread()
         var observed: Thread? = null
         val mirror = object : HomeMirror {
+            override val state = MutableStateFlow<StatusSnapshot?>(null)
+
             override fun peek(): StatusSnapshot? {
                 observed = Thread.currentThread()
                 return null

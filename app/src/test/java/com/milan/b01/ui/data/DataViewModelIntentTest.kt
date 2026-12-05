@@ -30,9 +30,7 @@ import org.robolectric.annotation.Config
 /**
  * 意图连续派发后的状态收敛，以及"中间态不泄漏"。
  *
- * 取消 7/30 切换后窗口固定为 [LOCAL_RECORD_DAYS]，这里锁两件事：
- * 1. 任何一次发射出来的状态里，`stats` 只能来自当前窗口，不能出现"统计按旧窗口算"的中间态；
- * 2. 在途的旧请求即使晚于新请求返回，也不能覆盖新结果（靠 `loadToken`，不是靠"取消恰好生效"）。
+ * 在途的旧请求即使晚于新请求返回，也不能覆盖新结果（靠 `loadToken`，不是靠"取消恰好生效"）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -102,44 +100,17 @@ class DataViewModelIntentTest {
     }
 
     @Test
-    fun `ForceRefresh 之后 ToggleRawFields，状态收敛且数字是固定 30 天窗口`() {
+    fun `ForceRefresh 之后状态收敛`() {
         val (viewModel, _) = newViewModel { result() }
 
         viewModel.onIntent(DataIntent.ForceRefresh)
-        viewModel.onIntent(DataIntent.ToggleRawFields)
 
         val final = viewModel.state.value
-        assertEquals("窗口固定为 30 天", LOCAL_RECORD_DAYS, final.windowDays)
-        assertEquals("原始字段开关", true, final.rawFieldsVisible)
         assertEquals("加载态已收敛", false, final.isLoading)
         assertNull("不该留下错误", final.error)
         assertEquals(EnergyDataQuality.REMOTE_FULL, final.sourceQuality)
 
-        // 窗口统计只保留充电会话条数；电量/电费/行程都不再从本地推算。
-        assertEquals(2, final.stats.rangeSessions.size)
         assertEquals(300.0, final.report?.cumulativeEnergyKwh ?: -1.0, 0.001)
-    }
-
-    @Test
-    fun `任何一次发射的 state 里 stats 都与自己的数据和窗口自洽`() {
-        val (viewModel, seen) = newViewModel { result() }
-
-        viewModel.onIntent(DataIntent.ForceRefresh)
-        viewModel.onIntent(DataIntent.ToggleRawFields)
-
-        assertTrue("应当留有多帧状态", seen.size >= 3)
-        seen.forEach { state ->
-            // 加载帧允许没有会话；已加载帧必须是当前窗口的两段会话，不能出现半更新列表。
-            assertTrue(
-                "窗口 ${state.windowDays} 的会话数异常",
-                state.stats.rangeSessions.isEmpty() || state.stats.rangeSessions.size == 2,
-            )
-        }
-
-        // 原始字段一旦展开，不允许在后续帧里被翻回去。
-        val firstVisibleIndex = seen.indexOfFirst { it.rawFieldsVisible }
-        assertTrue(firstVisibleIndex >= 0)
-        seen.drop(firstVisibleIndex).forEach { assertTrue(it.rawFieldsVisible) }
     }
 
     @Test
@@ -171,8 +142,7 @@ class DataViewModelIntentTest {
         firstCallGate.complete(Unit)
 
         val final = viewModel.state.value
-        assertEquals(LOCAL_RECORD_DAYS, final.windowDays)
-        assertEquals(2, final.stats.rangeSessions.size)
+        assertEquals(EnergyDataQuality.REMOTE_FULL, final.sourceQuality)
         assertEquals("旧请求的报表不得覆盖新结果", 300.0, final.report?.cumulativeEnergyKwh ?: -1.0, 0.001)
     }
 

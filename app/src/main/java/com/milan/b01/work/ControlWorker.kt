@@ -7,25 +7,19 @@ import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StoredSession
+import com.milan.b01.data.Vehicle
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlAdjudication
+import com.milan.b01.domain.ControlCatalog
 import com.milan.b01.domain.ControlCompletionResult
-import com.milan.b01.domain.ControlExecutionGate
 import com.milan.b01.domain.ControlPreState
+import com.milan.b01.domain.SurfaceEvent
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** 相位补画的进程级 scope：只为"执行中"那一帧服务，不参与任何结果判断。 */
-private val repaintScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * 磁贴与小组件触发的一次性控车任务。
@@ -71,6 +65,15 @@ class ControlWorker(
     private var refreshAfterControl = false
 
     /**
+     * 补拉车况时复用的车辆对象。
+     *
+     * [RefreshVehicleStatusUseCase.execute] 不传车时会先拉一次车辆列表再拉车况；
+     * 控车后要补拉 3–4 遍，等于多打 3–4 次列表请求。行里已有 VIN，会话里已有车型/昵称，
+     * 直接拼出来即可，列表只需要在真正解析不到车时才拉。
+     */
+    private var refreshVehicle: Vehicle? = null
+
+    /**
      * 刚发的指令是不是空调（cmdid 170）。空调类的车内温度只有空调运行后才由车端抽样上报，
      * 6 秒那遍基本拿不到，所以额外补一遍慢刷新（见 [refreshStatusOnce]）。
      */
@@ -110,13 +113,18 @@ class ControlWorker(
         refreshAfterControl = false
         climateLagging = false
         sendPreState = null
+        refreshVehicle = null
         // 老版本入队的 Work 没有 id：pendingId = 0 时无法定位队列行，只能放弃。
         val pendingId = inputData.getLong(KEY_PENDING_ID, 0L)
         if (pendingId <= 0) return Result.success()
 
         val row = queue.find(pendingId) ?: run {
             // 行已经不在了：队列被别处收口，但镜像里的"已排队"没人清，就会挂到 TTL 才消失。
-            clearSilentQueue(inputData.getString(KEY_COMMAND).orEmpty(), "指令已结束，未下发")
+            clearSilentQueue(
+                label = inputData.getString(KEY_COMMAND).orEmpty(),
+                message = "指令已结束，未下发",
+                pendingId = pendingId,
+            )
             return Result.success()
         }
         // 行在入队时钉住的登录代次必须与当前会话一致；同账号重登、老版本无账本的行
@@ -128,10 +136,19 @@ class ControlWorker(
             ownerSession.sessionEpoch != queuedEpoch ||
             ownerSession.selectedVin != row.vehicleId
         ) {
-            queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
+            // 只取消仍为 PENDING 的行：另一个 Worker 可能已经 claim 成 RUNNING 并开始发送，
+            // 这里的登出/切车判断不能把一条已经在路上的指令改成“未下发”。
+            val cancelled = queue.finishIfPending(pendingId, ControlQueueStatus.CANCELLED)
+            if (!cancelled && queue.find(pendingId)?.status == ControlQueueStatus.RUNNING) {
+                return Result.success()
+            }
             // 同一辆车只是登录代次变了：镜像仍显示这台车的"已排队"，必须换成一句明确的话。
             if (ownerSession?.selectedVin == row.vehicleId) {
-                clearSilentQueue(row.commandType, "登录状态已变化，指令未下发")
+                clearSilentQueue(
+                    label = row.commandType,
+                    message = "登录状态已变化，指令未下发",
+                    pendingId = pendingId,
+                )
             }
             return Result.success()
         }
@@ -143,10 +160,7 @@ class ControlWorker(
         // 硬 TTL：入队后可能被 Doze 压了很久，直到网络恢复才轮到本 Worker。
         // 到期的 PENDING 不能再进入发送段；只落 EXPIRED，不写车端事件。
         if (queue.isExpired(row)) {
-            if (queue.expireIfPending(pendingId)) {
-                mirrorWritesAllowed = currentSessionStillExpected()
-                finish("排队已过期，未下发", row.vehicleId, failed = true)
-            }
+            finishExpired(pendingId, row.vehicleId)
             return Result.success()
         }
         // 正常 Worker 不会重复进入同一条 RUNNING；能在这里看到它，说明上一轮执行已经中断
@@ -189,17 +203,22 @@ class ControlWorker(
         }
         // 入队账本必须仍然是当前会话；ownerSession 与 stored 之间也可能刚好发生重登。
         if (stored.sessionEpoch != queuedEpoch) {
-            queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
+            // 仍可能被另一个 Worker 抢先 claim；只有 PENDING 才允许在这里取消。
+            queue.finishIfPending(pendingId, ControlQueueStatus.CANCELLED)
             return Result.success()
         }
         expectedAccountId = stored.accountId
         expectedVehicleId = row.vehicleId
+        // 补拉时复用这辆车，避免每遍都先拉一次车辆列表（一条指令多 3–4 个 HTTP）。
+        refreshVehicle = Vehicle(row.vehicleId, stored.selectedCarType, stored.selectedNickname)
         expectedSessionEpoch = stored.sessionEpoch
 
         val opPassword = AppUseCases.of(applicationContext).opPassword.get()
         if (opPassword.isNullOrBlank()) return fail(pendingId, "先在 App 里设置操作密码", row.vehicleId)
 
-        val result = ControlExecutionGate.mutex.withLock {
+        // Worker 的 claim + 发送都进串行发送队列：两个 Worker 不会并行下发，
+        // 但用户的点击准入走另一条 admission 队列，不会被这条 HTTP 挡住。
+        val result = app.sendQueue.run {
             // 等锁期间用户可能又切了车，重新读一次会话再决定。
             val live = session.snapshot()
             // 账号已经换了：这条旧队列行不属于当前用户，不能再发，也不要把旧账号的
@@ -210,31 +229,41 @@ class ControlWorker(
                 live.accountId != stored.accountId ||
                 live.sessionEpoch != stored.sessionEpoch
             ) {
-                queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
-                return@withLock Result.success()
+                // 只取消仍为 PENDING 的行；已被另一个 Worker claim 的，不抢它的发送权。
+                queue.finishIfPending(pendingId, ControlQueueStatus.CANCELLED)
+                return@run Result.success()
             }
             if (live.selectedVin != row.vehicleId) {
-                return@withLock fail(pendingId, "车辆已切换，这条指令未下发", row.vehicleId)
+                return@run fail(pendingId, "车辆已切换，这条指令未下发", row.vehicleId)
             }
             val startedAtMs = System.currentTimeMillis()
             issuedAtMs = startedAtMs
             // 等锁期间可能已经过了 TTL；必须在 claim 前再看一版最新行。
-            val latestRow = queue.find(pendingId) ?: return@withLock Result.success()
+            val latestRow = queue.find(pendingId) ?: return@run Result.success()
             if (latestRow.status != ControlQueueStatus.PENDING) {
-                return@withLock Result.success()
+                return@run Result.success()
             }
             if (queue.isExpired(latestRow, startedAtMs)) {
-                if (queue.expireIfPending(pendingId, startedAtMs)) {
-                    mirrorWritesAllowed = currentSessionStillExpected()
-                    finish("排队已过期，未下发", latestRow.vehicleId, failed = true)
-                }
-                return@withLock Result.success()
+                finishExpired(pendingId, latestRow.vehicleId)
+                return@run Result.success()
             }
             // 更新版本留下的并行 Work 可能同时被系统拉起：后入队的这条必须让路。
             // 早行即使还只是 PENDING，也说明它排在前面；返回 retry 让 WorkManager
             // 在退避后重新调度本条，而不是 success 后把行永久留在 PENDING。
             if (queue.earlierActiveCount(row.vehicleId, pendingId, row.createdAt, startedAtMs) > 0) {
-                return@withLock Result.retry()
+                return@run Result.retry()
+            }
+            // 更新版本可能留下能力门禁上线前的 PENDING 行；Worker 直接执行时必须再判一次，
+            // 否则这些行会绕过 enqueue() 把“已知不支持/未授权”的指令发到车端。
+            val capability = app.vehicleCapabilities.load(stored.accountId, row.vehicleId)
+            val gateVehicle = Vehicle(
+                vin = row.vehicleId,
+                carType = stored.selectedCarType,
+                nickname = stored.selectedNickname,
+                capabilities = capability,
+            )
+            (ControlCatalog.blockReason(gateVehicle, command))?.let {
+                return@run fail(pendingId, it, row.vehicleId)
             }
             // 入队时的 preState 可能已经隔了几分钟；Doze 刚恢复/用户切车回来时，
             // 进入执行前必须用当前镜像重算一次，否则 MATCH/MISMATCH 的因果证据会失真。
@@ -245,21 +274,16 @@ class ControlWorker(
                 // 只有后者可以转 EXPIRED；RUNNING 不能在这里被改成“未下发”。
                 val afterClaim = queue.find(pendingId)
                 if (afterClaim != null && queue.isExpired(afterClaim, System.currentTimeMillis())) {
-                    if (queue.expireIfPending(pendingId, System.currentTimeMillis())) {
-                        mirrorWritesAllowed = currentSessionStillExpected()
-                        finish("排队已过期，未下发", row.vehicleId, failed = true)
-                    }
+                    finishExpired(pendingId, row.vehicleId)
                 }
-                return@withLock Result.success()
+                return@run Result.success()
             }
 
             try {
                 // 这里的 UI 刷新也在 try 内：它失败/被取消时行已经 RUNNING，不能让它裸奔。
                 // UI 镜像失败不能阻断下发；它只是展示层，真正的结果以队列行为准。
-                ignoreFailure { app.controlMirror.begin(command.label, row.vehicleId) }
-                // "执行中"这一帧交给后台画，不 await：一次 Glance 重绘 100–300ms，
-                // 等它画完再发 HTTP，等于让每一次控车都慢一截（与 ControlRunService 同一规则）。
-                repaintScope.launch { ignoreFailure { app.surfaceNotifier.refresh() } }
+                // begin 自己 commit，桌面由 ControlStateStore 统一通知。
+                ignoreFailure { app.controlMirror.begin(command.label, row.vehicleId, pendingId) }
 
                 // 发送前已经重算并随 markRunning 落库；这里不能再拿入队时的旧值。
                 val receipt = app.vehicles.sendControl(
@@ -334,12 +358,13 @@ class ControlWorker(
     }
 
     /** 静默结案（行不在了/登录代次变了）：队列已收口，但镜像里的"已排队"得由这里换成人能看懂的话。 */
-    private suspend fun clearSilentQueue(label: String, message: String) {
+    private suspend fun clearSilentQueue(label: String, message: String, pendingId: Long) {
         if (label.isBlank()) return
         val vin = liveSessionOrNull()?.selectedVin.orEmpty()
         try {
-            app.controlMirror.finish(message, vin, true)
-            app.surfaceNotifier.refresh()
+            // 必须带 pendingId：迟到的旧 Work 只能清自己那条相位，不能把刚排队的新指令清掉。
+            app.controlMirror.finish(message, vin, true, pendingId = pendingId.takeIf { it > 0L })
+            app.surfaceNotifier.publish(SurfaceEvent.Refresh("silent-queue"))
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -349,52 +374,80 @@ class ControlWorker(
 
     /** 执行前的失败（没登录、没密码、指令不认识、切车）：结案并清掉"已排队"。 */
     private suspend fun fail(pendingId: Long, message: String, vehicleId: String): Result {
-        queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+        // 调用点都在 claim 之前；若另一个 Worker 已经抢先把行写成 RUNNING，
+        // 这里的“执行前失败”已经不成立，不能覆盖对方的发送权。
+        if (!queue.finishIfPending(pendingId, ControlQueueStatus.FAILED)) return Result.success()
         mirrorWritesAllowed = currentSessionStillExpected()
-        finish(message, vehicleId, failed = true)
+        finish(message, vehicleId, failed = true, pendingId = pendingId)
         return Result.failure()
     }
 
     /**
-     * 控车后的车况补拉：**同步**拉，发两遍。
+     * 控车后的车况补拉：**同步**拉，发三段。
      *
-     * 第一遍在终态后立刻拉：把 SOC/续航/位置/车门真实状态和“车况 HH:mm”一起换新，
+     * 第一段在终态后立刻拉：把 SOC/续航/位置/车门真实状态和“车况 HH:mm”一起换新，
      * 桌面不再只有被控字段翻转、数字和分钟数却还是上一条指令之前的。
-     * 第二遍隔 [STATUS_LAG_MS]：车端遥测普遍晚几秒才反映刚下发的指令，
-     * 只拉一次会拿到“指令前”的快照，桌面看起来像是没生效。
+     * 第二段隔 [FIRST_STATUS_LAG_MS]：车端遥测开始翻面的最早窗口，用户不必干等 6 秒。
+     * 第三段再隔 [SECOND_STATUS_LAG_MS]：兜住仍滞后的慢遥测，总计约 8 秒。
      *
      * 查询失败只吞掉，不能改写控车本身的终态；也不能占住执行锁（调用点在锁外）。
      *
-     * 空调类指令再加第三遍（[climatePass]）：车内温度是空调运行后才抽样上报的慢信号，
-     * 6 秒那遍通常还是空值，用户看到的是"车内温度获取不到/很慢"。
+     * 空调类指令再加第四段（[climatePass]）：车内温度是空调运行后才抽样上报的慢信号，
+     * 8 秒那遍通常还是空值，用户看到的是"车内温度获取不到/很慢"。
      */
     private suspend fun refreshStatusOnce(climatePass: Boolean = false) {
-        // 第一遍：终态后立刻换新，桌面马上能看到最新 SOC/续航/时间。
-        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
-        // 第二遍：等车端遥测跟上；Work 被系统取消就到此为止，不再补。
-        try {
-            delay(STATUS_LAG_MS)
-        } catch (_: CancellationException) {
-            return
-        }
-        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
-        if (!climatePass) return
-        try {
-            delay(CLIMATE_TEMP_LAG_MS)
-        } catch (_: CancellationException) {
-            return
-        }
-        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute() }
+        // 第一遍不等待：终态后立刻换新，桌面马上能看到最新 SOC/续航/时间。
+        if (!refreshAfterDelay(0L)) return
+        // 2 秒先抢车端刚写完指令的窗口，6 秒再兜慢遥测（总计约 8 秒）。
+        if (!refreshAfterDelay(FIRST_STATUS_LAG_MS)) return
+        if (!refreshAfterDelay(SECOND_STATUS_LAG_MS)) return
+        // 空调车内温度是分钟级抽样上报的慢信号，额外补一遍。
+        if (climatePass) refreshAfterDelay(CLIMATE_TEMP_LAG_MS)
     }
 
-    /** 清掉"执行中/已排队"标记并刷新小组件；[message] 为 null 表示成功。 */
-    private suspend fun finish(message: String?, vehicleId: String, failed: Boolean = false) {
+    /** 等 [ms] 后补拉一次车况；Work 被系统取消时返回 false，后续补拉不再执行。 */
+    private suspend fun refreshAfterDelay(ms: Long): Boolean {
+        if (ms > 0L) {
+            try {
+                delay(ms)
+            } catch (_: CancellationException) {
+                return false
+            }
+        }
+        ignoreFailure { AppUseCases.of(applicationContext).statusRefresh.execute(refreshVehicle) }
+        return true
+    }
+
+    /** 把已过期的 PENDING 行收口为 EXPIRED；条件 UPDATE 失败说明已被别的入口 claim，保持原状。 */
+    private suspend fun finishExpired(pendingId: Long, vehicleId: String) {
+        if (!queue.expireIfPending(pendingId)) return
+        mirrorWritesAllowed = currentSessionStillExpected()
+        finish(
+            "排队已过期，未下发",
+            vehicleId,
+            failed = true,
+            pendingId = pendingId,
+        )
+    }
+
+    /** 清掉"执行中/已排队"标记；镜像写完后由 ControlStateStore 自动通知桌面。 */
+    private suspend fun finish(
+        message: String?,
+        vehicleId: String,
+        failed: Boolean = false,
+        pendingId: Long = 0L,
+    ) {
         // 镜像/桌面刷新失败只是展示问题：绝不能让已经写入终态的指令被外层 catch 再改成 FAILED。
         // 账号/车辆已经切换时只写队列终态，避免旧账号的控车结果盖到新账号首页/小组件。
         if (mirrorWritesAllowed) {
-            ignoreFailure { app.controlMirror.finish(message, vehicleId, failed) }
-            // 三个磁贴和两个小组件一起刷，不能等 2 分钟 TTL。
-            ignoreFailure { app.surfaceNotifier.refresh() }
+            ignoreFailure {
+                app.controlMirror.finish(
+                    message = message,
+                    vin = vehicleId,
+                    failed = failed,
+                    pendingId = pendingId.takeIf { it > 0L },
+                )
+            }
         }
     }
 
@@ -409,13 +462,19 @@ class ControlWorker(
         private const val STALE_RUNNING_MS = 5L * 60 * 1000
 
         /**
-         * 控车后第二遍车况的等待时间。车端遥测一般 3–8 秒才反映刚下发的指令；
-         * 太短拿到的是指令前快照，太长会把 Work 拖成后台长任务。
+         * 控车后第二段车况补拉的等待时间。车端遥测开始翻面的最早窗口；
+         * 先给用户一帧，不必干等完整 6 秒。
          */
-        private const val STATUS_LAG_MS = 6_000L
+        private const val FIRST_STATUS_LAG_MS = 2_000L
 
         /**
-         * 空调指令后的第三遍等待。车内温度不是随车况实时算的，车端按分钟级抽样写入；
+         * 控车后第三段补拉的等待时间。车端慢遥测一般 3–8 秒才反映刚下发的指令；
+         * 接在第二段之后 6 秒，总计约 8 秒，不把 Work 拖成后台长任务。
+         */
+        private const val SECOND_STATUS_LAG_MS = 6_000L
+
+        /**
+         * 空调指令后的第四段等待。车内温度不是随车况实时算的，车端按分钟级抽样写入；
          * 20 秒是"车端已经能回一个新值"和"不把 Work 拖成后台长任务"之间的折中。
          */
         private const val CLIMATE_TEMP_LAG_MS = 20_000L

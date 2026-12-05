@@ -181,31 +181,4 @@ class AuthApi(
         carType: String,
     ): JSONObject = energy.weeklyRank(old, gateway, deviceId, vin, carType)
 
-    /**
-     * 服务端充电历史（按日分页）。
-     *
-     * 契约来自零跑云端 `POST /carownerservice/charge/daily/detail/page`：
-     * body 是 JSON（`vin/timeZone/startTime/endTime/pageNum/pageSize`），
-     * **全部业务参数参与网关 HMAC-SHA256 签名**（`x-api-signature-version=2.0`）。
-     *
-     * 以前这里把业务参数交给旧链路 `md5Short + signStr`，签名输入里没有 body，
-     * 服务端只看到 query 和 JSON，分页接口会直接拒绝。分页接口读操作，允许在
-     * 网关签名失败时再试一次旧签名，兼容历史网关；任一成功即返回。
-     */
-    fun chargeHistory(
-        old: OldAuth,
-        gateway: GatewayAuth,
-        deviceId: String,
-        vin: String,
-        carType: String,
-        startDate: String,
-        endDate: String,
-        timeZone: String,
-        pageNum: Int,
-        pageSize: Int,
-        origin: String? = null,
-    ): JSONObject = energy.chargeHistory(
-        old, gateway, deviceId, vin, carType,
-        startDate, endDate, timeZone, pageNum, pageSize, origin,
-    )
 }

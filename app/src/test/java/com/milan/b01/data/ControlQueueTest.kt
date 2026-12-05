@@ -83,14 +83,28 @@ class ControlQueueTest {
     @Test
     fun `late terminal write cannot rewrite an expired or cancelled row`() = runBlocking {
         val expired = queue.enqueue(LOCK, vehicleId = VIN, nowMs = 100L, sessionEpoch = 1L)
-        queue.markFinished(expired, ControlQueueStatus.EXPIRED)
-        queue.markFinished(expired, ControlQueueStatus.FAILED)
+        assertTrue(queue.markFinished(expired, ControlQueueStatus.EXPIRED))
+        assertFalse(
+            "终态行已经写过，迟到路径必须知道这次 UPDATE 落空",
+            queue.markFinished(expired, ControlQueueStatus.FAILED),
+        )
         assertEquals(ControlQueueStatus.EXPIRED, queue.find(expired)?.status)
 
         val cancelled = queue.enqueue(LOCK, vehicleId = VIN, nowMs = 200L, sessionEpoch = 1L)
-        queue.markFinished(cancelled, ControlQueueStatus.CANCELLED)
-        queue.markFinished(cancelled, ControlQueueStatus.SUCCEEDED)
+        assertTrue(queue.markFinished(cancelled, ControlQueueStatus.CANCELLED))
+        assertFalse(queue.markFinished(cancelled, ControlQueueStatus.SUCCEEDED))
         assertEquals(ControlQueueStatus.CANCELLED, queue.find(cancelled)?.status)
+    }
+
+    @Test
+    fun `finishIfPending refuses a row a worker already claimed`() = runBlocking {
+        val id = queue.enqueue(LOCK, vehicleId = VIN, nowMs = 100L, sessionEpoch = 1L)
+        assertTrue(queue.markRunning(id, nowMs = 110L))
+
+        // Replay 查出来时是 PENDING，但 Worker 已经 claim：不能再把它改成“未下发”。
+        assertFalse(queue.finishIfPending(id, ControlQueueStatus.CANCELLED))
+        assertFalse(queue.finishIfPending(id, ControlQueueStatus.FAILED))
+        assertEquals(ControlQueueStatus.RUNNING, queue.find(id)?.status)
     }
 
     @Test
@@ -155,7 +169,7 @@ class ControlQueueTest {
 
         val failedCurrent = queue.closeExhausted(VIN, expectedEpoch = 42L, nowMs = CLOCK)
 
-        assertEquals(1, failedCurrent)
+        assertEquals("只返回当前会话真正收口的行 id", listOf(current), failedCurrent)
         val rows = queue.all().associateBy { it.id }
         assertEquals(ControlQueueStatus.FAILED, rows.getValue(current).status)
         assertEquals("旧会话行只取消，不写失败", ControlQueueStatus.CANCELLED, rows.getValue(old).status)
@@ -422,7 +436,7 @@ class ControlQueueTest {
         assertEquals("未来开始的 UNCERTAIN 不能继续挡控车", 0, queue.inFlightCount(VIN, nowMs = CLOCK))
 
         // 这类行既不可 claim，也不能永远占表：expirePending 必须把它收口。
-        assertEquals(1, queue.expirePending(VIN, nowMs = CLOCK))
+        assertEquals("返回真正收口的行 id", listOf(pending), queue.expirePending(VIN, nowMs = CLOCK))
         assertEquals(ControlQueueStatus.EXPIRED, queue.status(pending))
     }
 
@@ -448,7 +462,7 @@ class ControlQueueTest {
         val id = queue.enqueue(UNLOCK, VIN, nowMs = 1L, sessionEpoch = 42L)
         val expiredAt = 1L + ControlCommandTtl.ttlMs("解锁") + 1L
 
-        assertEquals(1, queue.expirePending(VIN, nowMs = expiredAt))
+        assertEquals(listOf(id), queue.expirePending(VIN, nowMs = expiredAt))
 
         val row = queue.all().single()
         assertEquals(ControlQueueStatus.EXPIRED, row.status)
@@ -474,6 +488,40 @@ class ControlQueueTest {
         assertTrue(queue.markRetry(id, nowMs = expiredAt))
         assertEquals(ControlQueueStatus.EXPIRED, queue.status(id))
         assertTrue(queue.pendingForReplay(VIN, nowMs = expiredAt).isEmpty())
+    }
+
+    @Test
+    fun `unclaimed pending row cannot jump straight to success`() = runBlocking {
+        val id = queue.enqueue(LOCK, VIN, nowMs = 100L)
+
+        // 显式迁移表拒绝 PENDING -> SUCCEEDED：成功只能从“已 claim”的 RUNNING 来。
+        queue.markFinished(id, ControlQueueStatus.SUCCEEDED)
+        assertEquals(ControlQueueStatus.PENDING, queue.find(id)?.status)
+
+        queue.markRunning(id, nowMs = 200L)
+        queue.markFinished(id, ControlQueueStatus.SUCCEEDED)
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.find(id)?.status)
+    }
+
+    @Test
+    fun `active row is the newest still-active command`() = runBlocking {
+        val first = queue.enqueue(LOCK, VIN, nowMs = 1L)
+        queue.markRunning(first, nowMs = 2L)
+        val second = queue.enqueue(AC_ON, VIN, nowMs = 3L)
+
+        val active = queue.activeRow(VIN, nowMs = 4L)
+
+        assertEquals("最新入队的活动行才是展示相位", second, active?.id)
+    }
+
+    @Test
+    fun `active row ignores an expired pending command`() = runBlocking {
+        queue.enqueue(LOCK, VIN, nowMs = 1L)
+
+        // 不 claim，等过 TTL：它已经不会再下发，不能继续占着展示/准入。
+        val active = queue.activeRow(VIN, nowMs = 10_000_000L)
+
+        assertNull(active)
     }
 
     private companion object {

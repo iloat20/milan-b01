@@ -16,5 +16,13 @@ interface BackgroundTasks {
 
     fun refreshStatusNow()
 
+    /**
+     * 隔 [delayMs] 补拉一次车况。
+     *
+     * 控车回执到达时车端往往还没把新状态写进遥测，立刻拉只会拿到"指令前"的快照；
+     * 这次补拉负责把小组件的 SOC/续航/时间戳和真实锁止状态收敛到指令之后。
+     */
+    fun refreshStatusSoon(delayMs: Long)
+
     fun applyStatusSchedule()
 }

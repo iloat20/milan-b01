@@ -35,6 +35,10 @@ class WorkManagerBackgroundTasks(context: Context) : BackgroundTasks {
         StatusRefreshWorker.refreshNow(appContext)
     }
 
+    override fun refreshStatusSoon(delayMs: Long) {
+        StatusRefreshWorker.refreshSoon(appContext, delayMs)
+    }
+
     override fun applyStatusSchedule() {
         StatusRefreshWorker.applySchedule(appContext)
     }

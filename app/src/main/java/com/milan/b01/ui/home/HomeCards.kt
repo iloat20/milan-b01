@@ -42,6 +42,7 @@ import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanRadius
+import com.milan.b01.ui.theme.MilanMotion
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurfaceHigh
@@ -66,7 +67,7 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
     // 只把 State 交给绘制阶段读取：动画每帧只触发重绘，不再重组整张状态卡。
     val fraction = animateFloatAsState(
         targetValue = target,
-        animationSpec = tween(600),
+        animationSpec = tween(MilanMotion.ValueMs),
         label = "soc",
     )
     val minFraction = if (soc != null) 0.02f else 0f

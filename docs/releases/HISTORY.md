@@ -1,6 +1,9 @@
 # 版本历史
 
 > 从 README 迁移；当前事实仍以 docs/status.md 与 docs/releases 为准。
+>
+> 0.4.x 起不再逐条回填本表：每次发布的改动、测试数、APK 字节数与 SHA-256 见
+> `docs/releases/0.4.x.md`，当前版本与产物见 `docs/status.md`。本表保留到 0.3.89 作为历史归档。
 
 
 | 版本 | 主要变化 |

@@ -107,7 +107,7 @@ class StatusMirrorTest {
         assertEquals(50, StatusMirror.peek(context)?.soc)
         assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
 
-        // 模拟 20 秒 effect 过期：展示层必须回落到原始遥测（已上锁），不能把上一次
+        // 模拟 effect 过期：展示层必须回落到原始遥测（已上锁），不能把上一次
         // 指令的乐观推断永久写进基础快照；SOC/续航/控车时间保持不变。
         context.getSharedPreferences(StatusMirror.PREFS, Context.MODE_PRIVATE).edit()
             .putLong("control_effect_at", 0L)
@@ -130,6 +130,9 @@ class StatusMirrorTest {
         // 点"解锁"那一刻（还没拿到任何回执）桌面就该显示"未上锁"。
         StatusMirror.beginControl(context, "解锁", "VIN-A")
         assertEquals(false, StatusMirror.peek(context)?.locked)
+        // 首页合并要用这两个元数据判断 effect 是否比当前车况新。
+        assertEquals("解锁", StatusMirror.peek(context)?.controlEffect)
+        assertTrue((StatusMirror.peek(context)?.controlEffectAtMs ?: 0L) > 0L)
         // 但原始遥测没被改写，因果证据 / 裁决仍读真值。
         assertEquals(true, StatusMirror.peekObserved(context)?.locked)
         assertEquals(50, StatusMirror.peek(context)?.soc)
@@ -178,6 +181,41 @@ class StatusMirrorTest {
 
         StatusMirror.noteSuccess(context, "解锁", "VIN-A")
         StatusMirror.markUncertain(context, "上锁")
+        assertNull(StatusMirror.activeEffect(context, "VIN-A"))
+    }
+
+    @Test
+    fun `unconfirmed keeps the optimistic flip for the same command`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+
+        StatusMirror.beginControl(context, "解锁", "VIN-A")
+        StatusMirror.markSentUnconfirmed(context, "解锁", UnconfirmedReason.NO_CONFIRMATION, "VIN-A")
+
+        // 点击时翻到未上锁，回执只说"已发出待确认"；不能在这里把图标又跳回已上锁。
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+        assertEquals("解锁", StatusMirror.activeEffect(context, "VIN-A"))
+        assertEquals(VerificationPhase.WAITING, StatusMirror.peek(context)?.verification?.phase)
+        // 原始遥测仍是真值，裁决没有被 effect 污染。
+        assertEquals(true, StatusMirror.peekObserved(context)?.locked)
+
+        // effect 到期后必须回落，不能因为"待确认"把假状态永久留在桌面。
+        context.getSharedPreferences(StatusMirror.PREFS, Context.MODE_PRIVATE).edit()
+            .putLong("control_effect_at", 0L)
+            .commit()
+        StatusMirror.warm(context)
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+        assertNull(StatusMirror.activeEffect(context, "VIN-A"))
+    }
+
+    @Test
+    fun `unconfirmed of another command never borrows the previous effect`() {
+        StatusMirror.write(context, StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L))
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+
+        // 上一条"解锁"的 effect 还在，这一条"上锁"待确认不能拿它冒充本次结果。
+        StatusMirror.markSentUnconfirmed(context, "上锁", UnconfirmedReason.NO_CONFIRMATION, "VIN-A")
+
+        assertEquals(true, StatusMirror.peek(context)?.locked)
         assertNull(StatusMirror.activeEffect(context, "VIN-A"))
     }
 
@@ -402,5 +440,56 @@ class StatusMirrorTest {
 
         assertNull(StatusMirror.peek(context)?.verification)
         assertEquals("开空调", StatusMirror.peek(context)?.pendingLabel)
+    }
+
+    @Test
+    fun `cold observed snapshot keeps all detail fields from one preferences read`() {
+        StatusMirror.clear(context)
+        StatusMirror.write(
+            context,
+            StatusSnapshot(
+                vin = "LPAB1234567890626",
+                name = "我的 B01",
+                soc = 55,
+                rangeKm = 310,
+                charging = true,
+                trunkOpen = true,
+                locked = false,
+                acOn = true,
+                windowOpen = true,
+                sentryOn = false,
+                updatedAtMs = 12_345L,
+                odometerKm = 1_234.5,
+                insideTempC = 23.5,
+                gear = "D",
+                tyrePressures = listOf(2.45, 2.40, 2.35, 2.30),
+                chargeRemainMinutes = 30.0,
+                speedKmh = 42.0,
+                latitude = 25.1,
+                longitude = 115.2,
+            ),
+        )
+
+        // 第一次读取走冷缓存：现在只取一次 prefs.all，字段必须与逐键读取完全一致。
+        val snapshot = StatusMirror.peekObserved(context)!!
+        assertEquals("LPAB1234567890626", snapshot.vin)
+        assertEquals("我的 B01", snapshot.name)
+        assertEquals(55, snapshot.soc)
+        assertEquals(310, snapshot.rangeKm)
+        assertEquals(true, snapshot.charging)
+        assertEquals(true, snapshot.trunkOpen)
+        assertEquals(false, snapshot.locked)
+        assertEquals(true, snapshot.acOn)
+        assertEquals(true, snapshot.windowOpen)
+        assertEquals(false, snapshot.sentryOn)
+        assertEquals(12_345L, snapshot.updatedAtMs)
+        assertEquals(1_234.5, snapshot.odometerKm!!, 0.001)
+        assertEquals(23.5, snapshot.insideTempC!!, 0.001)
+        assertEquals("D", snapshot.gear)
+        assertEquals(listOf(2.45, 2.40, 2.35, 2.30), snapshot.tyrePressures)
+        assertEquals(30.0, snapshot.chargeRemainMinutes!!, 0.001)
+        assertEquals(42.0, snapshot.speedKmh!!, 0.001)
+        assertEquals(25.1, snapshot.latitude!!, 0.001)
+        assertEquals(115.2, snapshot.longitude!!, 0.001)
     }
 }

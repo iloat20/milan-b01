@@ -117,6 +117,21 @@ class HomeStatusTextTest {
     }
 
     @Test
+    fun `未关摘要不重复拼未关后缀`() {
+        // openPanels 每项已带“未关”，bodySummary 再拼一次会变成“后备箱未关未关”。
+        val trunkOnly = status(mapOf("bbcmBackDoorStatus" to "1"))
+        assertEquals("后备箱未关", bodySummary(trunkOnly))
+
+        val doorAndTrunk = status(
+            mapOf(
+                "lbcmDriverDoorStatus" to "1",
+                "bbcmBackDoorStatus" to "1",
+            ),
+        )
+        assertEquals("车门未关、后备箱未关", bodySummary(doorAndTrunk))
+    }
+
+    @Test
     fun `全部关闭时列表为空`() {
         assertEquals(
             emptyList<String>(),

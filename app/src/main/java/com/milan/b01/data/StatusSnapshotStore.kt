@@ -40,7 +40,7 @@ internal object StatusSnapshotStore {
     /** 清空镜像（设置里的“清空本地缓存”）。 */
     fun clear(context: Context) {
         K.prefs(context).edit { clear() }
-        invalidate()
+        ControlStateStore.commit(context, "status:clear")
     }
 
     fun invalidate() {
@@ -85,7 +85,7 @@ internal object StatusSnapshotStore {
             remove(K.KEY_ERROR)
             remove(K.KEY_ERROR_AT)
         }
-        invalidate()
+        ControlStateStore.commit(context, "status:write")
     }
 
     fun writeError(
@@ -107,7 +107,7 @@ internal object StatusSnapshotStore {
             // 失败只记录错误与错误时间，否则界面会把旧数据标成刚刚同步。
             putLong(K.KEY_ERROR_AT, atMs)
         }
-        invalidate()
+        ControlStateStore.commit(context, "status:error")
     }
 
     /**
@@ -120,13 +120,18 @@ internal object StatusSnapshotStore {
         val snapshot = peekObserved(context) ?: return null
         val now = System.currentTimeMillis()
         val prefs = K.prefs(context)
+        val effectAt = prefs.getLong(K.KEY_EFFECT_AT, 0L)
         val effect = prefs.getString(K.KEY_EFFECT, null)
-            ?.takeIf { StatusTtl.isFresh(now, prefs.getLong(K.KEY_EFFECT_AT, 0L), K.EFFECT_TTL_MS) }
+            ?.takeIf { StatusTtl.isFresh(now, effectAt, K.EFFECT_TTL_MS) }
         val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
         // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
         // 旧版本没有 effect VIN，按兼容策略继续应用。
         val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
-        return if (effect == null || !effectMatches) snapshot else applyEffect(snapshot, effect)
+        if (effect == null || !effectMatches) return snapshot
+        return ControlEffects.applyTo(snapshot, effect).copy(
+            controlEffect = effect,
+            controlEffectAtMs = effectAt,
+        )
     }
 
     /**
@@ -149,111 +154,122 @@ internal object StatusSnapshotStore {
             cacheEntry?.let { cached ->
                 if (StatusTtl.isFresh(now, cached.atMs, K.CACHE_TTL_MS)) return@synchronized cached.snapshot
             }
-            if (!prefs.contains(K.KEY_UPDATED)) {
+            // 一次 all() 取整份键值：旧实现逐字段 getXxx，冷读要触发 30+ 次 JNI；
+            // 这里既减少跨进程读取，也保证这一帧的锁止/相位/时间戳来自同一份快照。
+            val values = prefs.all
+            if (!values.containsKey(K.KEY_UPDATED)) {
                 cacheEntry = CacheEntry(now, null)
                 return@synchronized null
             }
-            val vin = prefs.getString(K.KEY_VIN, null).orEmpty()
+            val vin = values.string(K.KEY_VIN).orEmpty()
             // 主待确认记录过期后，附加集合里的 label 没有独立时间戳；继续计数会让
             // “另有 N 条待确认”永久禁用所有控车按钮。主记录都不再可信时一并清掉。
-            val verification = ControlVerificationStore.read(prefs, now, vin)
-            val pendingVerifications = prefs.getStringSet(K.controlKey(K.KEY_VERIFY_PENDING, vin), emptySet())
+            val verification = ControlVerificationStore.read(values, now, vin)
+            val pendingVerifications = values.stringSet(K.controlKey(K.KEY_VERIFY_PENDING, vin))
                 .orEmpty()
             if (verification == null && pendingVerifications.isNotEmpty()) {
                 prefs.edit { remove(K.controlKey(K.KEY_VERIFY_PENDING, vin)) }
             }
             val verificationExtraCount = if (verification == null) 0 else pendingVerifications.size
+            // 胎压是一串逗号分隔的值；旧实现每个轮位都重新 getString + split，这里只拆一次。
+            val tyreParts = values.string(K.KEY_TYRES)?.split(',')
             val snapshot = StatusSnapshot(
                 vin = vin,
-                name = prefs.getString(K.KEY_NAME, null).orEmpty().ifEmpty { "我的 B01" },
-                soc = prefs.getInt(K.KEY_SOC, -1).takeIf { it >= 0 },
-                rangeKm = prefs.getInt(K.KEY_RANGE, -1).takeIf { it >= 0 },
-                charging = prefs.getBoolean(K.KEY_CHARGING, false),
-                chargeState = prefs.getInt(K.KEY_CHARGE_STATE, -1).takeIf { it >= 0 },
-                trunkOpen = if (prefs.contains(K.KEY_TRUNK)) prefs.getInt(K.KEY_TRUNK, -1).let { it == 1 } else null,
-                acOn = if (prefs.contains(K.KEY_AC_ON)) prefs.getInt(K.KEY_AC_ON, -1).let { it == 1 } else null,
-                windowOpen = if (prefs.contains(K.KEY_WINDOW)) prefs.getInt(K.KEY_WINDOW, -1).let { it == 1 } else null,
-                sentryOn = if (prefs.contains(K.KEY_SENTRY)) prefs.getInt(K.KEY_SENTRY, -1).let { it == 1 } else null,
-                locked = if (prefs.contains(K.KEY_LOCKED)) {
-                    prefs.getInt(K.KEY_LOCKED, -1).let { if (it < 0) null else it == 1 }
+                name = values.string(K.KEY_NAME).orEmpty().ifEmpty { "我的 B01" },
+                soc = values.int(K.KEY_SOC, -1).takeIf { it >= 0 },
+                rangeKm = values.int(K.KEY_RANGE, -1).takeIf { it >= 0 },
+                charging = values.bool(K.KEY_CHARGING, false),
+                chargeState = values.int(K.KEY_CHARGE_STATE, -1).takeIf { it >= 0 },
+                trunkOpen = if (values.containsKey(K.KEY_TRUNK)) {
+                    values.int(K.KEY_TRUNK, -1) == 1
                 } else {
                     null
                 },
-                updatedAtMs = prefs.getLong(K.KEY_UPDATED, 0L),
-                lastControlAtMs = prefs.getLong(K.controlKey(K.KEY_LAST_CONTROL_AT, vin), 0L),
-                odometerKm = prefs.getString(K.KEY_ODOMETER, null)?.toDoubleOrNull(),
-                insideTempC = prefs.getString(K.KEY_INSIDE_TEMP, null)?.toDoubleOrNull(),
-                gear = prefs.getString(K.KEY_GEAR, null),
-                tyrePressures = (0 until K.TYRE_COUNT).map { i ->
-                    prefs.getString(K.KEY_TYRES, null)
-                        ?.split(',')
-                        ?.getOrNull(i)
-                        ?.toDoubleOrNull()
+                acOn = if (values.containsKey(K.KEY_AC_ON)) values.int(K.KEY_AC_ON, -1) == 1 else null,
+                windowOpen = if (values.containsKey(K.KEY_WINDOW)) {
+                    values.int(K.KEY_WINDOW, -1) == 1
+                } else {
+                    null
                 },
-                chargeRemainMinutes = prefs.getString(K.KEY_REMAIN, null)?.toDoubleOrNull(),
-                speedKmh = prefs.getString(K.KEY_SPEED, null)?.toDoubleOrNull(),
-                latitude = prefs.getString(K.KEY_LAT, null)?.toDoubleOrNull(),
-                longitude = prefs.getString(K.KEY_LON, null)?.toDoubleOrNull(),
-                error = prefs.getString(K.KEY_ERROR, null),
-                pendingLabel = prefs.getString(K.controlKey(K.KEY_PENDING, vin), null)
+                sentryOn = if (values.containsKey(K.KEY_SENTRY)) {
+                    values.int(K.KEY_SENTRY, -1) == 1
+                } else {
+                    null
+                },
+                locked = if (values.containsKey(K.KEY_LOCKED)) {
+                    values.int(K.KEY_LOCKED, -1).let { if (it < 0) null else it == 1 }
+                } else {
+                    null
+                },
+                updatedAtMs = values.long(K.KEY_UPDATED, 0L),
+                lastControlAtMs = values.long(K.controlKey(K.KEY_LAST_CONTROL_AT, vin), 0L),
+                odometerKm = values.string(K.KEY_ODOMETER)?.toDoubleOrNull(),
+                insideTempC = values.string(K.KEY_INSIDE_TEMP)?.toDoubleOrNull(),
+                gear = values.string(K.KEY_GEAR),
+                tyrePressures = (0 until K.TYRE_COUNT).map { i ->
+                    tyreParts?.getOrNull(i)?.toDoubleOrNull()
+                },
+                chargeRemainMinutes = values.string(K.KEY_REMAIN)?.toDoubleOrNull(),
+                speedKmh = values.string(K.KEY_SPEED)?.toDoubleOrNull(),
+                latitude = values.string(K.KEY_LAT)?.toDoubleOrNull(),
+                longitude = values.string(K.KEY_LON)?.toDoubleOrNull(),
+                error = values.string(K.KEY_ERROR),
+                pendingLabel = values.string(K.controlKey(K.KEY_PENDING, vin))
                     ?.takeIf {
                         StatusTtl.isFresh(
                             now,
-                            prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
+                            values.long(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
                             K.PENDING_TTL_MS,
                         )
                     },
-                pendingAtMs = prefs.getLong(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
-                queuedLabel = prefs.getString(K.controlKey(K.KEY_QUEUED, vin), null)
+                pendingAtMs = values.long(K.controlKey(K.KEY_PENDING_AT, vin), 0L),
+                queuedLabel = values.string(K.controlKey(K.KEY_QUEUED, vin))
                     ?.takeIf {
-                        val queuedAt = prefs.getLong(K.controlKey(K.KEY_QUEUED_AT, vin), 0L)
-                        val queuedUntil = prefs.getLong(K.controlKey(K.KEY_QUEUED_UNTIL, vin), 0L)
+                        val queuedAt = values.long(K.controlKey(K.KEY_QUEUED_AT, vin), 0L)
+                        val queuedUntil = values.long(K.controlKey(K.KEY_QUEUED_UNTIL, vin), 0L)
                             .takeIf { until -> until > 0L }
                             ?: (queuedAt + K.PENDING_TTL_MS)
                         // 队列的 TTL 由 queuedUntil 表达（可能是 30 分钟），不能再套 2 分钟 PENDING_TTL。
                         queuedAt > 0L && now >= queuedAt && now <= queuedUntil
                     },
-                uncertainLabel = prefs.getString(K.controlKey(K.KEY_UNCERTAIN, vin), null)
+                uncertainLabel = values.string(K.controlKey(K.KEY_UNCERTAIN, vin))
                     ?.takeIf {
                         StatusTtl.isFresh(
                             now,
-                            prefs.getLong(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L),
+                            values.long(K.controlKey(K.KEY_UNCERTAIN_AT, vin), 0L),
                             K.UNCERTAIN_TTL_MS,
                         )
                     },
                 verification = verification,
                 verificationExtraCount = verificationExtraCount,
-                controlMessage = prefs.getString(K.controlKey(K.KEY_CONTROL_MESSAGE, vin), null),
-                controlFailed = prefs.getBoolean(K.controlKey(K.KEY_CONTROL_FAILED, vin), false),
+                controlMessage = values.string(K.controlKey(K.KEY_CONTROL_MESSAGE, vin)),
+                controlFailed = values.bool(K.controlKey(K.KEY_CONTROL_FAILED, vin), false),
+                activeControlId = ControlPhaseIdentity.activeId(values, vin),
             )
             cacheEntry = CacheEntry(now, snapshot)
             snapshot
         }
     }
 
+    /** `SharedPreferences.all` 返回的是 `Map<String, *>`；按写入类型取值，缺失时给默认值。 */
+    private fun Map<String, *>.string(key: String): String? = this[key] as? String
+
+    private fun Map<String, *>.int(key: String, fallback: Int): Int = (this[key] as? Int) ?: fallback
+
+    private fun Map<String, *>.long(key: String, fallback: Long): Long = (this[key] as? Long) ?: fallback
+
+    private fun Map<String, *>.bool(key: String, fallback: Boolean): Boolean =
+        (this[key] as? Boolean) ?: fallback
+
+    private fun Map<String, *>.stringSet(key: String): Set<String>? =
+        (this[key] as? Set<*>)?.mapNotNull { it as? String }?.toSet()
+
     /**
-     * 这条指令是否会让展示层状态翻到目标一侧（即 [applyEffect] 里有映射）。
+     * 这条指令是否会让展示快照翻到目标一侧（即 [ControlEffects] 里有可写字段）。
      *
      * 鸣笛、解锁充电枪这类没有可回读状态的指令不该留下 effect——它们翻不出任何字段，
      * 只会让"待确认/已发送"的判定多背一个幽灵状态。
      */
-    fun hasDisplayEffect(label: String): Boolean {
-        val probe = StatusSnapshot()
-        return applyEffect(probe, label) != probe
-    }
-
-    private fun applyEffect(snapshot: StatusSnapshot, label: String): StatusSnapshot = when (label) {        "车窗通风", "车窗半开" -> snapshot.copy(windowOpen = true)
-        "车窗全关" -> snapshot.copy(windowOpen = false)
-        "开哨兵" -> snapshot.copy(sentryOn = true)
-        "关哨兵" -> snapshot.copy(sentryOn = false)
-        "开空调", "极速降温", "极速升温", "极速通风", "前挡除霜", "换气除味" -> snapshot.copy(acOn = true)
-        "关空调" -> snapshot.copy(acOn = false)
-        "开后备箱" -> snapshot.copy(trunkOpen = true)
-        "关后备箱" -> snapshot.copy(trunkOpen = false)
-        "开始充电" -> snapshot.copy(charging = true, chargeState = ChargeState.CHARGING)
-        "停止充电" -> snapshot.copy(charging = false, chargeState = ChargeState.IDLE)
-        "上锁" -> snapshot.copy(locked = true)
-        "解锁" -> snapshot.copy(locked = false)
-        else -> snapshot
-    }
+    fun hasDisplayEffect(label: String): Boolean =
+        ControlEffects.of(label)?.hasSnapshotField == true
 }

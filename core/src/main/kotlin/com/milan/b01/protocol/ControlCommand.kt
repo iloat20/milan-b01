@@ -73,7 +73,10 @@ object ControlCommands {
         ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪", momentary = true),
     )
 
-    fun byLabel(label: String): ControlCommand? = ALL.firstOrNull { it.label == label }
+    /** 首页卡片每次重组都会查表；线性扫描 25 条指令没有必要，改成一次构建的索引。 */
+    private val BY_LABEL: Map<String, ControlCommand> = ALL.associateBy { it.label }
+
+    fun byLabel(label: String): ControlCommand? = BY_LABEL[label]
 
     /**
      * 解析队列里持久化的指令名。

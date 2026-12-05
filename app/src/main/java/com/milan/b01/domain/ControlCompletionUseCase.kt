@@ -23,12 +23,12 @@ import com.milan.b01.util.ignoreFailure
  * - Worker：结果映射成 WorkManager 的 success/retry/failure。
  *
  * 这里不碰网络、不碰会话；[allowed] 由调用方在拿到回执后根据发起时的会话 fence 计算。
+ * 每一次镜像写入都带 [pendingId]：迟到的旧回执只能清掉自己那条相位，不能清掉新指令的。
  */
 class ControlCompletionUseCase(
     private val queue: ControlQueue,
     private val mirror: ControlMirror,
     private val events: ControlEventStore?,
-    private val surfaceNotifier: SurfaceNotifier,
 ) {
 
     suspend fun handleReceipt(
@@ -96,13 +96,17 @@ class ControlCompletionUseCase(
     ) {
         val moved = queue.markUncertain(pendingId)
         if (!allowed) {
-            abandonMirror(vehicleId)
+            abandonMirror(vehicleId, pendingId)
             return
         }
         if (!moved) {
             // 行已经落终态（成功/失败/过期）：不能再写 UNCONFIRMED，否则事件账本会把
             // 已确认的执行翻成“未知”。镜像仍需撤掉，避免首页残留执行中。
-            finish(null, vehicleId)
+            finish(
+                message = null,
+                vehicleId = vehicleId,
+                pendingId = pendingId,
+            )
             return
         }
         events?.recordBestEffort(
@@ -112,8 +116,7 @@ class ControlCompletionUseCase(
             ControlEventOutcome.UNCONFIRMED,
             atMs = issuedAtMs,
         )
-        ignoreFailure { mirror.markUncertain(label, vehicleId) }
-        ignoreFailure { surfaceNotifier.refresh() }
+        ignoreFailure { mirror.markUncertain(label, vehicleId, pendingId) }
     }
 
     private suspend fun confirmed(
@@ -124,7 +127,21 @@ class ControlCompletionUseCase(
         issuedAtMs: Long,
         allowed: Boolean,
     ): ControlCompletionResult {
-        queue.markFinished(pendingId, receipt.toQueueStatus())
+        // 迟到确认可以纠正 FAILED/UNVERIFIED/SENT/UNCERTAIN，但不能把已取消/已过期
+        // （代表“从未允许下发”）的行翻成成功。已经成功的行允许继续补事件/镜像，
+        // 这样“先 UNCONFIRMED 后 CONFIRMED”会覆盖同一条事件，而不是新增一次操作。
+        val moved = queue.markFinished(pendingId, receipt.toQueueStatus())
+        if (!moved) {
+            val status = queue.status(pendingId)
+            val alreadyConfirmed = status == ControlQueueStatus.SUCCEEDED ||
+                status == ControlQueueStatus.EXECUTED
+            if (!alreadyConfirmed) {
+                // 行已被取消/过期，不能再写成功事件；但本条的“执行中”相位仍必须撤掉，
+                // 否则按钮会一直禁到 TTL（旧会话登出后尤其明显）。
+                abandonMirror(vehicleId, pendingId)
+                return ControlCompletionResult.Ignored("结果为已取消/已过期，迟到确认已忽略")
+            }
+        }
         if (allowed) {
             events?.recordBestEffort(
                 pendingId,
@@ -133,11 +150,15 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.CONFIRMED,
                 atMs = issuedAtMs,
             )
-            ignoreFailure { mirror.noteSuccess(label, vehicleId) }
-            finish(null, vehicleId)
+            ignoreFailure { mirror.noteSuccess(label, vehicleId, pendingId) }
+            finish(
+                message = null,
+                vehicleId = vehicleId,
+                pendingId = pendingId,
+            )
         } else {
             // 旧会话的请求：队列行已结案，镜像里那条"执行中/未上锁"也必须撤掉。
-            abandonMirror(vehicleId)
+            abandonMirror(vehicleId, pendingId)
         }
         return ControlCompletionResult.Confirmed
     }
@@ -158,7 +179,7 @@ class ControlCompletionUseCase(
         }
         val moved = queue.markSentUnconfirmed(pendingId)
         if (!allowed) {
-            abandonMirror(vehicleId)
+            abandonMirror(vehicleId, pendingId)
             return ControlCompletionResult.Unconfirmed(reason)
         }
         if (moved) {
@@ -169,11 +190,15 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.UNCONFIRMED,
                 atMs = issuedAtMs,
             )
-            ignoreFailure { mirror.markSentUnconfirmed(label, reason, vehicleId) }
+            ignoreFailure { mirror.markSentUnconfirmed(label, reason, vehicleId, pendingId) }
         }
         // 无论是否真正迁入，都要清掉 pending 相位并刷桌面；已落终态的行不能被
         // UNCONFIRMED 回写，但首页也不能残留“执行中”。
-        finish(null, vehicleId)
+        finish(
+            message = null,
+            vehicleId = vehicleId,
+            pendingId = pendingId,
+        )
         return ControlCompletionResult.Unconfirmed(reason)
     }
 
@@ -210,7 +235,11 @@ class ControlCompletionUseCase(
         )
 
         else -> {
-            queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+            // 行可能已经被另一条路径结案（重复回执、取消与回执赛跑）。只有真正把
+            // FAILED 写进去，才能再写事件账本/镜像；否则会把已确认的 EXECUTED 翻成失败。
+            if (!queue.markFinished(pendingId, ControlQueueStatus.FAILED)) {
+                return ControlCompletionResult.Ignored("结果已由另一入口确认")
+            }
             if (allowed) {
                 events?.recordBestEffort(
                     pendingId,
@@ -219,11 +248,16 @@ class ControlCompletionUseCase(
                     ControlEventOutcome.FAILED,
                     atMs = issuedAtMs,
                 )
-                finish(failure.userMessage, vehicleId, failed = true)
+                finish(
+                    message = failure.userMessage,
+                    vehicleId = vehicleId,
+                    failed = true,
+                    pendingId = pendingId,
+                )
             } else {
                 // 旧会话的失败同样要撤掉"执行中"和点击时的乐观状态，否则同账号重登后
                 // （VIN 不变）新会话会一直看到"正在执行"，按钮被 preflight 挡到 TTL。
-                abandonMirror(vehicleId)
+                abandonMirror(vehicleId, pendingId)
             }
             ControlCompletionResult.Failed(failure)
         }
@@ -241,11 +275,24 @@ class ControlCompletionUseCase(
     ): ControlCompletionResult {
         val exhausted = queue.markRetry(pendingId)
         val retryRow = queue.find(pendingId)
+        // markRetry 对终态行返回“已离开 PENDING”，但那是成功/取消，不是重试耗尽。
+        // 不能在成功行上写 FAILED 事件，否则会把已确认的执行翻成失败。
+        if (retryRow?.status == ControlQueueStatus.SUCCEEDED ||
+            retryRow?.status == ControlQueueStatus.EXECUTED ||
+            retryRow?.status == ControlQueueStatus.UNVERIFIED
+        ) {
+            return ControlCompletionResult.Ignored("结果已由另一入口确认")
+        }
         if (retryRow?.status == ControlQueueStatus.EXPIRED) {
             if (allowed) {
-                finish("排队已过期，未下发", vehicleId, failed = true)
+                finish(
+                    message = "排队已过期，未下发",
+                    vehicleId = vehicleId,
+                    failed = true,
+                    pendingId = pendingId,
+                )
             } else {
-                abandonMirror(vehicleId)
+                abandonMirror(vehicleId, pendingId)
             }
             // 过期不是“执行失败”，但 Worker 也不能再把这条行当成可重试任务。
             return ControlCompletionResult.Ignored(
@@ -254,6 +301,14 @@ class ControlCompletionUseCase(
             )
         }
         if (exhausted) {
+            val current = queue.find(pendingId)?.status
+            // 重试耗尽只对 PENDING/RUNNING 有意义；若已被取消/过期，或无法写成 FAILED，
+            // 就不能再写失败事件。UNCERTAIN/SENT_UNCONFIRMED 可以在这里按“确定没送达”收口。
+            if (current != ControlQueueStatus.FAILED &&
+                !queue.markFinished(pendingId, ControlQueueStatus.FAILED)
+            ) {
+                return ControlCompletionResult.Ignored("结果已由另一入口确认")
+            }
             if (allowed) {
                 events?.recordBestEffort(
                     pendingId,
@@ -262,25 +317,29 @@ class ControlCompletionUseCase(
                     ControlEventOutcome.FAILED,
                     atMs = issuedAtMs,
                 )
-                finish(failure.userMessage, vehicleId, failed = true)
+                finish(
+                    message = failure.userMessage,
+                    vehicleId = vehicleId,
+                    failed = true,
+                    pendingId = pendingId,
+                )
             } else {
-                abandonMirror(vehicleId)
+                abandonMirror(vehicleId, pendingId)
             }
             return ControlCompletionResult.Failed(failure)
         }
         if (!allowed) {
             queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
-            abandonMirror(vehicleId)
+            abandonMirror(vehicleId, pendingId)
             return ControlCompletionResult.Ignored("会话已切换，本次控车未补发")
         }
 
         val ttlMs = retryRow?.let {
             (it.expiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L)
         } ?: ControlCommandTtl.ttlMs(label)
-        ignoreFailure { mirror.queue(label, vehicleId, ttlMs = ttlMs) }
+        ignoreFailure { mirror.queue(label, vehicleId, ttlMs, pendingId) }
         // inline 需要自己再排一条 Work；Worker 靠 WorkManager 的 Result.retry。
         onRetry?.invoke(pendingId, label)
-        ignoreFailure { surfaceNotifier.refresh() }
         return ControlCompletionResult.Queued("「$label」已排队，网络恢复后自动补发。")
     }
 
@@ -292,7 +351,10 @@ class ControlCompletionUseCase(
         allowed: Boolean,
     ): ControlCompletionResult {
         val message = "「$label」已发送，无法确认执行"
-        queue.markFinished(pendingId, ControlQueueStatus.UNVERIFIED)
+        // 瞬时动作的“无法确认”不能覆盖已经落下的确定结果（重复回执/迟到回执）。
+        if (!queue.markFinished(pendingId, ControlQueueStatus.UNVERIFIED)) {
+            return ControlCompletionResult.Ignored("结果已由另一入口确认")
+        }
         if (allowed) {
             events?.recordBestEffort(
                 pendingId,
@@ -301,16 +363,32 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.UNCONFIRMED,
                 atMs = issuedAtMs,
             )
-            finish(message, vehicleId)
+            finish(
+                message = message,
+                vehicleId = vehicleId,
+                pendingId = pendingId,
+            )
         } else {
-            abandonMirror(vehicleId)
+            abandonMirror(vehicleId, pendingId)
         }
         return ControlCompletionResult.Sent(message)
     }
 
-    private suspend fun finish(message: String?, vehicleId: String, failed: Boolean = false) {
-        ignoreFailure { mirror.finish(message, vehicleId, failed) }
-        ignoreFailure { surfaceNotifier.refresh() }
+    private suspend fun finish(
+        message: String?,
+        vehicleId: String,
+        failed: Boolean = false,
+        pendingId: Long = 0L,
+    ) {
+        // 镜像写入自己 commit；桌面/首页由 ControlStateStore 统一通知。
+        ignoreFailure {
+            mirror.finish(
+                message = message,
+                vin = vehicleId,
+                failed = failed,
+                pendingId = pendingId.takeIf { it > 0L },
+            )
+        }
     }
 
     /**
@@ -318,8 +396,16 @@ class ControlCompletionUseCase(
      * 否则新会话会一直显示旧车那条指令的"未上锁"，直到 TTL 过期。
      * 用 failed = true 的 finish 且不带文案：一次清掉相位 + effect，不弹失败横幅。
      */
-    private suspend fun abandonMirror(vehicleId: String) {
-        finish(null, vehicleId, failed = true)
+    private suspend fun abandonMirror(
+        vehicleId: String,
+        pendingId: Long,
+    ) {
+        finish(
+            message = null,
+            vehicleId = vehicleId,
+            failed = true,
+            pendingId = pendingId,
+        )
     }
 }
 

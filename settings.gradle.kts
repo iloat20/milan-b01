@@ -20,5 +20,3 @@ include(":app")
 include(":core")
 // 性能基线：Macrobenchmark + baseline profile 生成器（需真机/模拟器才会真正执行）
 include(":benchmark")
-// AppState（Alpha）可行性验证；:app 不依赖它，验证结论写在 docs/review
-include(":spike-appstate")

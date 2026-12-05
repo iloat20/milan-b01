@@ -14,7 +14,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 冷启动与数据页滚动帧测。
+ * 冷启动帧测。
  *
  * 对应 docs/perf-and-stats-spec.md 的 S1/S2/S6：
  * - `startupNoCompilation` 是不做预编译的基线（最低 JIT 友好度）；

@@ -12,6 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.milan.b01.R
 import com.milan.b01.app.di.AppUseCases
+import com.milan.b01.domain.SurfaceEvent
 import com.milan.b01.protocol.ControlCommands
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +62,19 @@ class ControlRunService : Service() {
                     // 控车后立刻换一份车况：续航、SOC、以及桌面右上角"车况 HH:mm"不能停在上一条。
                     // 超时只放弃这一遍，不把已经生效的指令改成失败。
                     withTimeoutOrNull(STATUS_REFRESH_TIMEOUT_MS) { app.statusRefresh.execute() }
+                    // 车端遥测普遍晚几秒才反映刚下发的指令；只拉一次拿到的是"指令前"的快照，
+                    // 桌面看起来像没生效（"解锁了还显示已上锁"）。这条前台服务是小组件/磁贴的
+                    // 入口，App 往往已经退到后台，没有首页 30 秒轮询兜底；交给后台补两遍：
+                    // 2 秒先抢第一帧，6 秒后再兜一次慢遥测，既不把前台通知拖到十几秒，
+                    // 进程被回收后这两次补拉也还在队列里。
+                    app.backgroundTasks.refreshStatusSoon(FIRST_STATUS_LAG_MS)
+                    app.backgroundTasks.refreshStatusSoon(SECOND_STATUS_LAG_MS)
+                    // 最后再画一次：让桌面停在"收口 + 已换新车况"的这一帧，而不是点击时
+                    // 画的"执行中"或启动器在点击动画结束后贴回来的旧 RemoteViews。
+                    // 走同一条事件总线，和收口事件合并成一帧，避免两次 Glance 重建打架。
+                    withTimeoutOrNull(FINAL_REPAINT_TIMEOUT_MS) {
+                        app.surfaceNotifier.publish(SurfaceEvent.Reset("run-service-final"))
+                    }
                 }
             } catch (_: Exception) {
                 // 展示链路兜底：队列里的行仍是 PENDING/RUNNING，Worker 与下一次重放都会接着处理。
@@ -82,7 +96,7 @@ class ControlRunService : Service() {
             )
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_tesla_car)
             .setContentTitle(if (label.isBlank()) "正在执行控车指令" else "正在执行「$label」")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOnlyAlertOnce(true)
@@ -100,6 +114,12 @@ class ControlRunService : Service() {
         private const val EXTRA_PENDING_ID = "pending_id"
         private const val EXTRA_LABEL = "label"
         private const val STATUS_REFRESH_TIMEOUT_MS = 6_000L
+        /** 收口后最后一次桌面重画的上限；只为不漏帧，失败也不影响控车结论。 */
+        private const val FINAL_REPAINT_TIMEOUT_MS = 1_500L
+        /** 第一段补拉：车端刚写完指令、遥测开始翻面的最早窗口。 */
+        private const val FIRST_STATUS_LAG_MS = 2_000L
+        /** 第二段补拉：接在第一段之后 6 秒，覆盖仍滞后的慢遥测（总计约 8 秒）。 */
+        private const val SECOND_STATUS_LAG_MS = 6_000L
 
         private val counter = AtomicInteger()
 

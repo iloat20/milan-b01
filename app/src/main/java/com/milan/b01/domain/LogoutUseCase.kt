@@ -5,6 +5,7 @@ import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.protocol.MilanInflight
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -28,6 +29,10 @@ class LogoutUseCase(
     private val statusCache: StatusCache,
     private val backgroundTasks: BackgroundTasks,
     private val surfaceNotifier: SurfaceNotifier,
+    /** 产品通知的去重边沿与通知栏；未注入时只做账号数据清理。 */
+    private val alerts: VehicleAlertSink? = null,
+    /** 账号级能力/权限缓存；不清理会让下一个账号继承上一个账号的 moduleRights。 */
+    private val capabilities: VehicleCapabilityStore? = null,
 ) {
 
     /**
@@ -64,6 +69,12 @@ class LogoutUseCase(
             .onFailure { cleanupErrors += "清除待下发指令失败" }
         runCatching { statusCache.clear() }
             .onFailure { cleanupErrors += "清除车况快照失败" }
+        runCatching { capabilities?.clear() }
+            .onFailure { cleanupErrors += "清除车辆能力缓存失败" }
+        // 通知边沿按 VIN 持久化，不随会话失效；不在这里清，下一账号会继承上一个账号的
+        // “充电中/低电量已提醒”，而旧提醒还会留在通知栏里。
+        runCatching { alerts?.clear() }
+            .onFailure { cleanupErrors += "清除通知状态失败" }
         runCatching { surfaceNotifier.refresh() }
             .onFailure { cleanupErrors += "刷新桌面组件失败" }
 
@@ -84,6 +95,6 @@ class LogoutUseCase(
         /** 清理范围文案，给确认弹窗复用，避免界面和实现说法不一致。 */
         const val SCOPE_DESCRIPTION =
             "将退出当前账号，并清除本机保存的操作密码、车况快照、充电历史、历史采样与待下发指令，" +
-                "同时停止后台刷新。车辆参数（电池容量、电价）与界面设置会保留。"
+                "同时清除车辆能力缓存、通知去重状态与通知栏提醒、停止后台刷新。界面设置与通知开关会保留。"
     }
 }

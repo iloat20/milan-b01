@@ -21,23 +21,30 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun activeEffect(vin: String?): String? = StatusMirror.activeEffect(context, vin)
 
-    override fun queue(label: String, vin: String, ttlMs: Long) =
-        StatusMirror.queueControl(context, label, vin, ttlMs)
+    override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) =
+        StatusMirror.queueControl(context, label, vin, ttlMs, pendingId)
 
-    override fun begin(label: String, vin: String) = StatusMirror.beginControl(context, label, vin)
+    override fun begin(label: String, vin: String, pendingId: Long?) =
+        StatusMirror.beginControl(context, label, vin, pendingId)
 
-    override fun preview(label: String, vin: String) = StatusMirror.previewControl(context, label, vin)
+    override fun preview(label: String, vin: String, pendingId: Long?) =
+        StatusMirror.previewControl(context, label, vin, pendingId)
 
-    override fun finish(message: String?, vin: String, failed: Boolean) =
-        StatusMirror.finishControl(context, message, failed, vin)
+    override fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long?) =
+        StatusMirror.finishControl(context, message, failed, vin, pendingId)
 
-    override fun noteSuccess(label: String, vin: String) = StatusMirror.noteSuccess(context, label, vin)
+    override fun noteSuccess(label: String, vin: String, pendingId: Long?) =
+        StatusMirror.noteSuccess(context, label, vin, pendingId)
 
-    override fun markUncertain(label: String, vin: String) =
-        StatusMirror.markUncertain(context, label, vin)
+    override fun markUncertain(label: String, vin: String, pendingId: Long?) =
+        StatusMirror.markUncertain(context, label, vin, pendingId)
 
-    override fun markSentUnconfirmed(label: String, reason: UnconfirmedReason, vin: String) =
-        StatusMirror.markSentUnconfirmed(context, label, reason, vin)
+    override fun markSentUnconfirmed(
+        label: String,
+        reason: UnconfirmedReason,
+        vin: String,
+        pendingId: Long?,
+    ) = StatusMirror.markSentUnconfirmed(context, label, reason, vin, pendingId)
 
     override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) =
         StatusMirror.markVerificationResult(context, label, phase, vin)
@@ -46,4 +53,7 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun clearVerification(label: String?, vin: String) =
         StatusMirror.clearVerification(context, label, vin)
+
+    override fun clearTransient(vin: String, reason: String) =
+        StatusMirror.clearTransient(context, vin, reason)
 }

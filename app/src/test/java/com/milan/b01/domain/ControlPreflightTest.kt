@@ -64,15 +64,21 @@ class ControlPreflightTest {
         override fun peek(): StatusSnapshot? = snapshot
         override fun peekObserved(): StatusSnapshot? = snapshot
         override fun activeEffect(vin: String?): String? = null
-        override fun queue(label: String, vin: String, ttlMs: Long) = Unit
-        override fun preview(label: String, vin: String) = Unit
-        override fun begin(label: String, vin: String) = Unit
-        override fun finish(message: String?, vin: String, failed: Boolean) = Unit
-        override fun noteSuccess(label: String, vin: String) = Unit
-        override fun markUncertain(label: String, vin: String) = Unit
-        override fun markSentUnconfirmed(label: String, reason: UnconfirmedReason, vin: String) = Unit
+        override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) = Unit
+        override fun preview(label: String, vin: String, pendingId: Long?) = Unit
+        override fun begin(label: String, vin: String, pendingId: Long?) = Unit
+        override fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long?) = Unit
+        override fun noteSuccess(label: String, vin: String, pendingId: Long?) = Unit
+        override fun markUncertain(label: String, vin: String, pendingId: Long?) = Unit
+        override fun markSentUnconfirmed(
+            label: String,
+            reason: UnconfirmedReason,
+            vin: String,
+            pendingId: Long?,
+        ) = Unit
         override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) = Unit
         override fun resolveUncertain(vin: String) = Unit
         override fun clearVerification(label: String?, vin: String) = Unit
+        override fun clearTransient(vin: String, reason: String) = Unit
     }
 }

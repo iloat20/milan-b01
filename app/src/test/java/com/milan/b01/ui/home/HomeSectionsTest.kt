@@ -61,7 +61,6 @@ class HomeSectionsTest {
                     running = null,
                     wide = false,
                     onControl = {},
-                    sinceChargeKm = 128.0,
                 )
             }
         }
@@ -77,11 +76,10 @@ class HomeSectionsTest {
     }
 
     @Test
-    fun `车辆状态行显示自充电后里程而不是总里程`() {
+    fun `车辆状态行不再显示自充电后里程`() {
         setContent()
 
-        compose.onNodeWithText("自充电后 128 km", substring = true).assertExists()
-        compose.onNodeWithText("12,000 km", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("自充电后", substring = true).assertDoesNotExist()
     }
 
     @Test
@@ -97,10 +95,13 @@ class HomeSectionsTest {
     }
 
     @Test
-    fun `展开车辆状态后会显示原始信号入口`() {
+    fun `展开车辆状态后只显示胎压`() {
         setContent()
 
         compose.onNodeWithText("车辆状态").performClick()
+        compose.onNodeWithText("胎压").assertExists()
+        compose.onNodeWithText("车速").assertDoesNotExist()
+        compose.onNodeWithText("挡位", substring = true).assertDoesNotExist()
         compose.onNodeWithText("原始信号", substring = true).assertExists()
         compose.onNodeWithText("复制").assertExists()
     }

@@ -9,6 +9,7 @@ import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlReceipt
+import com.milan.b01.data.ConfirmationSource
 import com.milan.b01.data.MilanDatabase
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.StatusSnapshot
@@ -19,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,7 +50,6 @@ class ControlCompletionUseCaseTest {
             queue = queue,
             mirror = StatusMirrorControlMirror(context),
             events = null,
-            surfaceNotifier = SurfaceNotifier { },
         )
         runBlocking { queue.clear() }
         StatusMirror.clear(context)
@@ -133,6 +134,110 @@ class ControlCompletionUseCaseTest {
         assertEquals(ControlQueueStatus.SUCCEEDED, queue.find(id)?.status)
         assertNull(StatusMirror.peek(context)?.pendingLabel)
         assertNull(StatusMirror.peek(context)?.controlMessage)
+    }
+
+    @Test
+    fun `late failure cannot rewrite a confirmed terminal row`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+        queue.markFinished(id, ControlQueueStatus.SUCCEEDED)
+
+        val result = completion.handleException(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            error = ApiException(
+                message = "上锁失败(2): 车辆状态不允许",
+                stage = "control",
+                businessCode = "2",
+            ),
+            issuedAtMs = 1L,
+            allowed = true,
+        )
+
+        assertTrue("重复/迟到失败不能覆盖已确认成功", result is ControlCompletionResult.Ignored)
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.find(id)?.status)
+    }
+
+    @Test
+    fun `retry exhausted path cannot rewrite an executed row`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+        queue.markFinished(id, ControlQueueStatus.EXECUTED)
+
+        val result = completion.handleReceipt(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            receipt = ControlReceipt.Failed(
+                ControlFailure(
+                    kind = ControlFailureKind.NOT_DELIVERED,
+                    userMessage = "网络不可用，「${command.label}」没有发出。",
+                ),
+            ),
+            issuedAtMs = 1L,
+            allowed = true,
+        )
+
+        assertTrue("重试耗尽路径不能把已执行行改成失败", result is ControlCompletionResult.Ignored)
+        assertEquals(ControlQueueStatus.EXECUTED, queue.find(id)?.status)
+    }
+
+    @Test
+    fun `late gateway confirmation corrects a failed row`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+        // 重试耗尽/重复失败先把它写成 FAILED；随后网关的明确成功回执才到。
+        queue.markFinished(id, ControlQueueStatus.FAILED)
+
+        val result = completion.handleReceipt(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            receipt = ControlReceipt.Confirmed(
+                msgId = "msg-1",
+                state = "已完成",
+                source = ConfirmationSource.GATEWAY,
+            ),
+            issuedAtMs = 1L,
+            allowed = true,
+        )
+
+        assertEquals(ControlCompletionResult.Confirmed, result)
+        assertEquals(
+            "迟到确认必须纠正队列行，不能只改事件账本",
+            ControlQueueStatus.SUCCEEDED,
+            queue.find(id)?.status,
+        )
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+    }
+
+    @Test
+    fun `late confirmation cannot revive a cancelled row`() = runBlocking {
+        val command = ControlCommands.byLabel("解锁")!!
+        val id = startInFlight(command)
+        queue.markFinished(id, ControlQueueStatus.CANCELLED)
+
+        val result = completion.handleReceipt(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            receipt = ControlReceipt.Confirmed(
+                msgId = "msg-2",
+                state = "已完成",
+                source = ConfirmationSource.GATEWAY,
+            ),
+            issuedAtMs = 1L,
+            allowed = true,
+        )
+
+        assertTrue("已取消代表从未允许下发，不能被迟到回执翻案", result is ControlCompletionResult.Ignored)
+        assertEquals(ControlQueueStatus.CANCELLED, queue.find(id)?.status)
+        assertNull("迟到回执被忽略时仍要撤掉本条的执行中相位", StatusMirror.peek(context)?.pendingLabel)
     }
 
     /** 写入一帧"正在执行"的展示状态，并返回队列行 id。 */

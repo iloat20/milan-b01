@@ -5,7 +5,6 @@ import com.milan.b01.data.EnergyDataQuality
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.HistorySnapshot
-import com.milan.b01.data.ServerChargeSession
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.energyDataQuality
@@ -41,10 +40,6 @@ data class EnergyReportResult(
     val rangeDays: Int,
     val nowMs: Long,
     val quality: EnergyDataQuality,
-    /** 服务端充电历史；`null` 表示本轮没取到（失败或未选车），空列表表示服务端确认没有记录。 */
-    val serverChargeSessions: List<ServerChargeSession>? = null,
-    /** 服务端充电历史单独失败的原因；不覆盖能耗报表的 [remoteError]。 */
-    val chargeHistoryError: String? = null,
     val localError: String? = null,
     val remoteError: String? = null,
     val noVehicleSelected: Boolean = false,
@@ -113,21 +108,9 @@ class RefreshEnergyReportUseCase(
                     capture { withContext(Dispatchers.IO) { vehicles.loadEnergy(vin, carType, nowMs) } }
                 }
             }
-            // 充电历史单独一路：它失败不能把能耗报表一起打成“仅本地”。
-            val chargeTask = async {
-                trace("remoteChargeHistory") {
-                    capture {
-                        withContext(Dispatchers.IO) {
-                            vehicles.loadChargeHistory(vin, carType, days, nowMs)
-                        }
-                    }
-                }
-            }
-            // 逐段行程与本地采样重建已从数据页删除：不再请求云端行程接口，也不读本机行程表。
-            // 数据页只保留充电、自上次充电与里程；Trip 模型/表仍作为历史兼容层存在。
+            // 全屏数据页删除后不再请求充电历史：首页只展示三项车端数字。
             val snapshot = localTask.await().getOrNull()
             val remote = remoteTask.await()
-            val charge = chargeTask.await()
 
             EnergyReportResult(
                 vin = vin,
@@ -136,8 +119,6 @@ class RefreshEnergyReportUseCase(
                 rangeDays = days,
                 nowMs = nowMs,
                 quality = energyDataQuality(remote.getOrNull(), snapshot),
-                serverChargeSessions = charge.getOrNull(),
-                chargeHistoryError = charge.exceptionOrNull()?.let { it.message ?: "充电历史加载失败" },
                 localError = if (snapshot == null) LOCAL_SNAPSHOT_ERROR else null,
                 remoteError = remote.exceptionOrNull()?.let { it.message ?: "能耗数据加载失败" },
             )

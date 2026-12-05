@@ -61,7 +61,11 @@ class MilanApplication : Application() {
                 // 先预热磁贴镜像：TileService 只能在主线程同步读，
                 // 第一次 getSharedPreferences 的磁盘加载放到这里，避免首帧 jank。
                 StatusMirror.warm(this@MilanApplication)
-                val queue = AppUseCases.of(this@MilanApplication).controlQueue
+                val app = AppUseCases.of(this@MilanApplication)
+                // 状态提交 → 桌面重画的收集协程从进程启动就存在：Worker/后台刷新
+                // 写完镜像后不必等某个页面先碰到 notifier，小组件才能及时换帧。
+                app.startSurfacePipeline()
+                val queue = app.controlQueue
                 // 恢复前先记下这些行：DAO 只返回影响行数，不能只看计数就重建镜像。
                 val staleRunning = queue.runningStartedBefore(processStartedAtMs)
                 val recovered = queue.recoverRunningOnProcessStart(processStartedAtMs)
@@ -69,9 +73,18 @@ class MilanApplication : Application() {
                     // 上一进程留下的“执行中”必须同步转成“结果确认中”，否则镜像要等
                     // PENDING_TTL 过期才会放开按钮，用户会以为指令仍在执行。
                     staleRunning.distinctBy { it.vehicleId to it.commandType }.forEach { row ->
-                        StatusMirror.markUncertain(this@MilanApplication, row.commandType, row.vehicleId)
+                        StatusMirror.markUncertain(
+                            context = this@MilanApplication,
+                            label = row.commandType,
+                            vin = row.vehicleId,
+                            pendingId = row.id,
+                        )
                     }
                 }
+                // 队列与镜像可能被分开清理（清缓存、覆盖安装、上一进程漏写收尾）：
+                // 用 DB 活动行校正一次，别让桌面停在“执行中/已排队”的孤儿相位。
+                runCatching { app.reconcileControlPhases.execute() }
+                    .onFailure { Log.w("Milan", "control phase reconcile failed", it) }
             }
             // 冷启动不再主动重画桌面：覆盖安装/重启由 WidgetUpdateReceiver 的
             // MY_PACKAGE_REPLACED / BOOT_COMPLETED 处理，车况刷新成功或失败也会推一次。

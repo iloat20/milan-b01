@@ -66,6 +66,8 @@ class DefaultAuthRepository(
     private val sessions: SessionRepository,
     private val security: SecurityGateway,
     private val api: AuthApi = AuthApi(),
+    /** 登录后车辆列表解析结果也顺手落能力缓存，系统入口第一次点击就能用上。 */
+    private val capabilityStore: VehicleCapabilityStore? = null,
 ) : AuthRepository {
 
     override val session: Flow<StoredSession?> = sessions.session
@@ -117,7 +119,9 @@ class DefaultAuthRepository(
         } ?: return LoginResult.SignedIn(null, "本地会话写入后读取失败")
         return try {
             val json = api.listVehicles(stored.toOldAuth(), stored.toGatewayAuth(), stored.deviceId)
-            val count = VehicleParser.parse(json).size.takeIf { it > 0 }
+            val vehicles = VehicleParser.parse(json)
+            capabilityStore?.save(stored.accountId, vehicles)
+            val count = vehicles.size.takeIf { it > 0 }
             LoginResult.SignedIn(count, null)
         } catch (e: CancellationException) {
             throw e

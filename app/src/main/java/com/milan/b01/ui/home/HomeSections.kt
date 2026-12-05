@@ -9,6 +9,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.milan.b01.data.ChargeState
+import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.ui.icons.MilanIconKind
@@ -20,10 +21,10 @@ import com.milan.b01.ui.icons.MilanIconKind
 @Composable
 internal fun HomeSections(
     status: VehicleStatus,
+    vehicle: Vehicle? = null,
     running: String?,
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
-    sinceChargeKm: Double? = null,
 ) {
     // 配置变更（旋转/字体缩放）后保留当前展开项，避免用户刚展开的卡片被自动收起。
     var expandedSection by rememberSaveable { mutableStateOf<String?>(null) }
@@ -51,6 +52,7 @@ internal fun HomeSections(
         ) {
             BodySection(
                 status = status,
+                vehicle = vehicle,
                 running = running,
                 wide = wide,
                 onControl = onControl,
@@ -66,6 +68,7 @@ internal fun HomeSections(
         ) {
             ChargeCard(
                 status = status,
+                vehicle = vehicle,
                 running = running,
                 wide = wide,
                 onControl = onControl,
@@ -74,11 +77,11 @@ internal fun HomeSections(
         HomeSectionRow(
             icon = MilanIconKind.Chart,
             title = "车辆状态",
-            subtitle = vehicleSubtitle(status, sinceChargeKm),
+            subtitle = vehicleSubtitle(status),
             expanded = expandedSection == "vehicle",
             onToggle = { toggle("vehicle") },
         ) {
-            VehicleFacts(status, wide = wide, sinceChargeKm = sinceChargeKm)
+            VehicleFacts(status)
         }
         HomeSectionRow(
             icon = MilanIconKind.Location,
@@ -92,10 +95,9 @@ internal fun HomeSections(
     }
 }
 
-private fun vehicleSubtitle(status: VehicleStatus, sinceChargeKm: Double?): String = buildString {
+private fun vehicleSubtitle(status: VehicleStatus): String = buildString {
     if (isParked(status)) append("已驻车 · ")
-    append(sinceChargeText(sinceChargeKm))
-    append(" · 胎压 ")
+    append("胎压 ")
     append(tyreHealthSummary(status))
 }
 

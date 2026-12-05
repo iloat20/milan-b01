@@ -25,10 +25,64 @@ object VehicleParser {
                     .ifEmpty { node.optString("nickName") }
                     .ifEmpty { node.optString("nickname") }
                     .ifEmpty { node.optString("licensePlate") }
-                found += Vehicle(vin = vin, carType = carType, nickname = nickname)
+                found += Vehicle(
+                    vin = vin,
+                    carType = carType,
+                    nickname = nickname,
+                    capabilities = VehicleCapabilities(
+                        abilities = flags(node, "abilities", "ability"),
+                        rights = flags(node, "rights", "right", "permissions", "permission"),
+                        moduleRights = flags(node, "moduleRights", "module_rights", "moduleRight"),
+                        funcConfig = flags(node, "funcConfig", "funcConfigs", "functionConfig"),
+                    ),
+                )
             }
         return found
     }
+
+    /**
+     * 云端字段形状不稳定：可能是 `["seat_heat"]`、`{"seat_heat": true}`，
+     * 也可能是 `{"name": "seat_heat"}` / 逗号串。这里只提取“键/名称”，
+     * 解析不到就空集合，让调用方回退到信号，不把客户端猜的能力当成事实。
+     */
+    private fun flags(node: JSONObject, vararg keys: String): Set<String> {
+        val out = LinkedHashSet<String>()
+        keys.forEach { key ->
+            val value = node.opt(key) ?: return@forEach
+            collectFlags(value, out)
+        }
+        return out
+    }
+
+    private fun collectFlags(value: Any?, out: MutableSet<String>) {
+        when (value) {
+            is JSONArray -> (0 until value.length()).forEach { collectFlags(value.opt(it), out) }
+            is JSONObject -> {
+                // 对象既可能用键表达能力，也可能用 name/code 等字段表达。
+                // `id` 可能是纯数字权限位，不能当成语义能力名，否则会误判“已知且不支持”。
+                listOf("name", "code", "key", "type", "ability", "right")
+                    .mapNotNull { value.optString(it).takeIf { text -> text.isNotBlank() && !text.isNumericToken() } }
+                    .forEach { out += it }
+                value.keys().forEach { key ->
+                    if (key.isNumericToken() || key == "id") return@forEach
+                    when (val flag = value.opt(key)) {
+                        is Boolean -> if (flag) out += key
+                        is Number -> if (flag.toInt() != 0) out += key
+                        is String -> {
+                            if (flag.equals("true", true) || flag == "1") out += key
+                        }
+                    }
+                }
+            }
+            is String -> value.split(',', ';', '|')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.isNumericToken() }
+                .forEach { out += it }
+        }
+    }
+
+    /** 纯数字更像权限位/枚举 id，不是 `seat_heat` 这类可读能力名。 */
+    private fun String.isNumericToken(): Boolean = toLongOrNull() != null
 
     private fun collectObjects(root: Any?, predicate: (JSONObject) -> Boolean): List<JSONObject> {
         val out = ArrayList<JSONObject>()

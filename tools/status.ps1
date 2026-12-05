@@ -134,13 +134,15 @@ try {
 
         $signer = Join-Path $buildTools.FullName 'apksigner.bat'
         if (-not (Test-Path $signer)) { throw '找不到 apksigner.bat' }
-        $certs = & $signer verify --print-certs $full 2>&1 | Out-String
+        # 必须带 --verbose：方案校验行（Verified using v2 scheme ...）只在 verbose 输出里，
+        # 旧的 `--print-certs` 单独使用时既没有 “V2 Signer:” 也没有 scheme 结果，会误报未签名。
+        $certs = & $signer verify --verbose --print-certs $full 2>&1 | Out-String
         if ($LASTEXITCODE -ne 0) { throw "APK 签名无效：$certs" }
-        if ($certs -notmatch 'V2 Signer:') {
+        if ($certs -notmatch 'Verified using v2 scheme .*: true') {
             throw "APK 未通过 v2 签名校验：$certs"
         }
-        $cert = [regex]::Match($certs, 'SHA-256 digest:\s*([0-9a-fA-F]+)').Groups[1].Value.ToLowerInvariant()
-        if (-not $cert) { throw '无法从 APK 读取签名证书 SHA-256' }
+        $cert = [regex]::Match($certs, 'certificate SHA-256 digest:\s*([0-9a-fA-F]{64})').Groups[1].Value.ToLowerInvariant()
+        if (-not $cert) { throw "无法从 APK 读取签名证书 SHA-256：$certs" }
         if ($cert -ne $expectedCert.ToLowerInvariant()) {
             throw "APK 证书指纹不匹配：$cert"
         }

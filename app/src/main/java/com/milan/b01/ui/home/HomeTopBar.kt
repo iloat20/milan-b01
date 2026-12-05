@@ -19,14 +19,16 @@ import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
 
 /**
- * 首页顶栏：车名、VIN 后六位、数据来源、新鲜度与一个统一刷新入口。
+ * 首页顶栏：车名、数据来源、新鲜度与一个统一刷新入口。
+ *
+ * VIN 后六位不再放在这里：它一年看不了两次，却和"多久没更新"抢同一行。
+ * 需要核对 VIN 时去「我的」账户卡看，顶栏只回答"哪辆车、数据新不新"。
  *
  * 单独成文件是为了让页面骨架只关心"卡片怎么排"，也避免 HomeScreen 继续贴近长文件基线。
  */
 @Composable
 internal fun TopBar(
     title: String,
-    vin: String?,
     updatedAtMs: Long,
     source: HomeStatusSource?,
     pollSeconds: Int,
@@ -43,16 +45,6 @@ internal fun TopBar(
             )
             Spacer(Modifier.height(3.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (vin != null) {
-                    Text(
-                        "VIN …${vin.takeLast(6)}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MilanTertiary,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("·", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
-                    Spacer(Modifier.width(6.dp))
-                }
                 // 来源只给一个词，不解释通道：缓存比云端更旧，用略亮的次级色提示，不制造焦虑。
                 source?.let {
                     Text(

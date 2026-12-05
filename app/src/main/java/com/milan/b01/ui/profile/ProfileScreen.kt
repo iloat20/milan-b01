@@ -55,7 +55,6 @@ import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.util.Locale
 import com.milan.b01.ui.theme.MilanText
 
 private val ProfileDialogProperties = DialogProperties(
@@ -103,7 +102,6 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
     val stored by session.session.collectAsStateWithLifecycle(initialValue = null)
     val settings by settingsRepository.settings.collectAsStateWithLifecycle(initialValue = AppSettings())
 
-    var editing by remember { mutableStateOf<EditTarget?>(null) }
     var showAbout by remember { mutableStateOf(false) }
     var editingOpPassword by remember { mutableStateOf(false) }
     var hasOpPassword by remember { mutableStateOf(false) }
@@ -146,29 +144,6 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
         }
 
         Spacer(Modifier.height(MilanSpacing.section))
-        SectionHeader("车辆参数")
-        MilanCard(padding = 4.dp) {
-            SettingsRow(
-                label = "电池容量",
-                value = String.format(Locale.US, "%.1f kWh", settings.batteryKwh),
-                onClick = { editing = EditTarget.Battery },
-            )
-            SettingsRow(
-                label = "电价",
-                value = String.format(Locale.US, "%.2f 元/kWh", settings.electricityPrice),
-                onClick = { editing = EditTarget.Price },
-            )
-            Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                Text(
-                    "当前数据页不再用容量/电价推算电量或电费；这两项只作为车辆参数保存，" +
-                        "不参与任何展示统计。实际账单以充电桩为准。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MilanTertiary,
-                )
-            }
-        }
-
-        Spacer(Modifier.height(MilanSpacing.section))
         SectionHeader("刷新与后台")
         MilanCard(padding = 4.dp) {
             SettingsRow(
@@ -193,7 +168,7 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
                 },
             )
             if (settings.backgroundEnabled) {
-                    SettingsRow(
+                SettingsRow(
                     label = "后台间隔",
                     value = "${settings.backgroundMinutes} 分钟",
                     onClick = {
@@ -225,6 +200,8 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
                 )
             }
         }
+
+        NotificationSettingsSection(settings = settings, settingsRepository = settingsRepository)
 
         Spacer(Modifier.height(MilanSpacing.section))
         SectionHeader("数据")
@@ -264,27 +241,6 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
         DangerButton(
             text = "退出登录",
             onClick = { showLogoutConfirm = true },
-        )
-    }
-
-    editing?.let { target ->
-        NumberDialog(
-            title = target.title,
-            suffix = target.suffix,
-            current = when (target) {
-                EditTarget.Battery -> settings.batteryKwh
-                EditTarget.Price -> settings.electricityPrice
-            },
-            onDismiss = { editing = null },
-            onConfirm = { value ->
-                scope.launch {
-                    when (target) {
-                        EditTarget.Battery -> settingsRepository.setBatteryKwh(value)
-                        EditTarget.Price -> settingsRepository.setElectricityPrice(value)
-                    }
-                }
-                editing = null
-            },
         )
     }
 
@@ -365,11 +321,6 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
             },
         )
     }
-}
-
-private enum class EditTarget(val title: String, val suffix: String) {
-    Battery("电池容量", "kWh"),
-    Price("电价", "元/kWh"),
 }
 
 /** 在一组候选值里循环取下一个，用于"点一下切换一档"的设置行。 */

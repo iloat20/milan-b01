@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.milan.b01.data.AppSettings
 import com.milan.b01.data.StatusMapper
+import com.milan.b01.data.StatusOptimism
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
@@ -68,6 +69,9 @@ class HomeViewModel(
     // 首帧本地预载；退出登录会 cancel，再登录必须能重新创建，否则 start() 只会 join 一个已取消的 Job。
     private var seedJob: Job? = null
 
+    /** 进程内镜像变化的订阅；小组件/磁贴/Worker 写完相位后，开着的首页立即跟上。 */
+    private var surfaceJob: Job? = null
+
     init {
         viewModelScope.launch {
             var hadSession = false
@@ -115,6 +119,8 @@ class HomeViewModel(
         pollJob = null
         seedJob?.cancel()
         seedJob = null
+        surfaceJob?.cancel()
+        surfaceJob = null
         loadGate.clearQueue()
         consecutiveFailures = 0
         _state.value = HomeUiState()
@@ -137,8 +143,7 @@ class HomeViewModel(
     private fun start() {
         if (pollJob?.isActive == true) return
         signedOut = false
-        // 车辆状态行的“自充电后”里程只读本地历史，不触发能耗接口。
-        viewModelScope.launch { loadSinceCharge() }
+        observeSurfaceState()
         val seed = seedJob ?: viewModelScope.launch { seedFromCache() }.also { seedJob = it }
         pollJob = viewModelScope.launch {
             seed.join()
@@ -174,14 +179,28 @@ class HomeViewModel(
     private fun stop() {
         pollJob?.cancel()
         pollJob = null
+        surfaceJob?.cancel()
+        surfaceJob = null
         // 离页后不能再把排队的刷新补跑出去；在途请求自然结束，不在这里新开连接。
         loadGate.clearQueue()
         if (_state.value.refreshing) _state.update { it.copy(refreshing = false) } // 离页清掉假转圈
     }
 
+    /**
+     * 订阅进程内镜像：小组件、磁贴、Worker 写完相位后，开着的首页立即跟上，
+     * 不必等下一次轮询。合并规则见 [withSurfacePhase]。
+     */
+    private fun observeSurfaceState() {
+        if (surfaceJob?.isActive == true) return
+        surfaceJob = viewModelScope.launch {
+            mirror.state.collect { snapshot ->
+                if (!signedOut) _state.update { it.withSurfacePhase(snapshot) }
+            }
+        }
+    }
+
     private fun refresh() {
         if (signedOut) return
-        viewModelScope.launch { loadSinceCharge() }
         viewModelScope.launch { load(showRefreshIndicator = true) }
     }
 
@@ -267,67 +286,43 @@ class HomeViewModel(
         if (epoch != sessionEpoch) return
         val target = _state.value.vehicle ?: return
         if (signedOut) return
-        _state.update { it.copy(runningCommand = command.label, startingCommand = null, controlMessage = null, controlFailed = false) }
+        // 点击即翻也覆盖首页内联路径：不能只等回执后才改图标。锁止/充电这类
+        // 字段要走 StatusOptimism.applyTo，只补 signals 不会动锁图标。
+        val baseline = _state.value.status
+        _state.update {
+            it.copy(
+                runningCommand = command.label,
+                startingCommand = null,
+                controlMessage = null,
+                controlFailed = false,
+                status = it.status?.let { current -> StatusOptimism.applyTo(current, command.label) },
+            )
+        }
         var outcome: ControlOutcome? = null
         try {
             outcome = useCases.executeControl.executeInline(target, command, password)
         } finally {
             // 取消/异常兜底；正常返回按结果一次性更新，少一帧"按钮先恢复、状态再翻"。
-            if (outcome == null && epoch == sessionEpoch) _state.update { it.copy(runningCommand = null) }
+            if (outcome == null && epoch == sessionEpoch) {
+                _state.update { it.copy(runningCommand = null, status = it.statusAfterRevert(baseline)) }
+            }
         }
         val done = checkNotNull(outcome)
         if (signedOut || epoch != sessionEpoch) return
+        val mirrorSnapshot = if (done is ControlOutcome.Unconfirmed) mirror.peek() else null
+        if (done is ControlOutcome.Failed && done.failure.needsPassword) {
+            useCases.executeControl.forgetPassword()
+        }
+        _state.update {
+            it.afterControlOutcome(done, command.label, command.momentary, baseline, mirrorSnapshot)
+        }
         when (done) {
-            ControlOutcome.Completed -> {
-                // 车端遥测滞后几秒，先按指令语义翻转本地信号，否则点了"上锁"仍显示未上锁。
-                _state.update { current ->
-                    current.copy(runningCommand = null,
-                        // 锁存动作由状态翻转给反馈；瞬时动作没有可翻转状态，用短提示证明已发出。
-                        controlMessage = if (command.momentary) "「${command.label}」已执行" else null,
-                        controlFailed = false,
-                        status = current.status?.let {
-                            it.copy(signals = StatusMapper.optimisticSignals(it.signals, command.label))
-                        },
-                    )
-                }
+            ControlOutcome.Completed ->
                 viewModelScope.launch { if (!signedOut && epoch == sessionEpoch) load(false) }
-            }
-
-            is ControlOutcome.Sent -> _state.update {
-                // 瞬时动作已发出、但无法回读执行结果：不翻转车状态，只给一句会消失的提示。
-                it.copy(runningCommand = null, controlMessage = done.message, controlFailed = false)
-            }
-
-            is ControlOutcome.Ignored -> _state.update {
-                it.copy(runningCommand = null, controlMessage = done.reason, controlFailed = false)
-            }
-
-            is ControlOutcome.Queued -> _state.update {
-                // 确定没送达但已回到队列：不是失败，也不翻转车状态，等网络恢复后 Worker 补发。
-                it.copy(runningCommand = null, controlMessage = done.message, controlFailed = false)
-            }
-
-            is ControlOutcome.Unconfirmed -> {
-                // 不翻转任何车状态：拿到"执行确认"之前，门锁/空调仍是遥测里的旧值。
-                // 提示卡从镜像读取（与小组件/磁贴同一份记录），并保持到裁决出终态。
-                _state.update { current ->
-                    current.copy(runningCommand = null,
-                        controlMessage = null,
-                        controlFailed = false,
-                        verification = mirror.peek()?.verification,
-                        verificationExtraCount = mirror.peek()?.verificationExtraCount ?: 0,
-                    )
-                }
-                viewModelScope.launch { delay(3_000); if (!signedOut && epoch == sessionEpoch) load(false) } // 遥测佐证后补拉一次，让裁决结案
-            }
-
-            is ControlOutcome.Failed -> {
-                // 分类器已经给出"是否需要重新输入密码"，不再靠文案里有没有"密码"来猜。
-                if (done.failure.needsPassword) useCases.executeControl.forgetPassword()
-                _state.update {
-                    it.copy(runningCommand = null, controlMessage = done.message, controlFailed = true)
-                }
-            }
+            is ControlOutcome.Unconfirmed ->
+                // 遥测佐证后补拉一次，让裁决结案；点击时翻过去的状态先保留。
+                viewModelScope.launch { delay(3_000); if (!signedOut && epoch == sessionEpoch) load(false) }
+            else -> Unit
         }
         // 控车后只更新控制字段；SOC/续航/位置仍由 start() 的轮询和用户下拉刷新。
     }
@@ -404,11 +399,6 @@ class HomeViewModel(
         }
     }
 
-    private suspend fun loadSinceCharge() {
-        val epoch = sessionEpoch
-        _state.loadLocalSinceCharge(useCases) { !signedOut && epoch == sessionEpoch }
-    }
-
     private suspend fun load(showRefreshIndicator: Boolean = false) {
         if (!loadGate.begin(showRefreshIndicator)) {
             // 已有请求在途：只登记“结束后补跑”，不在同一时刻再开一条连接。
@@ -435,8 +425,6 @@ class HomeViewModel(
         }
         val epoch = sessionEpoch
         val token = ++loadToken
-        val wasCharging = _state.value.status?.isCharging
-        val wasOdometer = _state.value.status?.odometerKm
         val result = statusRefresh.execute(_state.value.vehicle)
         // 退出/切车/重登都可能发生在请求返回前：signedOut、代次、loadToken 任一不符，旧结果都不能写 UI。
         // 同一会话内 loadToken 还能挡住“下拉刷新比轮询晚返回”的覆盖。
@@ -450,7 +438,6 @@ class HomeViewModel(
             else -> consecutiveFailures = 0
         }
         _state.update { it.afterStatusResult(result, mirrorSnapshot) }
-        reloadSinceChargeIfNeeded(result, signedOut, wasCharging, wasOdometer, _state.value) { viewModelScope.launch { loadSinceCharge() } }
     }
 
     /** 进入页面读一次轮询间隔；之后只由 settings 流更新。 */

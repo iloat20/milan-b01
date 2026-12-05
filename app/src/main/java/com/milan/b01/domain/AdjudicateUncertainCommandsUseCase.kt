@@ -95,7 +95,10 @@ class AdjudicateUncertainCommandsUseCase(
                     preStateSource = row.preStateSource,
                 )
             } ?: continue
-            queue.markFinished(row.id, next)
+            // 两个刷新可能同时在裁决同一行（首页轮询 / Worker 补拉 / 小组件刷新）：
+            // 只有一个能把行写成终态，另一个的 markFinished 会落空。落空者若继续写
+            // 事件账本/镜像，就会把已经确认的 EXECUTED 翻成 FAILED。
+            if (!queue.markFinished(row.id, next)) continue
             when (next) {
                 ControlQueueStatus.EXECUTED -> {
                     executed++

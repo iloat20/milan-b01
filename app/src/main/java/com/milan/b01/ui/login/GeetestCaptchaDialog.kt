@@ -58,10 +58,8 @@ import kotlinx.coroutines.delay
 import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanMuted
-import com.milan.b01.ui.theme.MilanFaint
 
 private val Muted = MilanMuted
-private val Faint = MilanFaint
 private val Accent = MilanText
 private val Warn = MilanDangerText
 

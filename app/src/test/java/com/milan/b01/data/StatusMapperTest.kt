@@ -1,6 +1,7 @@
 package com.milan.b01.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -33,6 +34,25 @@ class StatusMapperTest {
         assertEquals("正在关", windows[3].stateLabel)
         // 一个窗位都没有信号时不能凭空补"关"
         assertEquals("未上报", StatusMapper.windowStates(emptyMap()).first().stateLabel)
+    }
+
+    @Test
+    fun `optimistic status flips fields the home icon reads`() {
+        val lockedCharging = StatusMapper.map(
+            vin = "VIN",
+            capturedAtMs = 0L,
+            signals = mapOf("driverDoorLockStatus" to "1", "chargeState" to "1"),
+        )
+
+        // 首页锁图标读 status.locked，不读 signals；只补 signals 会留下"点了解锁图标不变"。
+        val unlocked = StatusOptimism.applyTo(lockedCharging, "解锁")
+        assertEquals(false, unlocked.locked)
+        assertEquals("0", unlocked.signals["driverDoorLockStatus"])
+        assertTrue(unlocked.isCharging)
+
+        val stopped = StatusOptimism.applyTo(lockedCharging, "停止充电")
+        assertFalse(stopped.isCharging)
+        assertEquals(ChargeState.IDLE, stopped.chargeState)
     }
 
     @Test

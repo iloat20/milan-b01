@@ -1,13 +1,15 @@
 package com.milan.b01.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import androidx.datastore.preferences.preferencesDataStoreFile
 import com.milan.b01.protocol.Crypto
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
@@ -21,14 +23,30 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.util.Base64
 
 private const val SESSION_KEY_ALIAS = "milan_session"
 
-private val Context.sessionDataStore by preferencesDataStore(
-    name = "milan_session",
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-)
+/**
+ * 按真实文件路径缓存 DataStore。`preferencesDataStore` 的进程级委托在
+ * Robolectric 多临时目录下会让后启动的测试复用已删除目录，Windows 重命名即
+ * 触发 AccessDeniedException；真机只有一个 filesDir，行为与原单例等价。
+ */
+private val sessionStores = mutableMapOf<File, DataStore<Preferences>>()
+
+private fun sessionStore(file: File): DataStore<Preferences> =
+    synchronized(sessionStores) {
+        sessionStores.getOrPut(file) {
+            PreferenceDataStoreFactory.create(
+                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+                produceFile = { file },
+            )
+        }
+    }
+
+private val Context.sessionDataStore: DataStore<Preferences>
+    get() = sessionStore(preferencesDataStoreFile("milan_session"))
 
 /** 会话里的敏感字段；不同字段的旧明文格式不同，不能共用一个“解不开就当明文”的策略。 */
 internal enum class SessionSecretKind {

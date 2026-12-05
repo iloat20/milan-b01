@@ -45,9 +45,14 @@ class ReplayPendingCommandsUseCase(
         // 先把硬 TTL 到期的 PENDING 收口，再读镜像/活动行。否则镜像里的“已排队”
         // 会让这里提前返回，过期行永远轮不到清理，按钮也会被一个不会再下发的动作挡住。
         val expired = queue.expirePending(vin, nowMs)
-        if (expired > 0 && queue.activeCount(vin, nowMs) == 0) {
-            mirror.finish("排队指令已过期，未下发", vin, failed = true)
-            surfaceNotifier.refresh()
+        if (expired.isNotEmpty() && queue.activeCount(vin, nowMs) == 0) {
+            mirror.finish(
+                "排队指令已过期，未下发",
+                vin,
+                failed = true,
+                pendingId = expired.last(),
+            )
+            surfaceNotifier.publish(SurfaceEvent.Refresh("expired-queue"))
         }
 
         mirror.peek()?.takeIf { it.vin == vin }?.pendingLabel?.let { running ->
@@ -68,17 +73,20 @@ class ReplayPendingCommandsUseCase(
             return ReplayResult(requeued = 0, candidates = 0)
         }
 
-        // 重试耗尽但仍是 PENDING 的老行先按 VIN + 会话收口。只把当前会话的失败数
+        // 重试耗尽但仍是 PENDING 的老行先按 VIN + 会话收口。只把当前会话真正失败的行
         // 交给界面；旧会话行只落 CANCELLED，绝不把旧失败文案刷到当前 VIN。
         val exhaustedFailures = queue.closeExhausted(vin, sessionEpoch, nowMs = nowMs)
-        if (exhaustedFailures > 0) {
+        if (exhaustedFailures.isNotEmpty()) {
             val live = session.snapshot()
             if (live?.sessionEpoch == sessionEpoch && live.selectedVin == vin) {
                 // 队列行已经 FAILED，但镜像里的“已排队”不会自己消失，会一直禁按钮到 TTL。
+                // 带 pendingId：只清这次真正收口的那条相位；若用户已经排了新指令，
+                // ControlPhaseIdentity 会拒绝旧 id，不会把新的“已排队”擦掉。
                 mirror.finish(
                     "排队指令重试次数已用尽，请重新操作",
                     vin,
                     failed = true,
+                    pendingId = exhaustedFailures.last(),
                 )
             }
         }
@@ -96,28 +104,31 @@ class ReplayPendingCommandsUseCase(
         var requeued = 0
         var firstLabel: String? = null
         var firstExpiresAtMs = 0L
+        var firstPendingId = 0L
         for (row in rows) {
             // 先核对会话归属，再做任何本地副作用（包括 commandType 失效时的 mirror.finish）：
             // 旧会话的未知指令也绝不能把“已排队指令已失效”写进新会话的镜像。
             if (queue.sessionEpoch(row.id) != sessionEpoch) {
-                queue.markFinished(row.id, ControlQueueStatus.CANCELLED)
+                queue.finishIfPending(row.id, ControlQueueStatus.CANCELLED)
                 continue
             }
             // 账本读完后用户仍可能刚好重登/切车；入队 Work 和 mirror 前再读一次当前会话。
             val live = session.snapshot()
             if (live == null || live.sessionEpoch != sessionEpoch || live.selectedVin != vin) {
-                queue.markFinished(row.id, ControlQueueStatus.CANCELLED)
+                queue.finishIfPending(row.id, ControlQueueStatus.CANCELLED)
                 continue
             }
             val command = ControlCommands.resolve(row.commandType)
             if (command == null) {
                 // 指令表改过名（比如"极速降温"被替换）：这条永远不可能执行成功，直接结案。
-                queue.markFinished(row.id, ControlQueueStatus.FAILED)
+                // 先 conditionally 收口：若 Worker 已 claim 成 RUNNING，不能再写镜像说“已失效”。
+                if (!queue.finishIfPending(row.id, ControlQueueStatus.FAILED)) continue
                 // 行收口了，镜像不能还挂“已排队”，否则按钮会假性禁用。
                 mirror.finish(
                     "已排队指令已失效，请重新操作",
                     row.vehicleId,
                     failed = true,
+                    pendingId = row.id,
                 )
                 continue
             }
@@ -128,19 +139,21 @@ class ReplayPendingCommandsUseCase(
             if (firstLabel == null) {
                 firstLabel = command.label
                 firstExpiresAtMs = row.expiresAtMs
+                firstPendingId = row.id
             }
         }
 
         if (requeued > 0) {
             // 补发之后界面必须说"已排队"，否则小组件看起来像什么都没发生。
+            // queue 自己 commit，桌面由 ControlStateStore 统一通知。
             firstLabel?.let {
                 mirror.queue(
-                    it,
-                    vin,
+                    label = it,
+                    vin = vin,
                     ttlMs = (firstExpiresAtMs - System.currentTimeMillis()).coerceAtLeast(1L),
+                    pendingId = firstPendingId,
                 )
             }
-            surfaceNotifier.refresh()
         }
         return ReplayResult(requeued = requeued, candidates = rows.size)
     }

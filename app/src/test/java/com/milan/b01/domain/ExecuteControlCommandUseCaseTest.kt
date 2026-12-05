@@ -19,6 +19,8 @@ import com.milan.b01.data.StatusCache
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.Vehicle
+import com.milan.b01.data.VehicleCapabilities
+import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
@@ -28,9 +30,11 @@ import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -53,7 +57,9 @@ class ExecuteControlCommandUseCaseTest {
     private lateinit var database: MilanDatabase
     private lateinit var queue: ControlQueue
     private lateinit var session: SessionRepository
+    private lateinit var capabilities: VehicleCapabilityStore
     private lateinit var useCase: ExecuteControlCommandUseCase
+    private lateinit var admissionQueue: SerialQueue
     private var nextReceipt: ControlReceipt =
         ControlReceipt.AcceptedUnconfirmed(null, UnconfirmedReason.NO_CONFIRMATION)
     private var nextError: Exception? = null
@@ -74,21 +80,30 @@ class ExecuteControlCommandUseCaseTest {
         queue.clear()
         session = SessionRepository(context, MemoryCipher)
         session.clear()
-        val vehicles = VehicleRepository(session)
-        useCase = ExecuteControlCommandUseCase(
+        capabilities = VehicleCapabilityStore(context)
+        capabilities.clear()
+        admissionQueue = SerialQueue("test-admission")
+        useCase = buildUseCase(admissionQueue)
+        // peek() 需要一份已写入的车况；否则镜像整体为 null，验证不了待确认标记。
+        StatusCache(context).write(telemetry(), "我的 B01")
+    }
+
+    private fun buildUseCase(admissionQueue: SerialQueue): ExecuteControlCommandUseCase =
+        ExecuteControlCommandUseCase(
             mirror = StatusMirrorControlMirror(context),
             session = session,
-            vehicles = vehicles,
+            vehicles = VehicleRepository(session),
             opPassword = OpPasswordStore(context, MemoryCipher),
             queue = queue,
+            admissionQueue = admissionQueue,
             backgroundTasks = object : BackgroundTasks {
                 override fun enqueueControl(pendingId: Long, label: String) = Unit
                 override fun cancelAllControl() = Unit
                 override fun cancelStatusRefresh() = Unit
                 override fun refreshStatusNow() = Unit
+                override fun refreshStatusSoon(delayMs: Long) = Unit
                 override fun applyStatusSchedule() = Unit
             },
-            surfaceNotifier = SurfaceNotifier {},
             sender = ControlSender { _, _, _, _ ->
                 senderStarted?.complete(Unit)
                 senderGate?.await()
@@ -97,10 +112,8 @@ class ExecuteControlCommandUseCaseTest {
             },
             // Robolectric 里 Glance 的 updateAll 会挂起：桌面刷新不是本测试要验证的东西。
             events = ControlEventStore(context, database),
+            capabilities = capabilities,
         )
-        // peek() 需要一份已写入的车况；否则镜像整体为 null，验证不了待确认标记。
-        StatusCache(context).write(telemetry(), "我的 B01")
-    }
 
     @After
     fun tearDown() {
@@ -108,7 +121,7 @@ class ExecuteControlCommandUseCaseTest {
     }
 
     @Test
-    fun `unconfirmed receipt parks the row and writes no optimistic state`() = runBlocking {
+    fun `unconfirmed receipt parks the row and keeps the optimistic flip`() = runBlocking {
         nextReceipt = ControlReceipt.AcceptedUnconfirmed("msg-1", UnconfirmedReason.NO_CONFIRMATION)
 
         val outcome = useCase.executeInline(VEHICLE, LOCK, "password")
@@ -120,8 +133,9 @@ class ExecuteControlCommandUseCaseTest {
         assertEquals("上锁", verification?.label)
         assertEquals(VerificationPhase.WAITING, verification?.phase)
         assertEquals(UnconfirmedReason.NO_CONFIRMATION, verification?.reason)
-        // 没有执行证据，就不能把门锁翻成"已上锁"。
-        assertNull(StatusMirror.activeEffect(context))
+        // 已发出待确认：保留点击时翻过去的"已上锁"，否则图标会在回执到达时跳回未上锁。
+        assertEquals("上锁", StatusMirror.activeEffect(context))
+        assertEquals(true, StatusMirror.peek(context)?.locked)
         assertEquals(
             ControlEventOutcome.UNCONFIRMED,
             database.controlEvents().since(VEHICLE.vin, 0L).single().outcome,
@@ -236,7 +250,9 @@ class ExecuteControlCommandUseCaseTest {
         assertTrue(outcome is ControlOutcome.Unconfirmed)
         assertEquals(ControlQueueStatus.SENT_UNCONFIRMED, queue.all().single().status)
         assertEquals(VerificationPhase.WAITING, StatusMirror.peek(context)?.verification?.phase)
-        assertNull(StatusMirror.activeEffect(context))
+        // 可能已发出：保留点击时翻过去的乐观状态，但只作为待确认展示，不写事件证据。
+        assertEquals("上锁", StatusMirror.activeEffect(context))
+        assertEquals(true, StatusMirror.peek(context)?.locked)
     }
 
     @Test
@@ -251,6 +267,42 @@ class ExecuteControlCommandUseCaseTest {
         val accepted = decision as ControlDecision.Accepted
         val currentEpoch = session.session.first()?.sessionEpoch
         assertEquals(currentEpoch, queue.sessionEpoch(accepted.pendingId))
+    }
+
+    @Test
+    fun `system enqueue rejects a cached unsupported ability before touching the queue`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+        // 云端明确给过能力组，但不包含遮阳帘；这是“已知但不支持”，必须硬拒绝。
+        capabilities.save(
+            "account-A",
+            listOf(
+                Vehicle(
+                    vin = VEHICLE.vin,
+                    carType = VEHICLE.carType,
+                    nickname = VEHICLE.nickname,
+                    capabilities = VehicleCapabilities(funcConfig = setOf("seat_heat")),
+                ),
+            ),
+        )
+
+        val decision = useCase.enqueue(ControlCommands.byLabel("开遮阳帘")!!)
+
+        assertTrue(decision is ControlDecision.Ignored)
+        assertTrue((decision as ControlDecision.Ignored).reason.contains("不支持"))
+        assertTrue("被门禁拒绝的指令不能落队列", queue.all().isEmpty())
+    }
+
+    @Test
+    fun `system enqueue allows when the capability cache is unknown`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+        // 没有缓存（首次登录/旧版本）时不能把“未知”当成“不支持”。
+        assertTrue(useCase.enqueue(ControlCommands.byLabel("开遮阳帘")!!) is ControlDecision.Accepted)
     }
 
     @Test
@@ -336,6 +388,53 @@ class ExecuteControlCommandUseCaseTest {
         assertEquals(ControlQueueStatus.SUCCEEDED, queue.all().single().status)
         assertTrue(database.controlEvents().since(VEHICLE.vin, 0L).isEmpty())
         assertNull(StatusMirror.activeEffect(context))
+    }
+
+    @Test
+    fun `cancelling while waiting for admission does not leave a running row`() = runBlocking {
+        StatusMirror.clear(context)
+        // 确定性闸门：等 admission 任务体（enqueue + markRunning）已经完成、
+        // 但调用方还没从 withContext(NonCancellable) 返回时，再取消。
+        val gated = GatedAdmissionQueue()
+        val gatedUseCase = buildUseCase(gated)
+        val job = launch(Dispatchers.Default) {
+            gatedUseCase.executeInline(VEHICLE, LOCK, "password")
+        }
+        withTimeout(5_000) { gated.admitted.await() }
+        // 不能 cancelAndJoin：admission 段是 NonCancellable，取消要等它跑完。
+        job.cancel()
+        gated.releaseGate()
+        job.join()
+
+        withTimeout(5_000) {
+            while (queue.all().none { it.status == ControlQueueStatus.UNCERTAIN }) delay(20)
+        }
+        val row = queue.all().single()
+        assertEquals(
+            "已经 claim 的行必须转 UNCERTAIN，不能退回 PENDING 被重放",
+            ControlQueueStatus.UNCERTAIN,
+            row.status,
+        )
+        // UNCERTAIN 仍会在 15 分钟裁决窗内算“活动”，这是有意的防重发；
+        // 这里只确认没有永久 RUNNING（那才是会一直挡到进程重启的状态）。
+        assertTrue(queue.all().none { it.status == ControlQueueStatus.RUNNING })
+    }
+
+    /** 在 admission 任务体完成后、`run` 返回前停住，供取消用例注入确定性窗口。 */
+    private class GatedAdmissionQueue : SerialQueue("test-admission") {
+        val admitted = CompletableDeferred<Unit>()
+        private val release = CompletableDeferred<Unit>()
+
+        override suspend fun <T> run(block: suspend () -> T): T {
+            val value = super.run(block)
+            admitted.complete(Unit)
+            release.await()
+            return value
+        }
+
+        fun releaseGate() {
+            release.complete(Unit)
+        }
     }
 
     private fun oldAuth(account: String = "account-A") = OldAuth(

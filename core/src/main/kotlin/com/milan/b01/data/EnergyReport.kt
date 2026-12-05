@@ -202,6 +202,10 @@ object EnergyParser {
         RegexOption.IGNORE_CASE,
     )
 
+    /** JSON 里常见的“非空字符串”字段：null、JSONObject.NULL、空白都算缺失。 */
+    private fun JSONObject.text(key: String): String? =
+        opt(key)?.takeIf { it != JSONObject.NULL }?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+
     /**
      * 合并三份响应。任何一份为 null 表示该请求失败，其余字段照常可用。
      *
@@ -277,12 +281,7 @@ object EnergyParser {
         if (detail != null) {
             for (index in 0 until detail.length()) {
                 val item = detail.optJSONObject(index) ?: continue
-                val day = item.opt("day")
-                    ?.takeIf { it != JSONObject.NULL }
-                    ?.toString()
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: continue
+                val day = item.text("day") ?: continue
                 val km = number(item.opt("accumulatedMileage"))?.takeIf { it >= 0.0 } ?: continue
                 // 逐日能耗：实测/文档都没确认字段名，这里按已知变体宽容读取；
                 // 缺就是 null，不拿"相邻两天相减"之类的推算补位。
@@ -324,29 +323,16 @@ object EnergyParser {
         val data = response.optJSONObject("data") ?: return null
         val rank = optObject(data, "rankResult", "rankresult")
         val overall = number(rank?.opt("hundredKmEC"))?.takeIf { it > 0.0 }
-        val rankLabel = rank?.opt("rank")
-            ?.takeIf { it != JSONObject.NULL }
-            ?.toString()
-            ?.trim()
-            ?.takeIf { it.isNotEmpty() }
+        val rankLabel = rank?.text("rank")
 
         val weekly = ArrayList<EnergyPoint>()
         val array = optArray(data, "weeklyEC", "weeklyEc")
         if (array != null) {
             for (index in 0 until array.length()) {
                 val item = array.optJSONObject(index) ?: continue
-                val start = item.opt("weekStart")
-                    ?.takeIf { it != JSONObject.NULL }
-                    ?.toString()
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: continue
+                val start = item.text("weekStart") ?: continue
                 val value = number(item.opt("hundredKmEC"))?.takeIf { it >= 0.0 } ?: continue
-                val end = item.opt("weekEnd")
-                    ?.takeIf { it != JSONObject.NULL }
-                    ?.toString()
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
+                val end = item.text("weekEnd")
                 weekly += EnergyPoint(start, value, end)
             }
         }

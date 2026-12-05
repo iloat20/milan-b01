@@ -126,11 +126,153 @@ class ArchitectureRulesTest {
         )
     }
 
+    /**
+     * 2026-12-04 目标架构的门禁：把"Kernel / Store / Surface"三条不变量变成测试。
+     *
+     * 这些规则现在全部通过，作用不是抓现行，而是**锁住方向**：
+     * 以后想把业务判断塞回小组件、在页面里直接起 Worker、或在 ui 里另开一份
+     * SharedPreferences，会先在 CI 里失败，而不是等到线上出现"两个入口各写一份状态"。
+     */
+    @Test
+    fun `ui 不依赖后台调度实现`() {
+        val forbidden = listOf("com.milan.b01.work.", "androidx.work.")
+        val offenders = ktFiles("ui").flatMap { file ->
+            file.readLines().withIndex()
+                .filter { (_, line) -> line.trimStart().startsWith("import ") }
+                .filter { (_, line) -> forbidden.any(line::contains) }
+                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
+        }
+        assertTrue(
+            "ui 直接依赖了 Worker/WorkManager；页面只发事件，调度归 app/work：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `domain 不依赖 UI 与调度框架`() {
+        // 只拦 UI/调度这一类；androidx.tracing 是可在纯 JVM 上空跑的诊断门面，不算平台依赖。
+        val forbidden = listOf(
+            "androidx.compose.",
+            "androidx.activity.",
+            "androidx.lifecycle.",
+            "androidx.work.",
+            "androidx.glance.",
+            "androidx.navigation.",
+        )
+        val offenders = ktFiles("domain").flatMap { file ->
+            file.readLines().withIndex()
+                .filter { (_, line) -> line.trimStart().startsWith("import ") }
+                .filter { (_, line) -> forbidden.any(line::contains) }
+                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
+        }
+        assertTrue(
+            "domain 依赖了 UI/调度框架，UseCase 将无法在纯 JVM 上验证：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `桌面入口只读状态镜像`() {
+        val call = Regex("""\bStatusMirror\s*\.\s*(\w+)\s*\(""")
+        val readOnly = setOf("peek", "peekObserved", "activeEffect")
+        val offenders = (ktFiles("widget") + ktFiles("tile")).flatMap { file ->
+            file.readLines().withIndex()
+                .filter { (_, line) -> !line.trimStart().let { it.startsWith("*") || it.startsWith("//") } }
+                .mapNotNull { (index, line) ->
+                    val name = call.find(line)?.groupValues?.get(1) ?: return@mapNotNull null
+                    if (name in readOnly) null else "${rel(file)}:${index + 1}: $name"
+                }
+        }
+        assertTrue(
+            "小组件/磁贴写了状态镜像；桌面入口只能读投影，写必须回到 Store：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `状态镜像的写入口只在 data 与组合根`() {
+        val call = Regex("""\bStatusMirror\s*\.\s*(\w+)\s*\(""")
+        val readOnly = setOf("peek", "peekObserved", "activeEffect")
+        val offenders = allKtFiles().flatMap { file ->
+            val path = rel(file)
+            if (path.startsWith("data/") || path.startsWith("app/")) {
+                emptyList()
+            } else {
+                file.readLines().withIndex()
+                    .filter { (_, line) -> !line.trimStart().let { it.startsWith("*") || it.startsWith("//") } }
+                    .mapNotNull { (index, line) ->
+                        val name = call.find(line)?.groupValues?.get(1) ?: return@mapNotNull null
+                        if (name in readOnly) null else "$path:${index + 1}: $name"
+                    }
+            }
+        }
+        assertTrue(
+            "data/ 与 app/（组合根）之外出现了状态写入，单写者被绕过：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `只有 data 层能拿镜像 SharedPreferences`() {
+        val offenders = allKtFiles().flatMap { file ->
+            val path = rel(file)
+            if (path.startsWith("data/")) {
+                emptyList()
+            } else {
+                file.readLines().withIndex()
+                    .filter { (_, line) -> "StatusMirrorKeys.prefs(" in line }
+                    .map { (index, line) -> "$path:${index + 1}: ${line.trim()}" }
+            }
+        }
+        assertTrue(
+            "data/ 之外直接打开了镜像 SharedPreferences；持久化细节只能留在 Store：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `UI 与桌面入口不直接下发协议指令`() {
+        val call = Regex("""\b\w+\.sendControl\s*\(""")
+        val offenders = (ktFiles("ui") + ktFiles("widget") + ktFiles("tile") + ktFiles("app")).flatMap { file ->
+            file.readLines().withIndex()
+                .filter { (_, line) -> !line.trimStart().let { it.startsWith("*") || it.startsWith("//") } }
+                .filter { (_, line) -> call.containsMatchIn(line) }
+                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
+        }
+        assertTrue(
+            "UI/桌面入口绕过了 ExecuteControlCommandUseCase 直接下发：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
+    @Test
+    fun `core 保持纯 JVM`() {
+        val dir = File("../core/src")
+        assertTrue("找不到 core 源码目录：${dir.absolutePath}", dir.isDirectory)
+        val offenders = dir.walkTopDown()
+            .filter { it.isFile && it.extension == "kt" }
+            .flatMap { file ->
+                file.readLines().withIndex()
+                    .filter { (_, line) -> line.trimStart().startsWith("import android") }
+                    .map { (index, line) ->
+                        "${file.relativeTo(dir).path.replace('\\', '/')}:${index + 1}: ${line.trim()}"
+                    }
+            }
+            .toList()
+        assertTrue(
+            "core 出现 Android 依赖，纯 JVM 协议/统计层被污染：\n${offenders.joinToString("\n")}",
+            offenders.isEmpty(),
+        )
+    }
+
     private fun ktFiles(packageDir: String): List<File> {
         val dir = File(sourceRoot, packageDir)
         assertTrue("找不到源码目录：${dir.absolutePath}", dir.isDirectory)
         return dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
     }
+
+    private fun allKtFiles(): List<File> =
+        sourceRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
     private fun rel(file: File): String =
         file.relativeTo(sourceRoot).path.replace('\\', '/')

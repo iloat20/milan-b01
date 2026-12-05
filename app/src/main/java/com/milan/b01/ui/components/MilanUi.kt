@@ -1,6 +1,5 @@
 package com.milan.b01.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,18 +22,13 @@ import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.Role
@@ -47,7 +41,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.milan.b01.ui.icons.MilanActionIcon
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
@@ -58,7 +51,9 @@ import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurface
+import com.milan.b01.ui.theme.MilanSurfaceBottom
 import com.milan.b01.ui.theme.MilanSurfaceHigh
+import com.milan.b01.ui.theme.MilanSurfaceTop
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanDangerContainer
@@ -67,8 +62,9 @@ import com.milan.b01.ui.theme.MilanSuccessContainer
 import com.milan.b01.ui.theme.MilanSuccessText
 import com.milan.b01.ui.theme.MilanSurfacePressed
 import com.milan.b01.ui.theme.MilanTextSize
+import com.milan.b01.ui.theme.MilanTopHighlight
 
-/** 基础卡片：纯黑页面上的平涂深灰面板，不再使用玻璃/模糊。 */
+/** 基础卡片：纯黑页面上的深灰面板，2% 垂直渐变 + 顶部 1px 高光，不用玻璃/模糊。 */
 @Composable
 fun MilanCard(
     modifier: Modifier = Modifier,
@@ -80,7 +76,18 @@ fun MilanCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(MilanRadius.card))
-            .background(MilanSurface)
+            // 2% 垂直渐变 + 1px 顶部高光：不靠模糊也能让面板从纯黑里"立"起来。
+            .background(
+                Brush.verticalGradient(listOf(MilanSurfaceTop, MilanSurfaceBottom)),
+            )
+            .drawBehind {
+                drawLine(
+                    color = MilanTopHighlight,
+                    start = Offset(0f, 0.5.dp.toPx()),
+                    end = Offset(size.width, 0.5.dp.toPx()),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(padding),
         content = content,
@@ -89,7 +96,8 @@ fun MilanCard(
 
 /** 分组小标题：小字号、字距略宽、低对比。 */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String? = null) {    Row(
+fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String? = null) {
+    Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 2.dp, end = 4.dp, bottom = 6.dp),
@@ -152,6 +160,9 @@ fun StatusBanner(
  *
  * 不画圆底/描边/瓷器高光：glyph 直接落在页面底色上，状态由 Hero 与无障碍文案承担；
  * 不重复动作名/状态副标题，让四个图标与参考图一样只表达形状。
+ *
+ * 0.4.59 起按下有缩放 + 触觉：图标没有容器，按下时如果完全不动，用户在车辆回报前
+ * 得不到任何"点中了"的证据。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -164,6 +175,8 @@ fun QuickAction(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val pressSource = rememberPressSource()
+    val haptic = rememberControlHaptic()
     Box(
         modifier = modifier.height(64.dp),
         contentAlignment = Alignment.Center,
@@ -172,7 +185,16 @@ fun QuickAction(
             modifier = Modifier
                 .size(64.dp)
                 .alpha(if (enabled) 1f else 0.62f)
-                .clickable(enabled = enabled && !busy, onClick = onClick)
+                .milanPressScale(pressSource, enabled = enabled && !busy)
+                .clickable(
+                    enabled = enabled && !busy,
+                    interactionSource = pressSource,
+                    indication = null,
+                    onClick = {
+                        haptic()
+                        onClick()
+                    },
+                )
                 .semantics {
                     role = Role.Button
                     contentDescription = if (hint != null) "$label，$hint" else label
@@ -210,14 +232,24 @@ fun ControlTile(
     compact: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val pressSource = rememberPressSource()
+    val haptic = rememberControlHaptic()
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(MilanRadius.tile))
             .background(if (emphasized) MilanSurfacePressed else MilanSurfaceHigh)
             .border(1.dp, MilanBorder, RoundedCornerShape(MilanRadius.tile))
             .heightIn(min = 48.dp)
-            .alpha(if (enabled) 1f else 0.4f)
-            .clickable(enabled = enabled && !busy, onClick = onClick)
+            .milanPressScale(pressSource, enabled = enabled && !busy)
+            .clickable(
+                enabled = enabled && !busy,
+                interactionSource = pressSource,
+                indication = null,
+                onClick = {
+                    haptic()
+                    onClick()
+                },
+            )
             .semantics {
                 role = Role.Button
                 contentDescription = if (busy) "$label，执行中" else label
@@ -233,7 +265,16 @@ fun ControlTile(
             LoadingIndicator(color = MilanText, modifier = Modifier.size(16.dp))
             Spacer(Modifier.size(8.dp))
         } else if (icon != null) {
-            MilanCardIcon(icon, size = 16.dp, tint = if (emphasized) MilanText else MilanSecondary)
+            MilanCardIcon(
+                icon,
+                size = 16.dp,
+                tint = when {
+                    // 禁用只降图标：文字保持可读，否则 11sp 灰色再乘 0.4 会低于 4.5:1。
+                    !enabled -> MilanSecondary.copy(alpha = 0.4f)
+                    emphasized -> MilanText
+                    else -> MilanSecondary
+                },
+            )
             Spacer(Modifier.size(8.dp))
         }
         Text(
@@ -244,7 +285,8 @@ fun ControlTile(
                 MaterialTheme.typography.bodyLarge
             },
             fontWeight = FontWeight.Medium,
-            color = MilanText,
+            // 禁用态用第三级文字色表达不可点，不再整行乘透明度。
+            color = if (enabled) MilanText else MilanTertiary,
             // 紧凑瓦片只放一行：四枚空调动作并排时，宁可缩字号也不折行。
             maxLines = if (compact) 1 else 2,
             overflow = TextOverflow.Ellipsis,
@@ -359,4 +401,10 @@ fun rememberWideLayout(thresholdDp: Int = 600): Boolean {
     val density = LocalDensity.current
     val widthDp = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
     return widthDp >= thresholdDp.dp
+}
+
+/** 手机号脱敏：保留前 3 后 4，中间四位固定星号；长度不足 7 位时视为缺失。 */
+internal fun maskPhone(phone: String?): String? {
+    if (phone.isNullOrBlank() || phone.length < 7) return null
+    return phone.take(3) + "****" + phone.takeLast(4)
 }
