@@ -13,7 +13,7 @@ import org.junit.Test
  * - effectLabel: null/A/B；effectVin: null/V；effectId: 0/1
  * - verifyLabel: null/A/B；waiting: false/true；extra: {}/A
  *
- * 状态 84 × 事实 1,728 × 事件 46 = 6,671,? 个转移。这里只检查与业务无关的
+ * 状态 84 × 事实 1,728 × 事件 46 = 6,676,992 个转移。这里只检查与业务无关的
  * 形状不变量：互斥、时间单调、迟到 id no-op、Preview/Succeed 不改相位、
  * Queue/Uncertain/SentUnconfirmed 的清理边界。更细的 effect/verification
  * 归属由 [ControlPhaseMachinePropertyTest] 的随机性质覆盖。
