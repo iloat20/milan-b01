@@ -32,6 +32,8 @@ class StatusCache(private val context: Context) {
                 windowOpen = status.windowOpen,
                 sentryOn = status.sentryOn,
                 updatedAtMs = status.capturedAtMs,
+                receivedAtMs = status.receivedAtMs,
+                capturedAtSource = status.capturedAtSource,
                 odometerKm = status.odometerKm,
                 insideTempC = status.insideTempC,
                 gear = status.gear,

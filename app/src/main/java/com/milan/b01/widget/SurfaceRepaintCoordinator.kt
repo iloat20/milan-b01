@@ -38,7 +38,9 @@ class SurfaceRepaintCoordinator(
         if (!started.compareAndSet(false, true)) return this
         scope.launch {
             events.collect { event ->
-                Log.d(TAG, "surface event: $event")
+                // 只记事件类型：Telemetry 事件带 VIN，而 release 没有剥离 Log.d
+                // （proguard-rules.pro 里没有 assumenosideeffects），VIN 会随 logcat 流出。
+                Log.d(TAG, "surface event: ${event::class.simpleName}")
                 dirty.set(true)
                 synchronized(lock) {
                     if (worker?.isActive != true) {

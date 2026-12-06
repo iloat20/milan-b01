@@ -162,6 +162,10 @@ internal class VehicleAlertNotifier(
     )
 
     private companion object {
+        /**
+         * 提醒 id 的起点；`[com.milan.b01.app.ControlRunNotificationIds]` 的窗口上界
+         * 必须 <= 这个值，否则控车前台通知会顶掉一条已发出的提醒。
+         */
         const val BASE_ID = 5200
 
         val CHARGE_CHANNEL = AlertChannel(

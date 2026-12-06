@@ -1,23 +1,23 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-12-05 10:17（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.65-release.apk`）
+最后验证：2026-12-05 18:20（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.66-20261205.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.4.65` / `versionCode 168` |
-| 生成时 HEAD | `01bb8b1` |
-| 发布清单 | `docs/releases/0.4.65.md`（APK 构建来源、Git、hash） |
+| 版本 | `0.4.66` / `versionCode 169` |
+| 生成时 HEAD | `e8a7682` |
+| 发布清单 | — |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **540 个，540 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 87（纯 JVM）+ `:app` 453（Robolectric） |
+| 单测 | **569 个，569 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 87（纯 JVM）+ `:app` 482（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.4.65-release.apk`，3,112,431 bytes，SHA-256 `bc5253291bbfbe24799722cb5e564dd458f6047f070d3f17bbee07ea4cc43b7b` |
+| APK | `dist/MILAN-B01-0.4.66-20261205.apk`，3,116,255 bytes，SHA-256 `9f18c4240389a6edb84ec1033f9a0760456c2cf48153079f0b597fbe25a18c00` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
 >
-> **2026-12-05 重打磨后**：工作区已修 14 处控车/首页/测试隔离缺陷，本地 `pwsh tools/verify.ps1` 为 **552 tests / 0 failure / 0 error / 0 skip**、lint 0；`:app:assembleRelease`、V2 签名与 `arm64-v8a` 也已验证，产物归档到 `dist/MILAN-B01-0.4.65-20261205.apk`（SHA-256 `23e7b30c…631bfc`）。上表的 540 与 APK 仍是当日 10:17 的发布快照，未更新发布清单、未 bump 版本。改动见 [`review/2026-12-05-重打磨-控车链路与测试隔离.md`](review/2026-12-05-重打磨-控车链路与测试隔离.md)。
+> **2026-12-05 解锁不同步修复后**：桌面推送去掉 `getAppWidgetIds` 预判、App 退后台强制重画，并把“effect 只能覆盖不晚于它的遥测”统一到首页与小组件（同时比较服务端采集/本机接收时间）。本地 `pwsh tools/verify.ps1` 为 **569 tests / 0 failure / 0 error / 0 skip**、lint 0；`:app:assembleRelease`、V2 签名与 `arm64-v8a` 已验，产物为 `dist/MILAN-B01-0.4.66-20261205.apk`（SHA-256 `9f18c424…18c00`）。上一轮 14 处重打磨记录见 [`review/2026-12-05-重打磨-控车链路与测试隔离.md`](review/2026-12-05-重打磨-控车链路与测试隔离.md)。
 >
 > **读历史段时注意**：下方各版本段记录的是**当时**的实现，其中不少组件后来已被删除。
 > 当前代码里已不存在：底部 `TabBar` / 宽屏 `NavigationRail`（`MilanShell` 是单页首页，

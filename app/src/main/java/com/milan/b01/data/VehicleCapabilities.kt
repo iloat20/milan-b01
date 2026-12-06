@@ -21,11 +21,13 @@ data class VehicleCapabilities(
      * 能力侧合并 abilities + funcConfig，权限侧合并 rights + moduleRights —— 必须与
      * abilitiesKnown/rightsKnown 的口径一致。否则云端只给 funcConfig 时 known=true，
      * 而 hasAbility 恒 false，会把车本来有的遮阳帘/电池预热误判成“不支持”而硬拒绝。
+     *
+     * 只归一化这两组：`moduleRights` / `funcConfig` 已经被并进上面两组，
+     * 单独再存一份既没人查（曾有 hasModuleRight/hasFuncConfig 两个访问器，全仓零调用），
+     * 又让每次构造多分配两个 List。
      */
     private val abilityTokens = normalize(abilities, funcConfig)
     private val rightTokens = normalize(rights, moduleRights)
-    private val moduleTokens = normalize(moduleRights)
-    private val funcTokens = normalize(funcConfig)
 
     /** 硬件/功能能力是否由云端明确给过；只有 rights 时不能推断“没有这个硬件”。 */
     val abilitiesKnown: Boolean
@@ -42,10 +44,6 @@ data class VehicleCapabilities(
     fun hasAbility(vararg aliases: String): Boolean = matches(abilityTokens, aliases)
 
     fun hasRight(vararg aliases: String): Boolean = matches(rightTokens, aliases)
-
-    fun hasModuleRight(vararg aliases: String): Boolean = matches(moduleTokens, aliases)
-
-    fun hasFuncConfig(vararg aliases: String): Boolean = matches(funcTokens, aliases)
 
     companion object {
         val UNKNOWN = VehicleCapabilities()

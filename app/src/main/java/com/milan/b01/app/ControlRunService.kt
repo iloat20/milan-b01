@@ -19,7 +19,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * 桌面小组件 / 快捷磁贴点下去之后的"立刻执行"。
@@ -105,12 +104,11 @@ class ControlRunService : Service() {
             .build()
     }
 
-    private fun notificationId(): Int = BASE_NOTIFICATION_ID + counter.incrementAndGet()
+    private fun notificationId(): Int = ControlRunNotificationIds.next()
 
     companion object {
         private const val TAG = "Milan"
         private const val CHANNEL_ID = "milan_control_run"
-        private const val BASE_NOTIFICATION_ID = 4100
         private const val EXTRA_PENDING_ID = "pending_id"
         private const val EXTRA_LABEL = "label"
         private const val STATUS_REFRESH_TIMEOUT_MS = 6_000L
@@ -120,8 +118,6 @@ class ControlRunService : Service() {
         private const val FIRST_STATUS_LAG_MS = 2_000L
         /** 第二段补拉：接在第一段之后 6 秒，覆盖仍滞后的慢遥测（总计约 8 秒）。 */
         private const val SECOND_STATUS_LAG_MS = 6_000L
-
-        private val counter = AtomicInteger()
 
         /**
          * 入队成功后立刻拉起执行；[label] 只用于通知文案，真正的指令以队列行为准。

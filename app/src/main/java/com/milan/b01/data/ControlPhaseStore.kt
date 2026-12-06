@@ -236,6 +236,23 @@ internal object ControlPhaseStore {
     }
 
     /**
+     * [activeEffect] 的写入时刻；无 effect、已过期或不属于 [vin] 时返回 0。
+     *
+     * 与 [activeEffect] 共用同一套 VIN/TTL 规则，调用方用这两个值判断 effect
+     * 是否还能覆盖一轮更新的遥测。分开读一次 prefs 是为了让接口保持同步、
+     * 不把一个数据类塞进 domain 端口。
+     */
+    fun activeEffectAt(context: Context, vin: String?): Long {
+        val prefs = StatusMirrorKeys.prefs(context)
+        val effectVin = prefs.getString(StatusMirrorKeys.KEY_EFFECT_VIN, null).orEmpty()
+        if (vin != null && effectVin.isNotBlank() && effectVin != vin) return 0L
+        val at = prefs.getLong(StatusMirrorKeys.KEY_EFFECT_AT, 0L)
+        return at.takeIf {
+            StatusTtl.isFresh(System.currentTimeMillis(), it, StatusMirrorKeys.EFFECT_TTL_MS)
+        } ?: 0L
+    }
+
+    /**
      * 读旧状态 → 跑内核 → 只写差异。
      *
      * 状态与指令都没变时（例如迟到回执被 id 挡下）不写盘、也不提交，

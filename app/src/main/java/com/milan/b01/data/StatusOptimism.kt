@@ -23,4 +23,41 @@ object StatusOptimism {
             chargeState = effect?.chargeState ?: status.chargeState,
         )
     }
+
+    /**
+     * effect 是否还能覆盖这帧遥测。
+     *
+     * 只允许 effect 覆盖它写入之前（含同一毫秒）采集的车况：一条更晚的车况已经
+     * 有机会看见这次控车的结果，不能再被更早的“解锁/上锁成功”推断盖回去。
+     *
+     * 时间戳缺失（0）按旧数据兼容：没有采集时间就无法证明它比指令更新，
+     * 保留原行为，避免升级后突然丢失乐观翻面。
+     */
+    fun effectCovers(dataCapturedAtMs: Long, effectAtMs: Long): Boolean =
+        effectAtMs <= 0L || dataCapturedAtMs <= 0L || effectAtMs >= dataCapturedAtMs
+
+    /**
+     * 一帧遥测可用于比较的时间点：服务端采集时间与本机接收时间取更早者。
+     *
+     * 只取服务端时间会被车端时钟差坑：车机快 5 分钟时，刚解锁后拉到的旧快照
+     * 会显示 `capturedAt` 比 effect 还新，effect 被误判过期，界面又跳回“已上锁”。
+     * 只取本机接收时间则会把“指令前采集、指令后才收到”的旧快照当成新证据。
+     * 取更早者：只要有一个时间点早于 effect，就还可能没看见控车结果，保留翻面。
+     */
+    fun dataTime(
+        capturedAtMs: Long,
+        receivedAtMs: Long,
+        capturedAtSource: CapturedAtSource = CapturedAtSource.SERVER,
+    ): Long {
+        // 服务端没给采集时间：updatedAtMs 只是本机接收墙钟，不能拿它证明
+        // “这帧遥测晚于 effect”。返回 0 走兼容分支，让 60 秒 effect 正常兜底。
+        if (capturedAtSource != CapturedAtSource.SERVER) return 0L
+        val captured = capturedAtMs.takeIf { it > 0L }
+        val received = receivedAtMs.takeIf { it > 0L }
+        return when {
+            captured == null -> received ?: 0L
+            received == null -> captured
+            else -> minOf(captured, received)
+        }
+    }
 }

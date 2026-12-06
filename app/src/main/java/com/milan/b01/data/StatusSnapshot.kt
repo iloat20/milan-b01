@@ -107,4 +107,20 @@ data class StatusSnapshot(
      * “镜像里画的这一条，还是不是 DB 里最靠前的那一条”。不参与任何文案。
      */
     val activeControlId: Long = 0L,
+    /**
+     * 本机收到这帧遥测的墙钟时间。
+     *
+     * 不能拿服务端 `updatedAtMs` 代替：车端时钟可能快/慢几分钟，effect 用本机时间写、
+     * 遥测却是服务端时间，直接比较会把“刚解锁”误判成“旧数据”。判断一条 effect
+     * 是否还能覆盖这帧数据时，取服务端采集时间与本机接收时间中更早的那个：
+     * 只要有一个时间点早于 effect，这帧就有可能是控车之前采集的。
+     */
+    val receivedAtMs: Long = 0L,
+    /**
+     * [updatedAtMs] 是否来自服务端采集时间。
+     *
+     * 服务端没给时间时，[updatedAtMs] 只是本机收到请求的墙钟，不能拿它证明
+     * “这帧遥测晚于 effect”；否则每次轮询都会把 60 秒的解锁翻面提前打回旧值。
+     */
+    val capturedAtSource: CapturedAtSource = CapturedAtSource.SERVER,
 )

@@ -67,6 +67,8 @@ internal object StatusSnapshotStore {
             val locked = snapshot.locked
             if (locked == null) remove(K.KEY_LOCKED) else putInt(K.KEY_LOCKED, if (locked) 1 else 0)
             putLong(K.KEY_UPDATED, snapshot.updatedAtMs)
+            putLong(K.KEY_RECEIVED, snapshot.receivedAtMs)
+            putString(K.KEY_CAPTURED_SOURCE, snapshot.capturedAtSource.name)
             // 明细用字符串存：null 就删键，避免用 0 冒充"没上报"。
             snapshot.odometerKm?.let { putString(K.KEY_ODOMETER, it.toString()) } ?: remove(K.KEY_ODOMETER)
             snapshot.insideTempC?.let { putString(K.KEY_INSIDE_TEMP, it.toString()) } ?: remove(K.KEY_INSIDE_TEMP)
@@ -127,7 +129,17 @@ internal object StatusSnapshotStore {
         // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
         // 旧版本没有 effect VIN，按兼容策略继续应用。
         val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
-        if (effect == null || !effectMatches) return snapshot
+        // 遥测已经晚于 effect 写入：这帧有机会看见控车结果，不能被更早的推断盖回去。
+        // 典型场景：解锁成功后车端过几秒回报 locked=false，镜像里却还留着上一次
+        // “上锁成功”的 effect；只按 TTL 判断会让桌面继续显示已上锁。
+        // 时间取服务端采集与本机接收的较早者，避免车机时钟快/慢把刚解锁误判成旧数据。
+        val dataAt = StatusOptimism.dataTime(
+            capturedAtMs = snapshot.updatedAtMs,
+            receivedAtMs = snapshot.receivedAtMs,
+            capturedAtSource = snapshot.capturedAtSource,
+        )
+        val effectCoversData = StatusOptimism.effectCovers(dataAt, effectAt)
+        if (effect == null || !effectMatches || !effectCoversData) return snapshot
         return ControlEffects.applyTo(snapshot, effect).copy(
             controlEffect = effect,
             controlEffectAtMs = effectAt,
@@ -202,6 +214,10 @@ internal object StatusSnapshotStore {
                     null
                 },
                 updatedAtMs = values.long(K.KEY_UPDATED, 0L),
+                receivedAtMs = values.long(K.KEY_RECEIVED, 0L),
+                capturedAtSource = values.string(K.KEY_CAPTURED_SOURCE)
+                    ?.let { name -> runCatching { CapturedAtSource.valueOf(name) }.getOrNull() }
+                    ?: CapturedAtSource.SERVER,
                 lastControlAtMs = values.long(K.controlKey(K.KEY_LAST_CONTROL_AT, vin), 0L),
                 odometerKm = values.string(K.KEY_ODOMETER)?.toDoubleOrNull(),
                 insideTempC = values.string(K.KEY_INSIDE_TEMP)?.toDoubleOrNull(),

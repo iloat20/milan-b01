@@ -100,7 +100,10 @@ object StatusMirror {
         if (targetVin != vin) return clearTransient(context, targetVin, reason)
         val prefs = StatusMirrorKeys.prefs(context)
         LegacyControlKeyMigrator.migrate(prefs)
-        Log.d("Milan", "clear transient control phase vin=$vin reason=$reason")
+        // 只记 reason，不记 VIN：release 没有剥离 Log.d（proguard-rules.pro 里没有
+        // assumenosideeffects），VIN 会随 logcat 一起被上报/导出。排查时按 reason 定位即可，
+        // 真要看是那台车，用 debug 包。
+        Log.d("Milan", "clear transient control phase reason=$reason")
         prefs.edit {
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING, vin))
             remove(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_PENDING_AT, vin))
@@ -125,6 +128,10 @@ object StatusMirror {
 
     fun activeEffect(context: Context, vin: String? = null): String? =
         ControlPhaseStore.activeEffect(context, vin)
+
+    /** [activeEffect] 的写入时刻；无 effect、已过期或不属于 [vin] 时返回 0。 */
+    fun activeEffectAt(context: Context, vin: String? = null): Long =
+        ControlPhaseStore.activeEffectAt(context, vin)
 
     fun peek(context: Context): StatusSnapshot? = StatusSnapshotStore.peek(context)
 

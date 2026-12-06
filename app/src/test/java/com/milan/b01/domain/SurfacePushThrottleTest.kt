@@ -47,4 +47,15 @@ class SurfacePushThrottleTest {
         nowMs = 30_000
         assertTrue(throttle.shouldPush("same"))
     }
+
+    @Test
+    fun `用户强制刷新不受窗口限制`() {
+        val throttle = throttle(60_000)
+        assertTrue(throttle.shouldPush("same"))
+        nowMs = 1_000
+        assertTrue(throttle.shouldPush("same", force = true))
+        // 强制刷新会刷新窗口起点：紧接着的轮询仍应被节流，而不是连推两次。
+        nowMs = 2_000
+        assertFalse(throttle.shouldPush("same"))
+    }
 }

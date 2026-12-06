@@ -77,6 +77,10 @@ internal object StatusMirrorKeys {
     const val KEY_EFFECT_VIN = "control_effect_vin"
     const val KEY_LAST_CONTROL_AT = "last_control_at"
     const val KEY_UPDATED = "updated_at"
+    /** 本机收到这帧遥测的墙钟；用于抵消服务端时钟差，不参与“车况 HH:mm”显示。 */
+    const val KEY_RECEIVED = "received_at"
+    /** [KEY_UPDATED] 是否来自服务端；缺失按 SERVER 兼容旧快照。 */
+    const val KEY_CAPTURED_SOURCE = "captured_at_source"
     const val KEY_ERROR = "error"
     const val KEY_ERROR_AT = "error_at"
     const val KEY_PENDING = "control_pending"

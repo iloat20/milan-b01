@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.milan.b01.BuildConfig
 import com.milan.b01.protocol.GeetestChallenge
 import com.milan.b01.protocol.GeetestResult
 import org.json.JSONObject
@@ -207,7 +208,14 @@ private fun GeetestWebView(
                 }
                 webChromeClient = object : WebChromeClient() {
                     override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
-                        Log.d("GeetestCaptcha", "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()}")
+                        // 只在 debug 包里转述验证码页面自己的 console 输出：内容不可控
+                        // （可能带 challenge/token），release 没有剥离 Log.d，不能照原样落到 logcat。
+                        if (BuildConfig.DEBUG) {
+                            Log.d(
+                                "GeetestCaptcha",
+                                "${consoleMessage?.message()} -- line ${consoleMessage?.lineNumber()}",
+                            )
+                        }
                         return true
                     }
                 }

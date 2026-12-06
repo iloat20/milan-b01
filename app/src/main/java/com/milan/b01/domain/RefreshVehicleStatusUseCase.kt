@@ -77,8 +77,13 @@ class RefreshVehicleStatusUseCase(
 
     /**
      * @param vehicle 已知车辆（首页缓存了就不必每轮都拉车辆列表）；null 时自行解析。
+     * @param forceSurfacePush 用户主动刷新（下拉）传 true：跳过桌面推送节流窗口。
+     *   常规轮询保持 false，避免车况没变时每 30 秒重建一次 RemoteViews。
      */
-    suspend fun execute(vehicle: Vehicle? = null): VehicleStatusResult {
+    suspend fun execute(
+        vehicle: Vehicle? = null,
+        forceSurfacePush: Boolean = false,
+    ): VehicleStatusResult {
         var expectedAccount: String? = null
         var expectedVin: String? = null
         var expectedEpoch: Long? = null
@@ -93,7 +98,7 @@ class RefreshVehicleStatusUseCase(
         val cached = vehicle?.takeIf {
             stored.selectedVin.isBlank() || it.vin == stored.selectedVin
         }
-        val target = cached ?: resolve(stored) ?: return noVehicle(accountFence)
+        val target = cached ?: resolve(stored) ?: return noVehicle(accountFence, forceSurfacePush)
         expectedVin = target.vin
         // 会话里没记当前车（或记的车不在这台账号下）时顺手纠正，避免每个入口都要各判一次。
         if (target.vin != stored.selectedVin) {
@@ -117,8 +122,20 @@ class RefreshVehicleStatusUseCase(
         // 车端遥测滞后期间，按最近一次成功的指令语义显示，避免"点了通风仍显示已关闭"。
         // 必须连 locked / chargeState 等派生字段一起套：只补 signals 时首页锁图标仍读旧
         // locked，下一轮轮询会把点击时翻过去的状态打回原样——这正是"车况更新了还没变化"。
+        //
+        // 但这帧遥测如果已经晚于 effect 写入，就必须以遥测为准：解锁成功后车端回报
+        // locked=false，而镜像里可能还留着更早的"上锁成功"effect。只按 TTL 应用会让
+        // 首页/小组件一起被旧推断盖回去，表现为"车已经解锁了，界面还说已上锁"。
         val effect = mirror.activeEffect(target.vin)
-        val effective = if (effect == null) {
+        val effectAt = mirror.activeEffectAt(target.vin)
+        val dataAt = StatusOptimism.dataTime(
+            capturedAtMs = observed.capturedAtMs,
+            receivedAtMs = observed.receivedAtMs,
+            capturedAtSource = observed.capturedAtSource,
+        )
+        val effective = if (
+            effect == null || !StatusOptimism.effectCovers(dataAt, effectAt)
+        ) {
             observed
         } else {
             StatusOptimism.applyTo(observed, effect)
@@ -136,7 +153,7 @@ class RefreshVehicleStatusUseCase(
         // effective 写进镜像，60 秒后 effect 已失效、镜子里却还留着"已上锁/充电中"，
         // 小组件会一直显示车端从未回报过的状态，下一次控车的 preState 也会把推断
         // 当成下发前的真值。需要翻面的那一帧由 ControlPhaseStore 的 effect + 重绘负责。
-        val pushed = pushIfDue(observed, name, fence = fence)
+        val pushed = pushIfDue(observed, name, fence = fence, force = forceSurfacePush)
         // 裁决撤掉了"结果确认中"但本轮没达到推送阈值时，界面不会自己变——补一条事件。
         if (adjudication.changed && !pushed) {
             surfaceNotifier.publish(SurfaceEvent.Telemetry(target.vin, "adjudication"))
@@ -176,7 +193,14 @@ class RefreshVehicleStatusUseCase(
         }
         val message = e.message ?: "读取车况失败"
         ignoreFailure {
-            pushIfDue(status = null, name = null, error = message, fence = fence, vin = expectedVin)
+            pushIfDue(
+                status = null,
+                name = null,
+                error = message,
+                fence = fence,
+                vin = expectedVin,
+                force = forceSurfacePush,
+            )
         }
         VehicleStatusResult.Failed(message)
     }
@@ -190,7 +214,7 @@ class RefreshVehicleStatusUseCase(
         null
     }
 
-    private suspend fun noVehicle(fence: SessionFence?): VehicleStatusResult {
+    private suspend fun noVehicle(fence: SessionFence?, force: Boolean): VehicleStatusResult {
         if (fence?.matches(liveSession()) != true) return VehicleStatusResult.NotLoggedIn
         val message = "账号下没有可用的车辆"
         ignoreFailure {
@@ -200,6 +224,7 @@ class RefreshVehicleStatusUseCase(
                 error = message,
                 fence = fence,
                 vin = fence.vin.takeIf { it.isNotBlank() },
+                force = force,
             )
         }
         return VehicleStatusResult.NoVehicle(message)
@@ -224,14 +249,26 @@ class RefreshVehicleStatusUseCase(
         error: String? = null,
         fence: SessionFence? = null,
         vin: String? = null,
+        force: Boolean = false,
     ): Boolean {
         // 快照写盘/桌面广播也是副作用；会话已经换了就整段跳过。
         if (fence != null && !fence.matches(liveSession())) return false
-        val signature = status?.let { StatusSignature.of(it, name.orEmpty()) } ?: "error:$error"
+        val snapshot = mirror.peek()
         // 车况没变但控车相位变了（执行中→成功/失败、已排队→执行中、待确认出现/结案），
         // 桌面也得重画：否则收口那次主动刷新一旦漏掉，小组件会一直停在"执行中"。
-        val phase = SurfacePhaseSignature.of(mirror.peek())
-        if (!throttle.shouldPush("$signature|$phase")) return false
+        val phase = SurfacePhaseSignature.of(snapshot)
+        val signature = status?.let {
+            // freshness 是小组件顶部时间戳：只按显示到的分钟变化，
+            // 补住"车况数值没变、时间往前走"时桌面不重画的问题。
+            // error:none 是成功帧的显式标记：上一次失败留下的错误文案必须在
+            // 本次成功写盘后触发一次重画，即使遥测字段与时间桶都没变。
+            val freshness = SurfaceFreshnessSignature.of(
+                updatedAtMs = it.capturedAtMs,
+                lastControlAtMs = snapshot?.lastControlAtMs ?: 0L,
+            )
+            "${StatusSignature.of(it, name.orEmpty())}|$freshness|error:none|$phase"
+        } ?: "error:$error|$phase"
+        if (!throttle.shouldPush(signature, force)) return false
         if (status != null && name != null) {
             // 镜像/桌面刷新只是展示层；写失败不能让一次成功的车况刷新被外层当成网络失败，
             // 更不能把 Loaded 结果变成 Failed。

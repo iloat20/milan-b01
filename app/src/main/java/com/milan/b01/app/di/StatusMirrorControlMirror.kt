@@ -21,6 +21,8 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun activeEffect(vin: String?): String? = StatusMirror.activeEffect(context, vin)
 
+    override fun activeEffectAt(vin: String?): Long = StatusMirror.activeEffectAt(context, vin)
+
     override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) =
         StatusMirror.queueControl(context, label, vin, ttlMs, pendingId)
 

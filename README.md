@@ -6,13 +6,13 @@
 
 ## 最新构建
 
-- APK：[MILAN-B01-0.4.65-20261205.apk](dist/MILAN-B01-0.4.65-20261205.apk)
-- 版本：`0.4.65` / versionCode `168`，`arm64-v8a`，minSdk 26 / targetSdk 37
-- 大小：3,113,627 bytes
-- SHA-256：`23e7b30c732043bab3538c373ff06c06f78e238ab640c460c20b01d4ba631bfc`
+- APK：[MILAN-B01-0.4.66-20261205.apk](dist/MILAN-B01-0.4.66-20261205.apk)
+- 版本：`0.4.66` / versionCode `169`，`arm64-v8a`，minSdk 26 / targetSdk 37
+- 大小：3,116,255 bytes
+- SHA-256：`9f18c4240389a6edb84ec1033f9a0760456c2cf48153079f0b597fbe25a18c00`
 - 签名：V2，`CN=MILAN`，证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116`
 
-这是 2026-12-05 重打磨后的工作区构建，版本号未 bump；正式发版仍走 `tools/release.ps1` 生成 `docs/releases/<version>.md` 并刷新 `docs/status.md`。
+本版修复“车辆已解锁，小组件仍显示已上锁/旧车况”：桌面推送不再先查 `getAppWidgetIds`（该查询返回空会让所有主动重画被静默跳过）；App 退到后台时强制重画一次；首页与桌面共用“effect 只能覆盖不晚于它的遥测”的合并规则，并同时比较服务端采集时间与本机接收时间，避免车机时钟差把刚解锁误判成旧数据。
 
 ## 现在是什么
 
@@ -36,7 +36,7 @@
 | 数据 | 首页「用车数据」只保留综合能耗、近 7 天里程、车辆累计三项；数据来自车端 / 服务端已有字段，不做电价、电池容量、SOC×容量之类的本地估算。 |
 | 后台 | `StatusRefreshWorker` 周期刷新车况；`ControlWorker` 执行小组件/磁贴落库的控车指令；本地 Room 保存车况采样、充电会话与待下发指令。 |
 | 小组件 | 一个 4×2 Glance 控车小组件：续航、控车/车况时间、状态与后备箱/空调摘要，下方锁 / 空调 / 后备箱 / 寻车四枚动作。点按即落库并下发。 |
-| 磁贴 | 车况磁贴、门锁磁贴（点按直接切换）、空调磁贴；磁贴展示只读同步镜像，门锁/空调点按走同一控车队列与终态实现。 |
+| 磁贴 | 车况磁贴、门锁磁贴（未锁时一键上锁；已锁时拉起 App 确认后解锁）、空调磁贴；磁贴展示只读同步镜像，门锁/空调点按走同一控车队列与终态实现。 |
 
 ## 技术栈
 
@@ -75,7 +75,7 @@ pwsh tools/release.ps1 -Version 0.4.66
 
 `release.ps1` 会生成 `docs/releases/<version>.md` 并刷新 `docs/status.md` 的自动区；APK 只放 `dist/`。
 
-本轮（2026-12-05）重打磨的定向验证：`pwsh tools/verify.ps1` → **552 tests / 0 failure / 0 error / 0 skip**，`lintDebug` 0 error / 0 warning；另跑过 `:app:assembleRelease`，R8、lintVital、V2 签名与 `arm64-v8a` 均通过。构建产物已复制到 `dist/MILAN-B01-0.4.65-20261205.apk` 并随本次提交归档；没有 bump 版本、没有生成新的发布清单。记录见 [`docs/review/2026-12-05-重打磨-控车链路与测试隔离.md`](docs/review/2026-12-05-重打磨-控车链路与测试隔离.md)。
+本轮（2026-12-05）解锁不同步修复的定向验证：`pwsh tools/verify.ps1` → **569 tests / 0 failure / 0 error / 0 skip**（`:core` 87 + `:app` 482），`lintDebug` 0 error / 0 warning；`:app:assembleRelease`、R8、lintVital、V2 签名与 `arm64-v8a` 均通过。构建产物已复制到 `dist/MILAN-B01-0.4.66-20261205.apk`，并由 `tools/status.ps1` 校验版本、签名、ABI 与测试结果。
 
 ## 配置（`local.properties`，不进仓库）
 

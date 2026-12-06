@@ -19,16 +19,19 @@ class SurfacePushThrottle(
     private var lastAtMs = 0L
 
     /**
-     * @return true 表示这次应当推送（内容变了，或距上次推送已超过窗口）。
+     * @param force 用户主动刷新时为 true：即使内容和节流窗口都没变，也必须推一次。
+     *   下拉刷新是"我现在就要看到最新车况"的明确意图，不能被上一轮轮询留下的
+     *   60 秒窗口吞掉；否则首页已经重新取数，桌面却还要等到窗口耗尽。
+     * @return true 表示这次应当推送（内容变了、用户强制，或距上次推送已超过窗口）。
      *
      * 同步：首页在主线程轮询、Worker 在后台线程各持一个实例，不存在共享实例的竞争；
      * 加锁只是防御"同一个实例被两个协程同时用"的误用。
      */
     @Synchronized
-    fun shouldPush(signature: String): Boolean {
+    fun shouldPush(signature: String, force: Boolean = false): Boolean {
         val now = nowMs()
         val changed = signature != lastSignature
-        if (!changed && now - lastAtMs < minIntervalMs) return false
+        if (!force && !changed && now - lastAtMs < minIntervalMs) return false
         lastSignature = signature
         lastAtMs = now
         return true

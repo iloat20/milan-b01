@@ -425,7 +425,11 @@ class HomeViewModel(
         }
         val epoch = sessionEpoch
         val token = ++loadToken
-        val result = statusRefresh.execute(_state.value.vehicle)
+        val result = statusRefresh.execute(
+            vehicle = _state.value.vehicle,
+            // 下拉刷新是明确的用户意图：跳过桌面 60 秒节流，首页拿到的新帧必须同步到小组件。
+            forceSurfacePush = showRefreshIndicator,
+        )
         // 退出/切车/重登都可能发生在请求返回前：signedOut、代次、loadToken 任一不符，旧结果都不能写 UI。
         // 同一会话内 loadToken 还能挡住“下拉刷新比轮询晚返回”的覆盖。
         if (signedOut || epoch != sessionEpoch || token != loadToken) return

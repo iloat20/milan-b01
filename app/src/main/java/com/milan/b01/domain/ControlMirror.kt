@@ -30,6 +30,14 @@ interface ControlMirror {
     fun activeEffect(vin: String?): String?
 
     /**
+     * [activeEffect] 的写入时刻；没有 effect、已过期或不属于 [vin] 时返回 0。
+     *
+     * 首页合并有效帧时要判断“effect 是否比这轮遥测更新”，不能只看标签。
+     * 默认 0 让测试替身保持“无时间戳”的旧语义：调用方会按兼容策略应用 effect。
+     */
+    fun activeEffectAt(vin: String?): Long = 0L
+
+    /**
      * 已落库入队，但 Worker 还没被系统调度起来；[ttlMs] 必须与队列行剩余 TTL 一致。
      *
      * [pendingId] 是这次写入的本地回声 id；后续收尾只有 id 匹配才允许清掉它。

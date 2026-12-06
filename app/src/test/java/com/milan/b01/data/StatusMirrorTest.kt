@@ -106,6 +106,7 @@ class StatusMirrorTest {
         assertEquals(true, StatusMirror.peekObserved(context)?.locked)
         assertEquals(50, StatusMirror.peek(context)?.soc)
         assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
+        assertTrue(StatusMirror.activeEffectAt(context, "VIN-A") > 0L)
 
         // 模拟 effect 过期：展示层必须回落到原始遥测（已上锁），不能把上一次
         // 指令的乐观推断永久写进基础快照；SOC/续航/控车时间保持不变。
@@ -118,6 +119,54 @@ class StatusMirrorTest {
         assertEquals(50, StatusMirror.peek(context)?.soc)
         assertEquals(300, StatusMirror.peek(context)?.rangeKm)
         assertTrue((StatusMirror.peek(context)?.lastControlAtMs ?: 0L) > 0L)
+        assertEquals(0L, StatusMirror.activeEffectAt(context, "VIN-A"))
+    }
+
+    @Test
+    fun `newer telemetry wins over an older optimistic effect`() {
+        StatusMirror.write(
+            context,
+            StatusSnapshot(vin = "VIN-A", locked = true, updatedAtMs = 1_000L),
+        )
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+        assertEquals(false, StatusMirror.peek(context)?.locked)
+
+        // 车端在 effect 之后回报了一帧新的遥测（仍然上锁）：effect 还在有效期内，
+        // 但它比这帧数据旧，不能再把界面盖成“未上锁”。反向同理：解锁后车端回报
+        // locked=false 时，旧的“上锁成功”effect 不能把桌面按回“已上锁”。
+        StatusMirror.write(
+            context,
+            StatusSnapshot(
+                vin = "VIN-A",
+                locked = true,
+                updatedAtMs = System.currentTimeMillis() + 60_000L,
+                receivedAtMs = System.currentTimeMillis() + 60_000L,
+            ),
+        )
+
+        assertEquals(true, StatusMirror.peek(context)?.locked)
+        assertEquals(true, StatusMirror.peekObserved(context)?.locked)
+        // effect 本身没有被删，只是被更新的数据遮住了；下一轮若数据仍旧则继续以遥测为准。
+        assertEquals("解锁", StatusMirror.activeEffect(context, "VIN-A"))
+    }
+
+    @Test
+    fun `server clock ahead does not make a fresh effect stale`() {
+        val now = System.currentTimeMillis()
+        // 车机时钟快 5 分钟：服务端 capturedAt 看起来比本机 effect 还新，
+        // 但本机接收时间早于 effect，这帧仍可能是控车之前采集的。
+        StatusMirror.write(
+            context,
+            StatusSnapshot(
+                vin = "VIN-A",
+                locked = true,
+                updatedAtMs = now + 300_000L,
+                receivedAtMs = now - 1_000L,
+            ),
+        )
+        StatusMirror.noteSuccess(context, "解锁", "VIN-A")
+
+        assertEquals(false, StatusMirror.peek(context)?.locked)
     }
 
     @Test

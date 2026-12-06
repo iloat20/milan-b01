@@ -11,6 +11,7 @@ import androidx.lifecycle.lifecycleScope
 import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
+import com.milan.b01.util.AppScopes
 import com.milan.b01.util.ignoreFailure
 import com.milan.b01.widget.SurfaceRefresher
 import com.milan.b01.widget.WidgetRepaintGate
@@ -64,6 +65,25 @@ class MainActivity : ComponentActivity() {
             }
             // 回到前台补发"已排队但没跑起来"的控车指令。
             ignoreFailure { AppUseCases.of(this@MainActivity).replayPendingCommands.execute() }
+        }
+    }
+
+    /**
+     * 离开 App 时把首页最后一帧推到桌面。
+     *
+     * [onResume] 的进程级门闩只保证“装完新包第一次打开”会换版；用户真正看小组件
+     * 是在按 Home 回到桌面之后。解锁/开空调这类状态可能在本进程第一次 onResume
+     * 之后才变化，若这一轮状态刷新恰好在 60 秒节流窗口内，桌面就会停在旧锁态。
+     *
+     * 这里用进程级作用域而不是 lifecycleScope：Activity 正在停止，生命周期作用域
+     * 随时可能被取消；重画只是一个很短的 Glance IPC，必须让它跑完。
+     */
+    override fun onStop() {
+        super.onStop()
+        // 配置变更/分屏重建不算“离开 App”，避免旋转屏幕也做一遍无意义的重画。
+        if (isChangingConfigurations) return
+        AppScopes.main.launch {
+            ignoreFailure { SurfaceRefresher.refreshAll(applicationContext) }
         }
     }
 
