@@ -1,21 +1,23 @@
 # MILAN 当前状态
 
 <!-- status:auto:begin -->
-最后验证：2026-12-05 18:20（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.66-20261205.apk`）
+最后验证：2026-12-06 10:18（`pwsh tools/status.ps1 -ApkPath dist/MILAN-B01-0.4.67-20261206.apk`）
 
 | 项 | 当前值 |
 |---|---|
-| 版本 | `0.4.66` / `versionCode 169` |
-| 生成时 HEAD | `e8a7682` |
+| 版本 | `0.4.67` / `versionCode 170` |
+| 生成时 HEAD | `b41648b` |
 | 发布清单 | — |
 | 变体 | release，ABI `arm64-v8a` |
-| 单测 | **569 个，569 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 87（纯 JVM）+ `:app` 482（Robolectric） |
+| 单测 | **576 个，576 通过 / 0 失败 / 0 错误 / 0 跳过**：`:core` 89（纯 JVM）+ `:app` 487（Robolectric） |
 | lint | `lintDebug` 0 error / 0 warning |
-| APK | `dist/MILAN-B01-0.4.66-20261205.apk`，3,116,255 bytes，SHA-256 `9f18c4240389a6edb84ec1033f9a0760456c2cf48153079f0b597fbe25a18c00` |
+| APK | `dist/MILAN-B01-0.4.67-20261206.apk`，3,118,419 bytes，SHA-256 `cab15fea145ca365af225d6178ecd3612e04a5733fc59e2b482472d91adb0ba8` |
 | 签名 | V2 证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116` |
 <!-- status:auto:end -->
 
 > “生成时 HEAD”是状态表生成时的本机 HEAD；APK 的构建来源、文件 SHA-256 与签名证书见发布清单。
+>
+> **2026-12-06 控车信号 overlay**：`StatusMapper.optimisticSignals()` 不再整表复制，改用只读 `SignalOverlay`；300 key 合并微基准 **196.5x**、2,000 key **733.9x**（仅信号合并路径，不是整 App 端到端）。新增 `ControlPhaseMachinePropertyTest` 20,000 组随机事实/事件、`ControlPhaseMachineModelCheckTest` 6,676,992 个抽象转移、`SignalOverlay` 只读视图测试。`pwsh tools/verify.ps1` 为 **576 tests / 0 failure / 0 error / 0 skip**、lint 0；产物 `dist/MILAN-B01-0.4.67-20261206.apk`（SHA-256 `cab15fea…0ba8`）。详见 [`review/2026-12-06-极限工程-性能与不变量.md`](review/2026-12-06-极限工程-性能与不变量.md)。
 >
 > **2026-12-05 解锁不同步修复后**：桌面推送去掉 `getAppWidgetIds` 预判、App 退后台强制重画，并把“effect 只能覆盖不晚于它的遥测”统一到首页与小组件（同时比较服务端采集/本机接收时间）。本地 `pwsh tools/verify.ps1` 为 **569 tests / 0 failure / 0 error / 0 skip**、lint 0；`:app:assembleRelease`、V2 签名与 `arm64-v8a` 已验，产物为 `dist/MILAN-B01-0.4.66-20261205.apk`（SHA-256 `9f18c424…18c00`）。上一轮 14 处重打磨记录见 [`review/2026-12-05-重打磨-控车链路与测试隔离.md`](review/2026-12-05-重打磨-控车链路与测试隔离.md)。
 >
@@ -309,5 +311,6 @@
 - P0/P1/P2/P3 已收口到 0.3.74；仍没有 WorkManager 调度日志/电耗真机读数，“未登录不排 / 网络约束 / 规格版本只 UPDATE 一次”只能由策略与测试推导，不记“已省电”。
 - `status_refresh_schedule` 的 `spec_version` 是旁路标记；若 WorkManager 数据库被系统清掉而 SharedPreferences 仍在，启动路径可能继续按 `KEEP` 认为已有调度。正常应用数据清除会同时清两者。
 - 0.3.69/0.3.70 的旧 PENDING 行没有账本，升级后会被 Worker/Replay 直接取消；这是 P0 的保守取舍，用户重新操作即可。
+
 
 

@@ -6,13 +6,13 @@
 
 ## 最新构建
 
-- APK：[MILAN-B01-0.4.66-20261205.apk](dist/MILAN-B01-0.4.66-20261205.apk)
-- 版本：`0.4.66` / versionCode `169`，`arm64-v8a`，minSdk 26 / targetSdk 37
-- 大小：3,116,255 bytes
-- SHA-256：`9f18c4240389a6edb84ec1033f9a0760456c2cf48153079f0b597fbe25a18c00`
+- APK：[MILAN-B01-0.4.67-20261206.apk](dist/MILAN-B01-0.4.67-20261206.apk)
+- 版本：`0.4.67` / versionCode `170`，`arm64-v8a`，minSdk 26 / targetSdk 37
+- 大小：3,118,419 bytes
+- SHA-256：`cab15fea145ca365af225d6178ecd3612e04a5733fc59e2b482472d91adb0ba8`
 - 签名：V2，`CN=MILAN`，证书 SHA-256 `744859fee215c1d1f5da16a6cb5d2c840843c9654cd56e2d4dcdd38cecbcb116`
 
-本版修复“车辆已解锁，小组件仍显示已上锁/旧车况”：桌面推送不再先查 `getAppWidgetIds`（该查询返回空会让所有主动重画被静默跳过）；App 退到后台时强制重画一次；首页与桌面共用“effect 只能覆盖不晚于它的遥测”的合并规则，并同时比较服务端采集时间与本机接收时间，避免车机时钟差把刚解锁误判成旧数据。
+本版把控车乐观状态的信号合并从“整表复制”改成只读 overlay：点击解锁/空调/车窗时不再复制几百个原始信号 key，只在真正遍历 `entries` 时合并一次。300 key 的 JVM 微基准从 3,562 ns/op 降到 18 ns/op（**196.5x**），2,000 key 为 **733.9x**；这只覆盖“信号合并”一条微路径，不代表整 App 端到端 100x。另新增控车相位内核的性质测试与 `SignalOverlay` 只读视图测试。0.4.66 的解锁后小组件同步修复保持不变。
 
 ## 现在是什么
 
@@ -70,12 +70,12 @@ pwsh tools/verify.ps1
 
 # 发布：一次 Gradle 调用完成 test/lint/assemble，校验 APK、签名、ABI、hash，复制到 dist
 # 要求工作区干净、版本号已提交、versionCode 单调前进、tag 尚不存在
-pwsh tools/release.ps1 -Version 0.4.66
+pwsh tools/release.ps1 -Version 0.4.67
 ```
 
 `release.ps1` 会生成 `docs/releases/<version>.md` 并刷新 `docs/status.md` 的自动区；APK 只放 `dist/`。
 
-本轮（2026-12-05）解锁不同步修复的定向验证：`pwsh tools/verify.ps1` → **569 tests / 0 failure / 0 error / 0 skip**（`:core` 87 + `:app` 482），`lintDebug` 0 error / 0 warning；`:app:assembleRelease`、R8、lintVital、V2 签名与 `arm64-v8a` 均通过。构建产物已复制到 `dist/MILAN-B01-0.4.66-20261205.apk`，并由 `tools/status.ps1` 校验版本、签名、ABI 与测试结果。
+本轮（2026-12-06）控车信号 overlay 与性质测试的定向验证：`pwsh tools/verify.ps1` → **576 tests / 0 failure / 0 error / 0 skip**（`:core` 89 + `:app` 487），`lintDebug` 0 error / 0 warning；`:app:assembleRelease`、R8、lintVital、V2 签名与 `arm64-v8a` 均通过。构建产物已复制到 `dist/MILAN-B01-0.4.67-20261206.apk`，并由 `tools/status.ps1` 校验版本、签名、ABI 与测试结果。基准可复现：`pwsh tools/bench-overlay.ps1 -Keys 300 -Iterations 500000`。
 
 ## 配置（`local.properties`，不进仓库）
 
@@ -163,3 +163,4 @@ tools/          verify.ps1、release.ps1、status.ps1
 - Glance 在 targetSdk 37 真机、服务端充电历史国内真机仍待复核；小组件与磁贴点击后的首页翻转、通知与退出登录清通知栏均未真机验证。
 - 控车裁决的并发正确性目前由 `markFinished` 返回值 + 单元测试保证，没有多进程/多 Worker 压测；真机弱网下的时序仍需日志观察。
 - `docs/status.md` 的自动区是发布时快照；本次提交包含 552 tests 与 `dist/` 工作区 APK，但未走 `release.ps1`、未 bump 版本，发版事实仍以 review 记录和实际构建为准。
+

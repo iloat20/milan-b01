@@ -14,7 +14,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -38,11 +37,9 @@ class SessionRepositoryTest {
         override fun decrypt(stored: String): String = error("Keystore unavailable")
     }
 
-    @Before
-    fun clearSession() = runBlocking {
-        SessionRepository(context, MemoryCipher).clear()
-    }
-
+    // Robolectric 每个测试方法有独立 dataDir（路径含方法名），不需要再建一个
+    // DataStore 实例做 clear；两个实例同时写同一个 preferences_pb 会在 Windows
+    // 上触发 rename AccessDenied，属于测试隔离问题，不是生产行为。
     @Test
     fun `encryption failure does not write plaintext and leaves user signed out`() = runBlocking {
         val repository = SessionRepository(context, BrokenCipher)

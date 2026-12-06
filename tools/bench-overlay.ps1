@@ -1,0 +1,28 @@
+param(
+    [int]$Keys = 300,
+    [int]$Iterations = 200000
+)
+
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent $PSScriptRoot
+$classes = Join-Path $root 'app\build\intermediates\built_in_kotlinc\debug\compileDebugKotlin\classes'
+$out = Join-Path $root 'build\bench-overlay'
+$stdlib = Get-ChildItem (Join-Path $root '.gradle-home\caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0-RC') -Recurse -Filter 'kotlin-stdlib-*.jar' |
+    Select-Object -First 1 -ExpandProperty FullName
+
+if (-not (Test-Path (Join-Path $classes 'com\milan\b01\data\SignalOverlay.class'))) {
+    Push-Location $root
+    try {
+        & .\gradlew.bat :app:compileDebugKotlin --console=plain
+        if ($LASTEXITCODE -ne 0) { throw "compileDebugKotlin failed: $LASTEXITCODE" }
+    } finally {
+        Pop-Location
+    }
+}
+
+New-Item -ItemType Directory -Force -Path $out | Out-Null
+& 'C:\tools\jdk17\bin\javac.exe' -cp "$classes;$stdlib" -d $out (Join-Path $root 'tools\bench\SignalOverlayBench.java')
+if ($LASTEXITCODE -ne 0) { throw "javac failed: $LASTEXITCODE" }
+
+& 'C:\tools\jdk17\bin\java.exe' -cp "$out;$classes;$stdlib" SignalOverlayBench $Keys $Iterations
+if ($LASTEXITCODE -ne 0) { throw "benchmark failed: $LASTEXITCODE" }

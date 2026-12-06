@@ -356,14 +356,14 @@ object StatusMapper {
                 ClimateMode.HEAT -> "hot"
                 ClimateMode.AUTO, ClimateMode.VENT -> "nohotcold"
             }
-            return signals + mapOf(
+            return SignalOverlay.merge(signals, mapOf(
                 "acSwitch" to "1",
                 "acSetting" to "${spec.temperatureC}",
                 "acAirVolume" to "${spec.fanLevel}",
                 "climateMode" to thermal,
                 "acOperateMode" to if (spec.mode == ClimateMode.AUTO) "auto" else "manual",
                 "recirculationMode" to if (spec.mode == ClimateMode.VENT) "out" else "in",
-            )
+            ))
         }
         val patch = when (label) {
             // 2 = 留缝微开（约 15%），5 = 四窗各降 50%；车端只回报开/关，百分比由本地下发值推定。
@@ -393,6 +393,6 @@ object StatusMapper {
             "解锁" -> mapOf("driverDoorLockStatus" to "0")
             else -> return signals
         }
-        return signals + patch
+        return SignalOverlay.merge(signals, patch)
     }
 }

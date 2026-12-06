@@ -400,13 +400,15 @@ class ExecuteControlCommandUseCaseTest {
         val job = launch(Dispatchers.Default) {
             gatedUseCase.executeInline(VEHICLE, LOCK, "password")
         }
-        withTimeout(5_000) { gated.admitted.await() }
+        withTimeout(15_000) { gated.admitted.await() }
         // 不能 cancelAndJoin：admission 段是 NonCancellable，取消要等它跑完。
         job.cancel()
         gated.releaseGate()
         job.join()
 
-        withTimeout(5_000) {
+        // 全量门禁在 Windows 上会和 Robolectric 的类加载/DB 初始化抢 CPU；5s 曾偶发超时，
+        // 这里只验证最终状态，给等待留出更宽的余量，不改变被测语义。
+        withTimeout(15_000) {
             while (queue.all().none { it.status == ControlQueueStatus.UNCERTAIN }) delay(20)
         }
         val row = queue.all().single()

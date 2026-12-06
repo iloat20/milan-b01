@@ -40,8 +40,8 @@ android {
         applicationId = "com.milan.b01"
         minSdk = 26
         targetSdk = 37
-        versionCode = 169
-        versionName = "0.4.66"
+        versionCode = 170
+        versionName = "0.4.67"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只出 64 位包：这辆车机的账号体系只跑 arm64（smsdk 也只提供 arm64），
         // 32 位和 x86 的 .so 是依赖自带的，留着只会白白增大体积、还会让模拟器误判可装。
