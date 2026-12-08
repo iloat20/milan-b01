@@ -135,6 +135,9 @@ android {
         abortOnError = true
         disable += "GradleDependency"
         disable += "NewerVersionAvailable"
+        // 版本可用性检查依赖远端仓库元数据，同一提交在不同机器/不同时刻结果会变；
+        // 门禁只认代码问题，升级版本由人工决定。AGP 当前有意停在 alpha07。
+        disable += "AndroidGradlePluginVersion"
         // local.properties 是机器本地的 SDK 路径（已被 gitignore），不属于可发布配置。
         disable += "PropertyEscape"
         // 只出 arm64 包是明确取舍（车机/手机都是 arm64），不是漏了 x86_64。
