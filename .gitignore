@@ -46,3 +46,6 @@ docs/shots/refs/
 docs/refs/
 .workbuddy/
 tmp/
+*.class
+*.hprof
+*.prof

@@ -14,7 +14,7 @@ import org.json.JSONObject
 internal class VehicleApi(private val core: AuthCore) {
 
     /** 车辆所属区域路由；车况接口跑在 appRegion 这个主机下。 */
-    fun getCarRoute(old: OldAuth, gateway: GatewayAuth, deviceId: String, vin: String, carType: String): AuthApi.RouteInfo {
+    suspend fun getCarRoute(old: OldAuth, gateway: GatewayAuth, deviceId: String, vin: String, carType: String): AuthApi.RouteInfo {
         val params = mapOf("vin" to vin)
         val headers = core.gatewayHeaders(params, deviceId, old.accountId, gateway.accessToken, gateway.signKey, vin, carType)
         val url = (ProtocolConfig.GLOBAL_HOST + ProtocolConfig.ROUTE_PATH).toHttpUrl().newBuilder()
@@ -38,7 +38,7 @@ internal class VehicleApi(private val core: AuthCore) {
     }
 
     /** 车况查询：返回信号表与服务端快照时间。 */
-    fun querySignals(
+    suspend fun querySignals(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -140,7 +140,7 @@ internal class VehicleApi(private val core: AuthCore) {
     }
 
     /** 下发控车指令，返回服务端 msgID（可能为空字符串）。 */
-    fun sendControl(
+    suspend fun sendControl(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -207,7 +207,7 @@ internal class VehicleApi(private val core: AuthCore) {
      * 执行后的具体状态文案取顶层 `state`，回退 `status`。
      * 未确认时 confirmed=false，调用方继续轮询。
      */
-    fun queryControlResult(
+    suspend fun queryControlResult(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,

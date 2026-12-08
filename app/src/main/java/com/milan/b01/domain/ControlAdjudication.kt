@@ -6,7 +6,7 @@ import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.PendingControlCommand
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
-import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.CommandKey
 
 /** 一条指令与车端遥测的对照结果。 */
 enum class ControlVerdict {
@@ -60,58 +60,93 @@ object ControlAdjudication {
      * 动作结果可以被用户后续手动操作覆盖的指令：到期 MISMATCH 只能算“无法确认”，
      * 不能写成“未生效”。上锁/空调/哨兵/充电是锁存状态，到期不变仍判 FAILED。
      */
-    private fun isTransient(commandLabel: String): Boolean = commandLabel in setOf(
-        "开后备箱",
-        "关后备箱",
-        "车窗通风",
-        "车窗半开",
-        "车窗全关",
-    )
+    private fun isTransient(key: CommandKey): Boolean = when (key) {
+        CommandKey.Static.TRUNK_OPEN,
+        CommandKey.Static.TRUNK_CLOSE,
+        CommandKey.Static.WINDOW_VENT,
+        CommandKey.Static.WINDOW_HALF,
+        CommandKey.Static.WINDOW_CLOSE -> true
+
+        CommandKey.Static.LOCK,
+        CommandKey.Static.UNLOCK,
+        CommandKey.Static.HONK,
+        CommandKey.Static.AC_ON,
+        CommandKey.Static.AC_OFF,
+        CommandKey.Static.QUICK_COOL,
+        CommandKey.Static.QUICK_HEAT,
+        CommandKey.Static.QUICK_VENT,
+        CommandKey.Static.DEFROST,
+        CommandKey.Static.AIR_REFRESH,
+        CommandKey.Static.SHADE_OPEN,
+        CommandKey.Static.SHADE_CLOSE,
+        CommandKey.Static.BATTERY_PREHEAT_ON,
+        CommandKey.Static.BATTERY_PREHEAT_OFF,
+        CommandKey.Static.SENTRY_ON,
+        CommandKey.Static.SENTRY_OFF,
+        CommandKey.Static.CHARGE_START,
+        CommandKey.Static.CHARGE_STOP,
+        CommandKey.Static.CHARGE_GUN_UNLOCK -> false
+
+        is CommandKey.Climate, is CommandKey.Legacy -> false
+    }
 
     /** 某一类控车动作在遥测里的对应字段。 */
-    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict {
-        return when (commandLabel) {
-            "上锁" -> locked(status, expected = true)
-            "解锁" -> locked(status, expected = false)
+    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict =
+        verdict(CommandKey.parse(commandLabel), status)
 
-            // 精确设定空调会开启空调；温度/风量本身不参与“执行与否”的裁决。
-            "开空调", "极速降温", "极速升温", "极速通风" -> ac(status, expected = true)
-            "换气除味" -> ac(status, expected = true)
-            "关空调" -> ac(status, expected = false)
+    /**
+     * 指令 → 遥测对照字段。
+     *
+     * 这里是**穷举 when**：新增一条 [CommandKey.Static] 而没写它的裁决规则，编译直接失败。
+     * 旧版按 label 字符串 `when`，漏一条只会落进 `else` 变成“不可观测”，
+     * 指令永远等不到确认、到期只能标记未确认——是静默退化，不是编译错误。
+     */
+    fun verdict(key: CommandKey, status: VehicleStatus): ControlVerdict = when (key) {
+        CommandKey.Static.LOCK -> locked(status, expected = true)
+        CommandKey.Static.UNLOCK -> locked(status, expected = false)
 
-            // 除霜有独立回读位：只看 `windshieldDefrost`，不用 acSwitch 代替——
-            // 空调开着但没开除霜，两者是不同的事实。
-            "前挡除霜" -> defrost(status, expected = true)
+        // 精确设定空调会开启空调；温度/风量本身不参与“执行与否”的裁决。
+        is CommandKey.Climate -> ac(status, expected = true)
 
-            // 遮阳帘看开度百分比：>0 就是开了，不要求正好 100。
-            "开遮阳帘" -> sunshade(status, expected = true)
-            "关遮阳帘" -> sunshade(status, expected = false)
+        CommandKey.Static.AC_ON,
+        CommandKey.Static.QUICK_COOL,
+        CommandKey.Static.QUICK_HEAT,
+        CommandKey.Static.QUICK_VENT,
+        CommandKey.Static.AIR_REFRESH -> ac(status, expected = true)
+        CommandKey.Static.AC_OFF -> ac(status, expected = false)
 
-            // 电池预热只认 `batteryThermalRequest=4`（预热运行中）；其它值都不是"正在预热"的正面证据。
-            "开电池预热" -> preheat(status, expected = true)
-            "关电池预热" -> preheat(status, expected = false)
+        // 除霜有独立回读位：只看 `windshieldDefrost`，不用 acSwitch 代替——
+        // 空调开着但没开除霜，两者是不同的事实。
+        CommandKey.Static.DEFROST -> defrost(status, expected = true)
 
-            "开后备箱" -> trunk(status, expected = true)
-            "关后备箱" -> trunk(status, expected = false)
+        // 遮阳帘看开度百分比：>0 就是开了，不要求正好 100。
+        CommandKey.Static.SHADE_OPEN -> sunshade(status, expected = true)
+        CommandKey.Static.SHADE_CLOSE -> sunshade(status, expected = false)
 
-            "车窗通风" -> window(status, expected = true)
-            // 半开同样是"有开窗证据"：车端只回报 0/1，不分档位，不能用百分比精确比对。
-            "车窗半开" -> window(status, expected = true)
-            "车窗全关" -> window(status, expected = false)
+        // 电池预热只认 `batteryThermalRequest=4`（预热运行中）；其它值都不是"正在预热"的正面证据。
+        CommandKey.Static.BATTERY_PREHEAT_ON -> preheat(status, expected = true)
+        CommandKey.Static.BATTERY_PREHEAT_OFF -> preheat(status, expected = false)
 
-            "开哨兵" -> sentry(status, expected = true)
-            "关哨兵" -> sentry(status, expected = false)
+        CommandKey.Static.TRUNK_OPEN -> trunk(status, expected = true)
+        CommandKey.Static.TRUNK_CLOSE -> trunk(status, expected = false)
 
-            "开始充电" -> charging(status, expected = true)
-            "停止充电" -> charging(status, expected = false)
+        CommandKey.Static.WINDOW_VENT -> window(status, expected = true)
+        // 半开同样是"有开窗证据"：车端只回报 0/1，不分档位，不能用百分比精确比对。
+        CommandKey.Static.WINDOW_HALF -> window(status, expected = true)
+        CommandKey.Static.WINDOW_CLOSE -> window(status, expected = false)
 
-            // 鸣笛是瞬时动作、充电枪解锁不一定上报：这两类永远等不到"状态证据"。
-            else -> if (ControlCommands.climateSpec(commandLabel) != null) {
-                ac(status, expected = true)
-            } else {
-                ControlVerdict.UNOBSERVABLE
-            }
-        }
+        CommandKey.Static.SENTRY_ON -> sentry(status, expected = true)
+        CommandKey.Static.SENTRY_OFF -> sentry(status, expected = false)
+
+        CommandKey.Static.CHARGE_START -> charging(status, expected = true)
+        CommandKey.Static.CHARGE_STOP -> charging(status, expected = false)
+
+        // 鸣笛是瞬时动作、充电枪解锁不一定上报：这两类永远等不到"状态证据"。
+        CommandKey.Static.HONK,
+        CommandKey.Static.CHARGE_GUN_UNLOCK -> ControlVerdict.UNOBSERVABLE
+
+        // 旧版本留下、当前指令表不认识的指令：没有任何可对照字段。
+        is CommandKey.Legacy -> ControlVerdict.UNOBSERVABLE
     }
 
     /**
@@ -145,7 +180,9 @@ object ControlAdjudication {
             return if (expired) unobservableTerminal else null
         }
 
-        val verdict = verdict(commandLabel, status)
+        // label 是从队列行里读出来的字符串，只在这里解析一次身份，后面都走类型。
+        val key = CommandKey.parse(commandLabel)
+        val verdict = verdict(key, status)
         // 只有“原始遥测里明确是相反状态”才算因果证据；来源 UNKNOWN 的历史行
         // 即使 preState 字符串是 MISMATCH，也不能拿它证明这次指令造成了变化。
         val causalEvidence = preState == ControlPreState.MISMATCH &&
@@ -167,7 +204,7 @@ object ControlAdjudication {
                     !causalEvidence -> ControlQueueStatus.UNVERIFIED
                     // 后备箱/车窗是瞬态动作：开成功后用户手动关上、关成功后用户手动打开，
                     // 10 分钟后遥测同样是 MISMATCH，但这不能证明指令没生效。
-                    isTransient(commandLabel) -> ControlQueueStatus.UNVERIFIED
+                    isTransient(key) -> ControlQueueStatus.UNVERIFIED
                     else -> ControlQueueStatus.FAILED
                 }
             } else {

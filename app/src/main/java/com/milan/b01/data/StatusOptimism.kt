@@ -1,5 +1,7 @@
 package com.milan.b01.data
 
+import com.milan.b01.control.ControlEffectArbitration
+
 /**
  * 把一条指令的乐观状态套到完整车况上，供首页在点击/执行中直接重绘。
  *
@@ -35,6 +37,38 @@ object StatusOptimism {
      */
     fun effectCovers(dataCapturedAtMs: Long, effectAtMs: Long): Boolean =
         effectAtMs <= 0L || dataCapturedAtMs <= 0L || effectAtMs >= dataCapturedAtMs
+
+    /**
+     * 一帧遥测是否允许盖掉当前 effect；规则见 [ControlEffectArbitration]。
+     *
+     * 绑定了队列行 id 的 effect（新路径）在 TTL 内不被任何遥测覆盖，直到终态或 TTL 到期；
+     * 未绑定 id 的老数据保留 [effectCovers] 的时间比较。
+     *
+     * @param boundId effect 绑定的队列行 id；0 表示老数据/无 id 兼容路径。
+     * @param issuedAtMs effect 的语义锚点与 TTL 起点（指令下发时刻）。
+     * @param ttlMs effect TTL。
+     * @param dataAtMs [dataTime] 算出的遥测可比较时刻；0 表示时间缺失。
+     * @param sameVin 遥测是否属于同一台车。
+     */
+    fun telemetryWins(
+        boundId: Long,
+        issuedAtMs: Long,
+        nowMs: Long,
+        ttlMs: Long,
+        dataAtMs: Long,
+        sameVin: Boolean,
+    ): Boolean = ControlEffectArbitration.telemetryWins(
+        effect = ControlEffectArbitration.Effect(
+            boundId = boundId,
+            issuedAtMs = issuedAtMs,
+            nowMs = nowMs,
+            ttlMs = ttlMs,
+        ),
+        telemetry = ControlEffectArbitration.Telemetry(
+            dataAtMs = dataAtMs,
+            sameVin = sameVin,
+        ),
+    )
 
     /**
      * 一帧遥测可用于比较的时间点：服务端采集时间与本机接收时间取更早者。

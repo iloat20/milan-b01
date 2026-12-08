@@ -66,7 +66,7 @@ class ControlPreflightTest {
         override fun activeEffect(vin: String?): String? = null
         override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) = Unit
         override fun preview(label: String, vin: String, pendingId: Long?) = Unit
-        override fun begin(label: String, vin: String, pendingId: Long?) = Unit
+        override fun begin(label: String, vin: String, pendingId: Long?, issuedAtMs: Long) = Unit
         override fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long?) = Unit
         override fun noteSuccess(label: String, vin: String, pendingId: Long?) = Unit
         override fun markUncertain(label: String, vin: String, pendingId: Long?) = Unit
@@ -75,6 +75,7 @@ class ControlPreflightTest {
             reason: UnconfirmedReason,
             vin: String,
             pendingId: Long?,
+            issuedAtMs: Long,
         ) = Unit
         override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) = Unit
         override fun resolveUncertain(vin: String) = Unit

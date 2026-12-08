@@ -38,6 +38,9 @@ import com.milan.b01.ui.theme.MilanWarningAccent
 @Composable
 internal fun HomeMoreSections(
     dataState: DataUiState,
+    /** 点开：走 15 分钟保鲜期，连续开关不会每次都打接口。 */
+    onOpenData: () -> Unit,
+    /** 卡片里的“刷新/重试”：显式强制取数。 */
     onRefreshData: () -> Unit,
 ) {
     // 旋转/字体缩放后仍保持用户正在看的那一块，不因配置变更把卡片全部收起。
@@ -64,8 +67,8 @@ internal fun HomeMoreSections(
             onToggle = {
                 val opening = expanded != "data"
                 toggle("data")
-                // 「用车数据」只在点开时取一次最新报表；收起、页面恢复都不再自动打接口。
-                if (opening) onRefreshData()
+                // 点开先看 15 分钟内的缓存；真的过期才取数。收起、页面恢复都不打接口。
+                if (opening) onOpenData()
             },
         ) {
             HomeDataCards(

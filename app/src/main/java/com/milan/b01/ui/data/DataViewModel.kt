@@ -225,7 +225,7 @@ class DataViewModel internal constructor(
                 // 下拉刷新与"刷新"按钮走 ForceRefresh，不受这个节流影响。
                 val fresh = System.currentTimeMillis() - _state.value.loadedAtMs
                 // 上一次失败（error 非空）时不走新鲜度短路：可能是远端刚失败、本地快照也缺失，
-                // 必须允许下一次进入页面自动重试，而不是等 24 小时。
+                // 必须允许下一次进入页面自动重试，而不是等保鲜期过去。
                 if (_state.value.report != null &&
                     _state.value.error == null &&
                     _state.value.sourceQuality.isRemote &&
@@ -302,7 +302,13 @@ class DataViewModel internal constructor(
     private fun isCurrent(token: Long): Boolean = _state.value.loadToken == token
 
     private companion object {
-        /** 自动刷新的数据保鲜期：24 小时内进页面直接看缓存，一天只在首次进入时取一次数。 */
-        const val AUTO_REFRESH_TTL_MS = 24L * 60 * 60 * 1000
+        /**
+         * 自动刷新的数据保鲜期：15 分钟内反复展开数据卡直接看缓存。
+         *
+         * 不再是 24 小时：全屏数据页删除后，只剩首页一个用户主动点开的折叠卡，
+         * 一天只取一次会让“今天跑了多少”经常停在昨天；15 分钟既挡住连续点开，
+         * 又保证每次真正想看时是新的。手动刷新/下拉仍走 ForceRefresh，不受此限。
+         */
+        const val AUTO_REFRESH_TTL_MS = 15L * 60 * 1000
     }
 }

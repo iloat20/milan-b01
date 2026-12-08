@@ -37,6 +37,9 @@ interface ControlMirror {
      */
     fun activeEffectAt(vin: String?): Long = 0L
 
+    /** 当前 effect 绑定的队列行 id；0 表示老数据/未绑定，仲裁走兼容时间比较。 */
+    fun activeEffectBoundId(vin: String?): Long = 0L
+
     /**
      * 已落库入队，但 Worker 还没被系统调度起来；[ttlMs] 必须与队列行剩余 TTL 一致。
      *
@@ -51,11 +54,26 @@ interface ControlMirror {
      */
     fun preview(label: String, vin: String, pendingId: Long? = null)
 
-    /** 本进程内正在下发、等回执。 */
-    fun begin(label: String, vin: String, pendingId: Long? = null)
+    /** 本进程内正在下发、等回执。[issuedAtMs] 是 effect 的 TTL 锚点（指令下发时刻），0 回退墙钟。 */
+    fun begin(label: String, vin: String, pendingId: Long? = null, issuedAtMs: Long = 0L)
 
     /** 终态：成功（[failed] = false）或确定失败。 */
     fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long? = null)
+
+    /**
+     * 终态一次收口（W2）：在同一次镜像写入里落相位 + effect。
+     *
+     * 成功保留 [effectLabel] 的目标态 effect；失败/取消撤掉本条 effect。
+     * [issuedAtMs] 是指令下发时刻，作为成功 effect 的 TTL 锚点。
+     */
+    fun settle(
+        message: String?,
+        failed: Boolean,
+        effectLabel: String?,
+        vin: String,
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) = Unit
 
     /** 网关/遥测确认执行成功，写入乐观效果。 */
     fun noteSuccess(label: String, vin: String, pendingId: Long? = null)
@@ -64,7 +82,13 @@ interface ControlMirror {
     fun markUncertain(label: String, vin: String, pendingId: Long? = null)
 
     /** 已发出、车辆未回报执行证据；与 [markUncertain] 的区别是这条确定发出过。 */
-    fun markSentUnconfirmed(label: String, reason: UnconfirmedReason, vin: String, pendingId: Long? = null)
+    fun markSentUnconfirmed(
+        label: String,
+        reason: UnconfirmedReason,
+        vin: String,
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    )
 
     /** 裁决出终态，更新"待确认"卡片。 */
     fun markVerificationResult(label: String, phase: VerificationPhase, vin: String)

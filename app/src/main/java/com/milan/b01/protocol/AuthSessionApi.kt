@@ -8,14 +8,15 @@ import org.json.JSONObject
 /**
  * 登录与网关：短信验证码 → 旧 token → 新网关 accessToken/signKey，以及车辆列表。
  *
- * 阻塞式，必须在后台线程调用。协议细节见 docs/superpowers/specs 与 [AuthApi] 的注释。
+ * 挂起式：在 IO 上下文调用；协程取消会断开在途 HTTP，而不是等读超时。
+ * 协议细节以本类与 [AuthApi] 的注释为准。
  */
 internal class AuthSessionApi(
     private val core: AuthCore,
     private val rsaPublicKey: String,
 ) {
 
-    fun sendSms(phone: String, deviceId: String): JSONObject {
+    suspend fun sendSms(phone: String, deviceId: String): JSONObject {
         val url = (ProtocolConfig.APP_USER_HOST + ProtocolConfig.SMS_PATH).toHttpUrl().newBuilder()
             .addQueryParameter("phoneNo", Crypto.rsaEncryptPhone(phone, rsaPublicKey))
             .build()
@@ -36,7 +37,7 @@ internal class AuthSessionApi(
      *
      * @throws GeetestChallengeRequiredException 服务端要求极验验证时
      */
-    fun login(
+    suspend fun login(
         phone: String,
         smsCode: String,
         deviceId: String,
@@ -106,7 +107,7 @@ internal class AuthSessionApi(
     }
 
     /** 用旧 token 换取新网关 accessToken/signKey。 */
-    fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth {
+    suspend fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth {
         val body = JSONObject().apply {
             put("identifier", old.accountId)
             put("identifierType", "1")
@@ -129,7 +130,7 @@ internal class AuthSessionApi(
     }
 
     /** 网关 token 续期。 */
-    fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth {
+    suspend fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth {
         if (gateway.refreshToken.isBlank()) throw ApiException("缺少 refreshToken，无法自动续期", stage = "gateway_refresh")
         val body = JSONObject().apply { put("refreshToken", gateway.refreshToken) }
         val headers = core.gatewayHeaders(
@@ -144,7 +145,7 @@ internal class AuthSessionApi(
     }
 
     /** 车辆列表（网关链路）。 */
-    fun listVehicles(
+    suspend fun listVehicles(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,

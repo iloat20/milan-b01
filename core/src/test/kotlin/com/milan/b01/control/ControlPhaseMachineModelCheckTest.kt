@@ -163,6 +163,11 @@ class ControlPhaseMachineModelCheckTest {
         }
         add(ControlPhaseEvent.ClearMessage)
         add(ControlPhaseEvent.ResolveUncertain)
+        for (message in listOf(null, "m")) {
+            for (failed in listOf(false, true)) {
+                add(ControlPhaseEvent.Settled(message, failed, "A", 1L, 1L))
+            }
+        }
     }
 
     private fun ControlPhaseEvent.writesOrClears(): Boolean = when (this) {
@@ -173,6 +178,7 @@ class ControlPhaseMachineModelCheckTest {
         is ControlPhaseEvent.Uncertain,
         is ControlPhaseEvent.SentUnconfirmed,
         is ControlPhaseEvent.Succeed,
+        is ControlPhaseEvent.Settled,
         -> true
         is ControlPhaseEvent.ClearMessage,
         is ControlPhaseEvent.ResolveUncertain,

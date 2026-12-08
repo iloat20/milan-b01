@@ -1,7 +1,9 @@
 package com.milan.b01.domain
 
+import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventOutcome
+import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureClassifier
@@ -40,7 +42,9 @@ class ControlCompletionUseCase(
         issuedAtMs: Long,
         allowed: Boolean,
         onRetry: ((Long, String) -> Unit)? = null,
-    ): ControlCompletionResult = when (receipt) {
+    ): ControlCompletionResult {
+        ControlTimelineBus.mark(pendingId, label, ControlStage.ACK)
+        return when (receipt) {
         is ControlReceipt.Confirmed -> confirmed(pendingId, vehicleId, label, receipt, issuedAtMs, allowed)
         is ControlReceipt.AcceptedUnconfirmed -> unconfirmed(
             pendingId = pendingId,
@@ -61,6 +65,7 @@ class ControlCompletionUseCase(
             allowed = allowed,
             onRetry = onRetry,
         )
+        }
     }
 
     suspend fun handleException(
@@ -72,16 +77,19 @@ class ControlCompletionUseCase(
         issuedAtMs: Long,
         allowed: Boolean,
         onRetry: ((Long, String) -> Unit)? = null,
-    ): ControlCompletionResult = failure(
-        pendingId = pendingId,
-        vehicleId = vehicleId,
-        label = label,
-        command = command,
-        failure = ControlFailureClassifier.classify(error, label),
-        issuedAtMs = issuedAtMs,
-        allowed = allowed,
-        onRetry = onRetry,
-    )
+    ): ControlCompletionResult {
+        ControlTimelineBus.mark(pendingId, label, ControlStage.ACK)
+        return failure(
+            pendingId = pendingId,
+            vehicleId = vehicleId,
+            label = label,
+            command = command,
+            failure = ControlFailureClassifier.classify(error, label),
+            issuedAtMs = issuedAtMs,
+            allowed = allowed,
+            onRetry = onRetry,
+        )
+    }
 
     /**
      * 取消路径：请求可能已经到达车端，只能落 UNCERTAIN。
@@ -150,12 +158,19 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.CONFIRMED,
                 atMs = issuedAtMs,
             )
-            ignoreFailure { mirror.noteSuccess(label, vehicleId, pendingId) }
-            finish(
-                message = null,
-                vehicleId = vehicleId,
-                pendingId = pendingId,
-            )
+            // W2：相位 + 目标态 effect 在同一次镜像写入里收口，不再分两次。
+            ignoreFailure {
+                mirror.settle(
+                    message = null,
+                    failed = false,
+                    effectLabel = label,
+                    vin = vehicleId,
+                    pendingId = pendingId,
+                    issuedAtMs = issuedAtMs,
+                )
+            }
+            ControlTimelineBus.mark(pendingId, label, ControlStage.EFFECT)
+            ControlTimelineBus.mark(pendingId, label, ControlStage.VERIFY)
         } else {
             // 旧会话的请求：队列行已结案，镜像里那条"执行中/未上锁"也必须撤掉。
             abandonMirror(vehicleId, pendingId)
@@ -190,15 +205,25 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.UNCONFIRMED,
                 atMs = issuedAtMs,
             )
-            ignoreFailure { mirror.markSentUnconfirmed(label, reason, vehicleId, pendingId) }
+            // P3：SentUnconnected 迁移本身已经清掉 queued/running/uncertain 并写入待确认槽位，
+            // 一次 edit 收口；不再补第二次 finish（旧实现里那次在 moved 路径上是 no-op 写）。
+            ignoreFailure {
+                mirror.markSentUnconfirmed(
+                    label = label,
+                    reason = reason,
+                    vin = vehicleId,
+                    pendingId = pendingId,
+                    issuedAtMs = issuedAtMs,
+                )
+            }
+        } else {
+            // 行已落终态：不能被 UNCONFIRMED 回写；只清掉本条在途相位，首页不残留“执行中”。
+            finish(
+                message = null,
+                vehicleId = vehicleId,
+                pendingId = pendingId,
+            )
         }
-        // 无论是否真正迁入，都要清掉 pending 相位并刷桌面；已落终态的行不能被
-        // UNCONFIRMED 回写，但首页也不能残留“执行中”。
-        finish(
-            message = null,
-            vehicleId = vehicleId,
-            pendingId = pendingId,
-        )
         return ControlCompletionResult.Unconfirmed(reason)
     }
 
@@ -248,12 +273,18 @@ class ControlCompletionUseCase(
                     ControlEventOutcome.FAILED,
                     atMs = issuedAtMs,
                 )
-                finish(
-                    message = failure.userMessage,
-                    vehicleId = vehicleId,
-                    failed = true,
-                    pendingId = pendingId,
-                )
+                // W2：失败相位 + 撤掉本条 effect 一次收口。
+                ignoreFailure {
+                    mirror.settle(
+                        message = failure.userMessage,
+                        failed = true,
+                        effectLabel = null,
+                        vin = vehicleId,
+                        pendingId = pendingId,
+                        issuedAtMs = issuedAtMs,
+                    )
+                }
+                markVerified(pendingId, label)
             } else {
                 // 旧会话的失败同样要撤掉"执行中"和点击时的乐观状态，否则同账号重登后
                 // （VIN 不变）新会话会一直看到"正在执行"，按钮被 preflight 挡到 TTL。
@@ -285,12 +316,17 @@ class ControlCompletionUseCase(
         }
         if (retryRow?.status == ControlQueueStatus.EXPIRED) {
             if (allowed) {
-                finish(
-                    message = "排队已过期，未下发",
-                    vehicleId = vehicleId,
-                    failed = true,
-                    pendingId = pendingId,
-                )
+                ignoreFailure {
+                    mirror.settle(
+                        message = "排队已过期，未下发",
+                        failed = true,
+                        effectLabel = null,
+                        vin = vehicleId,
+                        pendingId = pendingId,
+                        issuedAtMs = issuedAtMs,
+                    )
+                }
+                markVerified(pendingId, label)
             } else {
                 abandonMirror(vehicleId, pendingId)
             }
@@ -317,12 +353,17 @@ class ControlCompletionUseCase(
                     ControlEventOutcome.FAILED,
                     atMs = issuedAtMs,
                 )
-                finish(
-                    message = failure.userMessage,
-                    vehicleId = vehicleId,
-                    failed = true,
-                    pendingId = pendingId,
-                )
+                ignoreFailure {
+                    mirror.settle(
+                        message = failure.userMessage,
+                        failed = true,
+                        effectLabel = null,
+                        vin = vehicleId,
+                        pendingId = pendingId,
+                        issuedAtMs = issuedAtMs,
+                    )
+                }
+                markVerified(pendingId, label)
             } else {
                 abandonMirror(vehicleId, pendingId)
             }
@@ -363,15 +404,26 @@ class ControlCompletionUseCase(
                 ControlEventOutcome.UNCONFIRMED,
                 atMs = issuedAtMs,
             )
-            finish(
-                message = message,
-                vehicleId = vehicleId,
-                pendingId = pendingId,
-            )
+            ignoreFailure {
+                mirror.settle(
+                    message = message,
+                    failed = false,
+                    effectLabel = null,
+                    vin = vehicleId,
+                    pendingId = pendingId,
+                    issuedAtMs = issuedAtMs,
+                )
+            }
+            markVerified(pendingId, label)
         } else {
             abandonMirror(vehicleId, pendingId)
         }
         return ControlCompletionResult.Sent(message)
+    }
+
+    /** 终态收口完成，记一条 VERIFY；时间线只做排查，失败不影响主流程。 */
+    private fun markVerified(pendingId: Long, label: String) {
+        ControlTimelineBus.mark(pendingId, label, ControlStage.VERIFY)
     }
 
     private suspend fun finish(

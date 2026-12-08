@@ -114,7 +114,7 @@ internal class AuthCore(
     }
 
     /** 旧链路签名 GET：签名参数即查询参数，请求头带旧 App 头 + 网关签名头。 */
-    fun oldGetJson(
+    suspend fun oldGetJson(
         host: String,
         path: String,
         params: Map<String, String>,
@@ -142,7 +142,7 @@ internal class AuthCore(
         return json
     }
 
-    fun execute(stage: String, request: Request, control: Boolean = false): RawResponse = try {
+    suspend fun execute(stage: String, request: Request, control: Boolean = false): RawResponse = try {
         (if (control) controlTransport else transport).execute(request)
     } catch (e: kotlinx.coroutines.CancellationException) {
         // 协程取消不是“网络失败”：不能包成 ApiException 让上层继续换主机/重试。
@@ -171,7 +171,7 @@ internal class AuthCore(
         }
     }
 
-    fun postJson(url: String, headers: Map<String, String>, body: JSONObject, stage: String): JSONObject {
+    suspend fun postJson(url: String, headers: Map<String, String>, body: JSONObject, stage: String): JSONObject {
         val request = Request.Builder()
             .url(url)
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))

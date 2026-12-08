@@ -16,7 +16,8 @@ data class SignalQueryResult(
 /**
  * 零跑 App 登录链路：短信验证码 → 旧 token → 新网关 accessToken/signKey。
  *
- * 阻塞式，必须在后台线程调用。协议细节见 docs/superpowers/specs。
+ * 挂起式：在 IO 上下文调用。协程取消会立刻断开在途 HTTP（`Call.cancel`），
+ * 不再等读超时；协议细节以本类与 [AuthSessionApi] / [AuthCore] 的注释为准。
  *
  * 这个类只保留**公开 API 兼容**：方法签名与参数默认值一个都没变，内部按 endpoint
  * 拆到 [AuthSessionApi] / [VehicleApi] / [EnergyApi]，公共管道在 [AuthCore]。
@@ -39,14 +40,14 @@ class AuthApi(
 
     // ------------------------------------------------------------ 旧链路
 
-    fun sendSms(phone: String, deviceId: String): JSONObject = session.sendSms(phone, deviceId)
+    suspend fun sendSms(phone: String, deviceId: String): JSONObject = session.sendSms(phone, deviceId)
 
     /**
      * 短信验证码登录。
      *
      * @throws GeetestChallengeRequiredException 服务端要求极验验证时
      */
-    fun login(
+    suspend fun login(
         phone: String,
         smsCode: String,
         deviceId: String,
@@ -57,15 +58,15 @@ class AuthApi(
     // ------------------------------------------------------------ 新网关
 
     /** 用旧 token 换取新网关 accessToken/signKey。 */
-    fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth =
+    suspend fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth =
         session.exchangeGateway(old, deviceId)
 
     /** 网关 token 续期。 */
-    fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth =
+    suspend fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth =
         session.refreshGateway(old, gateway, deviceId)
 
     /** 车辆列表（网关链路）。 */
-    fun listVehicles(
+    suspend fun listVehicles(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -76,7 +77,7 @@ class AuthApi(
     // ------------------------------------------------------------ 车辆与车况
 
     /** 车辆所属区域路由；车况接口跑在 appRegion 这个主机下。 */
-    fun getCarRoute(
+    suspend fun getCarRoute(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -85,7 +86,7 @@ class AuthApi(
     ): RouteInfo = vehicle.getCarRoute(old, gateway, deviceId, vin, carType)
 
     /** 车况查询：返回信号表与服务端快照时间。 */
-    fun querySignals(
+    suspend fun querySignals(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -97,7 +98,7 @@ class AuthApi(
     // ------------------------------------------------------------ 控车
 
     /** 下发控车指令，返回服务端 msgID（可能为空字符串）。 */
-    fun sendControl(
+    suspend fun sendControl(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -115,7 +116,7 @@ class AuthApi(
      * 执行后的具体状态文案取顶层 `state`，回退 `status`。
      * 未确认时 confirmed=false，调用方继续轮询。
      */
-    fun queryControlResult(
+    suspend fun queryControlResult(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -134,7 +135,7 @@ class AuthApi(
      * 这个接口用 `vin` + 毫秒 `begintime/endtime`，返回 `data.detail[]`（每天里程）与
      * `data.totalmileage`、`data.totalEnergy`、`data.deliveryDays`。
      */
-    fun recentMileageEnergy(
+    suspend fun recentMileageEnergy(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -151,7 +152,7 @@ class AuthApi(
      * 抓包显示这个接口**必须带 begintime/endtime**：只传 vin 时服务端会回 200 但只有一个空壳，
      * 综合能耗、总里程全都拿不到，所以带时间范围的组合排在前面。
      */
-    fun energyDetail(
+    suspend fun energyDetail(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -162,7 +163,7 @@ class AuthApi(
     ): JSONObject = energy.energyDetail(old, gateway, deviceId, vin, carType, beginTime, endTime)
 
     /** 区间能耗构成（行车/空调/其他）。该接口的业务参数名是 `carvin`。 */
-    fun lastWeekEnergy(
+    suspend fun lastWeekEnergy(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -173,7 +174,7 @@ class AuthApi(
     ): JSONObject = energy.lastWeekEnergy(old, gateway, deviceId, vin, carType, beginTime, endTime)
 
     /** 近 N 周百公里能耗排行。同为 `carvin` 业务参数。 */
-    fun weeklyRank(
+    suspend fun weeklyRank(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,

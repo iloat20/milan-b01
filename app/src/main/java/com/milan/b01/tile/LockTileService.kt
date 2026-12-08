@@ -19,6 +19,7 @@ import com.milan.b01.util.AppScopes
 import com.milan.b01.util.ignoreFailure
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.VerificationPhase
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.control.controlFeedback
@@ -75,7 +76,7 @@ class LockTileService : TileService() {
             return
         }
         // 只有“上锁”允许一键执行（失败/重复下发不会把车暴露在未锁状态）。
-        val command = ControlCommands.byLabel("上锁") ?: return
+        val command = ControlCommands[CommandKey.Static.LOCK]
         // 先给即时反馈：真实写法以磁盘落库结果为准，下面 render 会校正（被忽略则回到真实状态）。
         showTransient(ControlFeedbackCopy.TILE_QUEUED)
         AppScopes.main.launch {

@@ -209,7 +209,7 @@ class DataViewModelIntentTest {
         assertEquals(false, viewModel.state.value.isLoading)
 
         viewModel.onIntent(DataIntent.Refresh)
-        assertEquals("24 小时内的自动刷新应直接看缓存", 1, loads)
+        assertEquals("保鲜期内的自动刷新应直接看缓存", 1, loads)
         // 不重新取数时也要把“现在”推到本次恢复的时刻，否则相对时间和日标签会停在旧时间。
         assertTrue(viewModel.state.value.nowMs > now)
 

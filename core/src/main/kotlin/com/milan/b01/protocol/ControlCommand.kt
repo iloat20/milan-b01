@@ -12,6 +12,11 @@ data class ControlCommand(
     val state: String,
     val label: String,
     val momentary: Boolean = false,
+    /**
+     * 指令身份。指令表里的条目显式写 [CommandKey.Static]；其它构造方（精确空调、单测里的临时指令）
+     * 不写就由 label 还原，还原不出已知指令时是 [CommandKey.Legacy]。
+     */
+    val key: CommandKey = CommandKey.parse(label),
 )
 
 /**
@@ -43,40 +48,51 @@ object ControlCommands {
         """{"operate":"manual","temperature":"24","windlevel":"7","mode":"nohotcold","circle":"out","wshld":"0","position":"all"}"""
 
     val ALL: List<ControlCommand> = listOf(
-        ControlCommand("110", """{"value":"lock"}""", "上锁"),
-        ControlCommand("110", """{"value":"unlock"}""", "解锁"),
-        ControlCommand("120", """{"value":"true"}""", "鸣笛寻车", momentary = true),
-        ControlCommand("130", """{"value":"true"}""", "开后备箱"),
-        ControlCommand("130", """{"value":"false"}""", "关后备箱"),
-        ControlCommand("230", """{"value":"0"}""", "车窗全关"),
-        ControlCommand("230", """{"value":"2"}""", "车窗通风"),
+        ControlCommand("110", """{"value":"lock"}""", "上锁", key = CommandKey.Static.LOCK),
+        ControlCommand("110", """{"value":"unlock"}""", "解锁", key = CommandKey.Static.UNLOCK),
+        ControlCommand("120", """{"value":"true"}""", "鸣笛寻车", momentary = true, key = CommandKey.Static.HONK),
+        ControlCommand("130", """{"value":"true"}""", "开后备箱", key = CommandKey.Static.TRUNK_OPEN),
+        ControlCommand("130", """{"value":"false"}""", "关后备箱", key = CommandKey.Static.TRUNK_CLOSE),
+        ControlCommand("230", """{"value":"0"}""", "车窗全关", key = CommandKey.Static.WINDOW_CLOSE),
+        ControlCommand("230", """{"value":"2"}""", "车窗通风", key = CommandKey.Static.WINDOW_VENT),
         // 230 只有 0/2/5 三个语义值，没有“全开”：5 = 四窗各降 50%（官方案例目录口径）。
-        ControlCommand("230", """{"value":"5"}""", "车窗半开"),
-        ControlCommand("170", AC_ON_STATE, "开空调"),
-        ControlCommand("170", AC_OFF_STATE, "关空调"),
-        ControlCommand("170", QUICK_COOL_STATE, "极速降温"),
-        ControlCommand("170", QUICK_HEAT_STATE, "极速升温"),
-        ControlCommand("170", QUICK_VENT_STATE, "极速通风"),
+        ControlCommand("230", """{"value":"5"}""", "车窗半开", key = CommandKey.Static.WINDOW_HALF),
+        ControlCommand("170", AC_ON_STATE, "开空调", key = CommandKey.Static.AC_ON),
+        ControlCommand("170", AC_OFF_STATE, "关空调", key = CommandKey.Static.AC_OFF),
+        ControlCommand("170", QUICK_COOL_STATE, "极速降温", key = CommandKey.Static.QUICK_COOL),
+        ControlCommand("170", QUICK_HEAT_STATE, "极速升温", key = CommandKey.Static.QUICK_HEAT),
+        ControlCommand("170", QUICK_VENT_STATE, "极速通风", key = CommandKey.Static.QUICK_VENT),
         // 两条具名组合，仍是 cmdId=170：除霜有 `windshieldDefrost` 可回读，除味只能靠 acSwitch/外循环近似裁决。
-        ControlCommand("170", DEFROST_STATE, "前挡除霜"),
-        ControlCommand("170", AIR_REFRESH_STATE, "换气除味"),
+        ControlCommand("170", DEFROST_STATE, "前挡除霜", key = CommandKey.Static.DEFROST),
+        ControlCommand("170", AIR_REFRESH_STATE, "换气除味", key = CommandKey.Static.AIR_REFRESH),
         // 240 遮阳帘按 API.md 矩阵口径 10/0；0.9.5 目录写的是 5，无实车证据前不用那一版。
-        ControlCommand("240", """{"value":"10"}""", "开遮阳帘"),
-        ControlCommand("240", """{"value":"0"}""", "关遮阳帘"),
+        ControlCommand("240", """{"value":"10"}""", "开遮阳帘", key = CommandKey.Static.SHADE_OPEN),
+        ControlCommand("240", """{"value":"0"}""", "关遮阳帘", key = CommandKey.Static.SHADE_CLOSE),
         // 160 电池预热：ptcon 开 / ptcoff 关，回读位是 `batteryThermalRequest`=4。
-        ControlCommand("160", """{"value":"ptcon"}""", "开电池预热"),
-        ControlCommand("160", """{"value":"ptcoff"}""", "关电池预热"),
-        ControlCommand("400", """{"operation":"on"}""", "开哨兵"),
-        ControlCommand("400", """{"operation":"off"}""", "关哨兵"),
-        ControlCommand("193", """{"value":"start"}""", "开始充电"),
-        ControlCommand("193", """{"value":"finish"}""", "停止充电"),
-        ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪", momentary = true),
+        ControlCommand("160", """{"value":"ptcon"}""", "开电池预热", key = CommandKey.Static.BATTERY_PREHEAT_ON),
+        ControlCommand("160", """{"value":"ptcoff"}""", "关电池预热", key = CommandKey.Static.BATTERY_PREHEAT_OFF),
+        ControlCommand("400", """{"operation":"on"}""", "开哨兵", key = CommandKey.Static.SENTRY_ON),
+        ControlCommand("400", """{"operation":"off"}""", "关哨兵", key = CommandKey.Static.SENTRY_OFF),
+        ControlCommand("193", """{"value":"start"}""", "开始充电", key = CommandKey.Static.CHARGE_START),
+        ControlCommand("193", """{"value":"finish"}""", "停止充电", key = CommandKey.Static.CHARGE_STOP),
+        ControlCommand("192", """{"operation":"unlock"}""", "解锁充电枪", momentary = true, key = CommandKey.Static.CHARGE_GUN_UNLOCK),
     )
 
     /** 首页卡片每次重组都会查表；线性扫描 25 条指令没有必要，改成一次构建的索引。 */
     private val BY_LABEL: Map<String, ControlCommand> = ALL.associateBy { it.label }
 
     fun byLabel(label: String): ControlCommand? = BY_LABEL[label]
+
+    private val BY_KEY: Map<CommandKey.Static, ControlCommand> =
+        ALL.mapNotNull { command -> (command.key as? CommandKey.Static)?.let { it to command } }.toMap()
+
+    /**
+     * 代码里已经知道是哪条指令时用这个，不要写 `byLabel("上锁")`：
+     * 枚举项写错直接编译失败；字符串写错只会得到 null，按钮悄悄变成不可用。
+     *
+     * 只用来解析持久化数据、小组件/磁贴 Intent 里的字符串时才走 [byLabel] / [resolve]。
+     */
+    operator fun get(key: CommandKey.Static): ControlCommand = BY_KEY.getValue(key)
 
     /**
      * 解析队列里持久化的指令名。
@@ -109,7 +125,7 @@ object ControlCommands {
         val state = """{"operate":"$operate","temperature":"${spec.temperatureC}",""" +
             """"windlevel":"${spec.fanLevel}","mode":"$mode","circle":"$circle",""" +
             """"wshld":"$wshld","position":"all"}"""
-        return ControlCommand("170", state, climateLabel(spec))
+        return ControlCommand("170", state, climateLabel(spec), key = CommandKey.Climate(spec))
     }
 
     /** 精确设定空调的便捷重载；参数非法时抛 [IllegalArgumentException]，调用方应先在 UI 侧夹取。 */

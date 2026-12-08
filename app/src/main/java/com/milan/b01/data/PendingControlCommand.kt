@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.milan.b01.protocol.CommandKey
 
 /**
  * 指令状态机：只允许 待执行 → 执行中 → 终态，终态不再回到 PENDING。
@@ -102,6 +103,18 @@ data class PendingControlCommand(
     @ColumnInfo(defaultValue = "0")
     val expiresAtMs: Long,
 )
+
+/**
+ * 这一行的指令身份：`commandType` 是 wire 编码，只在这一处解析一次。
+ *
+ * 为什么是扩展属性而不是 entity 字段：加字段就动 Room schema，得为「升级后队列里
+ * 已经躺着的老行」写迁移和回填；回填漏一条，那行就会被 Worker 判成“未知指令”直接失败。
+ * 而 [CommandKey.wireLabel] 与 [CommandKey.parse] 已经是可逆编码（有往返测试），
+ * 换一个新列只是换编码，换不来任何确定性，只多一次不可逆的数据动作。
+ *
+ * 扩展属性 Room 完全看不见，schema、既有行、迁移全部零变化。
+ */
+val PendingControlCommand.key: CommandKey get() = CommandKey.parse(commandType)
 
 private const val UNRESOLVED_ACTIVE =
     "status IN ('UNCERTAIN','SENT_UNCONFIRMED') " +

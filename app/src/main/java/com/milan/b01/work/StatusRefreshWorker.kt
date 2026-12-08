@@ -15,6 +15,7 @@ import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.data.SettingsRepository
 import com.milan.b01.domain.VehicleStatusResult
 import com.milan.b01.util.ignoreFailure
+import com.milan.b01.widget.SurfaceRefresher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,11 @@ class StatusRefreshWorker(
             is VehicleStatusResult.Failed -> result.message
         }
         // 失败不自动重试超过两次：手机长期离线时，重试只会更耗电，下拉刷新与下次周期会补上。
+        // 先把桌面画一遍再返回：镜像写入 → commit → 总线 → 协调器 150ms 防抖 → Glance
+        // 这条链路是进程内异步的，`doWork` 一返回进程随时可被回收，那一帧就丢了——
+        // 表现是“镜像已经新了，桌面还停在上一次车况，要等下一次推送才恢复”。
+        // 在 Worker 生命周期里补一帧，后台刷新就一定落到桌面上。
+        ignoreFailure { SurfaceRefresher.refreshAll(applicationContext) }
         return if (failure != null && runAttemptCount < 2) Result.retry() else Result.success()
     }
 

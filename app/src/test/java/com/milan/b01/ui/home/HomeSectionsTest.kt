@@ -58,7 +58,7 @@ class HomeSectionsTest {
             Box(Modifier.requiredWidth(320.dp)) {
                 HomeSections(
                     status = status,
-                    running = null,
+                    gate = ControlGate.Open,
                     wide = false,
                     onControl = {},
                 )

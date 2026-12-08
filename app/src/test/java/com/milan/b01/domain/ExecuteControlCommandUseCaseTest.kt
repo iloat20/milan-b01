@@ -65,6 +65,7 @@ class ExecuteControlCommandUseCaseTest {
     private var nextError: Exception? = null
     private var senderStarted: CompletableDeferred<Unit>? = null
     private var senderGate: CompletableDeferred<Unit>? = null
+    private var senderCalls = 0
 
     private object MemoryCipher : StringCipher {
         override fun encrypt(plain: String): String = "memory:$plain"
@@ -72,23 +73,29 @@ class ExecuteControlCommandUseCaseTest {
     }
 
     @Before
-    fun setUp() = runBlocking {
-        database = Room.inMemoryDatabaseBuilder(context, MilanDatabase::class.java)
-            .allowMainThreadQueries()
-            .build()
-        queue = ControlQueue(context, database)
-        queue.clear()
-        session = SessionRepository(context, MemoryCipher)
-        session.clear()
-        capabilities = VehicleCapabilityStore(context)
-        capabilities.clear()
-        admissionQueue = SerialQueue("test-admission")
-        useCase = buildUseCase(admissionQueue)
-        // peek() 需要一份已写入的车况；否则镜像整体为 null，验证不了待确认标记。
-        StatusCache(context).write(telemetry(), "我的 B01")
+    fun setUp() {
+        runBlocking {
+            senderCalls = 0
+            database = Room.inMemoryDatabaseBuilder(context, MilanDatabase::class.java)
+                .allowMainThreadQueries()
+                .build()
+            queue = ControlQueue(context, database)
+            queue.clear()
+            session = SessionRepository(context, MemoryCipher)
+            session.clear()
+            capabilities = VehicleCapabilityStore(context)
+            capabilities.clear()
+            admissionQueue = SerialQueue("test-admission")
+            useCase = buildUseCase(admissionQueue)
+            // peek() 需要一份已写入的车况；否则镜像整体为 null，验证不了待确认标记。
+            StatusCache(context).write(telemetry(), "我的 B01")
+        }
     }
 
-    private fun buildUseCase(admissionQueue: SerialQueue): ExecuteControlCommandUseCase =
+    private fun buildUseCase(
+        admissionQueue: SerialQueue,
+        sendQueue: SerialQueue = SerialQueue("control-send"),
+    ): ExecuteControlCommandUseCase =
         ExecuteControlCommandUseCase(
             mirror = StatusMirrorControlMirror(context),
             session = session,
@@ -96,6 +103,7 @@ class ExecuteControlCommandUseCaseTest {
             opPassword = OpPasswordStore(context, MemoryCipher),
             queue = queue,
             admissionQueue = admissionQueue,
+            sendQueue = sendQueue,
             backgroundTasks = object : BackgroundTasks {
                 override fun enqueueControl(pendingId: Long, label: String) = Unit
                 override fun cancelAllControl() = Unit
@@ -105,6 +113,7 @@ class ExecuteControlCommandUseCaseTest {
                 override fun applyStatusSchedule() = Unit
             },
             sender = ControlSender { _, _, _, _ ->
+                senderCalls++
                 senderStarted?.complete(Unit)
                 senderGate?.await()
                 nextError?.let { throw it }
@@ -400,15 +409,18 @@ class ExecuteControlCommandUseCaseTest {
         val job = launch(Dispatchers.Default) {
             gatedUseCase.executeInline(VEHICLE, LOCK, "password")
         }
-        withTimeout(15_000) { gated.admitted.await() }
+        // 全量门禁在 Windows 上会和 Robolectric 的类加载/DB 初始化抢 CPU；15s 仍偶发超时一次。
+        // 这里只证明“取消前 admission 已经跑完”，放宽等待不改变被测语义。
+        withTimeout(30_000) { gated.admitted.await() }
         // 不能 cancelAndJoin：admission 段是 NonCancellable，取消要等它跑完。
         job.cancel()
         gated.releaseGate()
         job.join()
 
-        // 全量门禁在 Windows 上会和 Robolectric 的类加载/DB 初始化抢 CPU；5s 曾偶发超时，
-        // 这里只验证最终状态，给等待留出更宽的余量，不改变被测语义。
-        withTimeout(15_000) {
+        // 这里断言的是“最终一定转 UNCERTAIN”，不是“多快转”。
+        // Windows 上跑全量时，Robolectric 类加载 + Room 初始化会把 CPU 抢满，15s 已经实测超时过；
+        // 条件满足就会立刻退出，正常路径仍是毫秒级，只有机器被压死时才用得上这段余量。
+        withTimeout(60_000) {
             while (queue.all().none { it.status == ControlQueueStatus.UNCERTAIN }) delay(20)
         }
         val row = queue.all().single()
@@ -420,6 +432,57 @@ class ExecuteControlCommandUseCaseTest {
         // UNCERTAIN 仍会在 15 分钟裁决窗内算“活动”，这是有意的防重发；
         // 这里只确认没有永久 RUNNING（那才是会一直挡到进程重启的状态）。
         assertTrue(queue.all().none { it.status == ControlQueueStatus.RUNNING })
+    }
+
+    @Test
+    fun `cancelling while waiting for send queue does not resend`() = runBlocking {
+        session.save("13800000000", oldAuth(), gatewayAuth())
+        session.selectVehicle(VEHICLE.vin, VEHICLE.carType, "我的 B01")
+        useCase.rememberPassword("1234")
+        StatusMirror.clear(context)
+        StatusCache(context).write(telemetry(), "我的 B01")
+        nextReceipt = ControlReceipt.Confirmed("msg-1", "已完成", ConfirmationSource.GATEWAY)
+
+        val gatedSend = GatedSendQueue()
+        val gatedUseCase = buildUseCase(admissionQueue, gatedSend)
+        val job = launch(Dispatchers.Default) {
+            gatedUseCase.executeInline(VEHICLE, LOCK, "password")
+        }
+        withTimeout(15_000) { gatedSend.blockStarted.await() }
+
+        // 调用方在发送队列窗口被取消；worker 属于队列独立作用域，随后才放行任务体。
+        job.cancel()
+        gatedSend.releaseGate()
+        job.join()
+
+        withTimeout(15_000) {
+            while (senderCalls == 0) delay(20)
+        }
+        delay(100)
+
+        // 既有设计（本次只钉契约、不改行为）：调用方取消时任务体还在发送队列独立 worker
+        // 作用域里，放行后已 claim 的指令仍会完成一次 HTTP；迟到的 Confirmed 回执把中间
+        // 临时落下的 UNCERTAIN 纠正成 SUCCEEDED，账本按同一 pendingId 只留一条记录。
+        assertEquals("取消后 worker 仍把已 claim 指令发出一次", 1, senderCalls)
+        val row = queue.all().single()
+        assertEquals(ControlQueueStatus.SUCCEEDED, row.status)
+        val events = database.controlEvents().since(VEHICLE.vin, 0L)
+        assertEquals(1, events.size)
+        assertEquals(ControlEventOutcome.CONFIRMED, events.single().outcome)
+    }
+
+    /** 在发送任务体进入 `sendBody` 前停住，供取消用例注入确定性窗口。 */
+    private class GatedSendQueue : SerialQueue("test-send") {
+        val blockStarted = CompletableDeferred<Unit>()
+        private val release = CompletableDeferred<Unit>()
+
+        override suspend fun <T> run(block: suspend () -> T): T = super.run {
+            blockStarted.complete(Unit)
+            release.await()
+            block()
+        }
+
+        fun releaseGate() = release.complete(Unit)
     }
 
     /** 在 admission 任务体完成后、`run` 返回前停住，供取消用例注入确定性窗口。 */

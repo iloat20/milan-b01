@@ -11,8 +11,11 @@ import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState
 import com.milan.b01.protocol.ControlCommand
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.QuickAction
+import com.milan.b01.ui.control.ControlWaitCopy
+import com.milan.b01.ui.control.ControlWaitTier
 import com.milan.b01.ui.icons.MilanIconKind
 
 /**
@@ -43,10 +46,10 @@ private fun GridConfigurationScope.quickColumns() {
 @Composable
 internal fun QuickControls(
     status: VehicleStatus,
-    running: String?,
+    gate: ControlGate,
     /** 待裁决的指令：它的结果还不知道，四个按钮都要禁用（再点一次可能下发两遍）。 */
     uncertain: String? = null,
-    /** 已发出、待车辆确认的指令：同样禁用，并把对应那一格的文案改成"待确认"。 */
+    /** 已发出、待车辆确认的指令：同样禁用，并把对应那一格的文案改成共享短词"未确认"。 */
     verification: VerificationState? = null,
     /** 还有几条待确认指令没有展示在主卡上：保持禁用，避免“只看到一条结案就重发”。 */
     verificationExtraCount: Int = 0,
@@ -54,28 +57,31 @@ internal fun QuickControls(
 ) {
     val locked = status.locked
     val lockCommand = when (locked) {
-        true -> ControlCommands.byLabel("解锁")
-        false -> ControlCommands.byLabel("上锁")
+        true -> ControlCommands[CommandKey.Static.UNLOCK]
+        false -> ControlCommands[CommandKey.Static.LOCK]
         null -> null
     }
     val acIsOn = acOn(status)
     val acCommand = when (acIsOn) {
-        true -> ControlCommands.byLabel("关空调")
-        false -> ControlCommands.byLabel("开空调")
+        true -> ControlCommands[CommandKey.Static.AC_OFF]
+        false -> ControlCommands[CommandKey.Static.AC_ON]
         null -> null
     }
     val trunkOpen = StatusMapper.trunkOpen(status.signals)
     val trunkCommand = trunkOpen?.let { open ->
-        ControlCommands.byLabel(if (open) "关后备箱" else "开后备箱")
+        ControlCommands[if (open) CommandKey.Static.TRUNK_CLOSE else CommandKey.Static.TRUNK_OPEN]
     }
-    val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
+    val findCarCommand: ControlCommand = ControlCommands[CommandKey.Static.HONK]
     val awaiting = verification?.takeIf { it.phase == VerificationPhase.WAITING }
     // 只有一个开关：四个动作共用一个"现在能不能点"的判定，避免出现"锁灰了但充电还能点"。
-    val actionsEnabled = running == null && uncertain == null && awaiting == null &&
+    val actionsEnabled = gate.isOpen && uncertain == null && awaiting == null &&
         verificationExtraCount == 0
-    // 只把"待确认"写回真正对应的那一格；其它格保持原来的状态说明。
+    // 只把"未确认"写回真正对应的那一格；其它格保持原来的状态说明。
+    // 用词走共享词表，与小组件/磁贴同一口径。身份比对走 CommandKey，避免文案改字后对不上。
     fun hintFor(command: ControlCommand?, fallback: String): String =
-        if (awaiting?.label != null && awaiting.label == command?.label) "待确认" else fallback
+        if (awaiting != null && command != null && CommandKey.parse(awaiting.label) == command.key) {
+            ControlWaitCopy.short(ControlWaitTier.UNCONFIRMED)
+        } else fallback
 
     Grid(
         config = { quickColumns() },
@@ -98,7 +104,7 @@ internal fun QuickControls(
                     null -> "锁止未知"
                 },
             ),
-            busy = lockCommand != null && running == lockCommand.label,
+            busy = gate.busyWith(lockCommand),
             enabled = lockCommand != null && actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
             onClick = { lockCommand?.let(onControl) },
@@ -114,7 +120,7 @@ internal fun QuickControls(
                     null -> "状态未同步"
                 },
             ),
-            busy = acCommand != null && running == acCommand.label,
+            busy = gate.busyWith(acCommand),
             enabled = acCommand != null && actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
             onClick = { acCommand?.let(onControl) },
@@ -130,7 +136,7 @@ internal fun QuickControls(
                     null -> "状态未同步"
                 },
             ),
-            busy = trunkCommand != null && running == trunkCommand.label,
+            busy = gate.busyWith(trunkCommand),
             enabled = trunkCommand != null && actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
             onClick = { trunkCommand?.let(onControl) },
@@ -139,10 +145,10 @@ internal fun QuickControls(
             kind = MilanIconKind.Horn,
             label = "寻车",
             hint = hintFor(findCarCommand, "鸣笛"),
-            busy = findCarCommand != null && running == findCarCommand.label,
-            enabled = findCarCommand != null && actionsEnabled,
+            busy = gate.busyWith(findCarCommand),
+            enabled = actionsEnabled,
             modifier = Modifier.fillMaxWidth(),
-            onClick = { findCarCommand?.let(onControl) },
+            onClick = { onControl(findCarCommand) },
         )
     }
 }

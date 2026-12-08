@@ -13,6 +13,7 @@ import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlOutcome
 import com.milan.b01.domain.SurfacePushThrottle
 import com.milan.b01.domain.VehicleStatusResult
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
@@ -232,7 +233,7 @@ class HomeViewModel(
             return
         }
         // 读密码是挂起操作：同步占位挡住第二次点击，避免两条协程各弹一次密码框、后一条覆盖前一条。
-        _state.update { it.copy(startingCommand = command.label) }
+        _state.update { it.copy(startingCommand = command.key) }
         val epoch = sessionEpoch
         viewModelScope.launch {
             try {
@@ -264,7 +265,7 @@ class HomeViewModel(
         val command = _state.value.pendingCommand ?: return
         val clean = password.trim()
         if (clean.isBlank()) return
-        _state.update { it.copy(pendingCommand = null, startingCommand = command.label) }
+        _state.update { it.copy(pendingCommand = null, startingCommand = command.key) }
         val epoch = sessionEpoch
         viewModelScope.launch {
             try {
@@ -291,8 +292,9 @@ class HomeViewModel(
         val baseline = _state.value.status
         _state.update {
             it.copy(
-                runningCommand = command.label,
+                runningCommand = command.key,
                 startingCommand = null,
+                pendingAtMs = System.currentTimeMillis(),
                 controlMessage = null,
                 controlFailed = false,
                 status = it.status?.let { current -> StatusOptimism.applyTo(current, command.label) },
@@ -394,6 +396,9 @@ class HomeViewModel(
                     verificationExtraCount = snapshot.verificationExtraCount,
                     controlMessage = snapshot.controlMessage,
                     controlFailed = snapshot.controlFailed,
+                    runningCommand = snapshot.pendingLabel?.let(CommandKey::parse),
+                    queuedCommand = snapshot.queuedLabel,
+                    pendingAtMs = snapshot.pendingAtMs,
                 )
             }
         }

@@ -2,6 +2,7 @@ package com.milan.b01.domain
 
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
+import com.milan.b01.data.PendingControlCommand
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusSnapshot
 import com.milan.b01.data.UnconfirmedReason
@@ -48,6 +49,14 @@ class ReconcileControlPhasesUseCase(
             val staleId = snapshot?.activeControlId ?: 0L
             if (snapshot?.hasTransientPhase() == true || staleId > 0L) {
                 mirror.clearTransient(vin, "no-active-row")
+                // 孤儿待确认：clearTransient 不动 verification 槽，而 Adjudicate 只按 DB 行裁决，
+                // 行没了就永远不会结案它；留着它，mirrorBlockReason 会拒绝所有新指令，
+                // 最长卡满 VERIFICATION_TTL_MS（30 分钟）。只有确认没有任何行还在等裁决才清。
+                if (snapshot?.verification?.phase == VerificationPhase.WAITING &&
+                    queue.awaitingAdjudicationCount(vin) == 0
+                ) {
+                    mirror.clearVerification(null, vin)
+                }
                 return ReconcileResult.CLEARED
             }
             return ReconcileResult.NONE
@@ -57,8 +66,17 @@ class ReconcileControlPhasesUseCase(
             // SQLite 整表清空后自增 id 可能回落；旧的大 id 不能把当前这条新行挡在 canWrite 外。
             mirror.clearTransient(vin, "stale-active-id")
         }
-        if (snapshot?.activeControlId == active.id) return ReconcileResult.NONE
+        // P1：不能仅凭 activeId 相等就短路。同 id 但镜像相位落后于 DB 状态（进程在 DB 提交与
+        // 镜像写入之间被杀）时，必须按 DB 行状态重建；槽位缺失、标签不符、相位错档都算不一致。
+        if (snapshot != null &&
+            snapshot.activeControlId == active.id &&
+            phaseConsistent(snapshot, active)
+        ) {
+            return ReconcileResult.NONE
+        }
 
+        // 重建时 effect 的 TTL 锚点用行内真实下发时刻；老行缺失时退回入队时刻。
+        val anchorMs = active.startedAtMs ?: active.createdAt
         when (active.status) {
             ControlQueueStatus.PENDING -> mirror.queue(
                 label = active.commandType,
@@ -67,7 +85,12 @@ class ReconcileControlPhasesUseCase(
                 pendingId = active.id,
             )
 
-            ControlQueueStatus.RUNNING -> mirror.begin(active.commandType, vin, active.id)
+            ControlQueueStatus.RUNNING -> mirror.begin(
+                label = active.commandType,
+                vin = vin,
+                pendingId = active.id,
+                issuedAtMs = anchorMs,
+            )
 
             ControlQueueStatus.UNCERTAIN -> mirror.markUncertain(active.commandType, vin, active.id)
 
@@ -76,6 +99,7 @@ class ReconcileControlPhasesUseCase(
                 reason = UnconfirmedReason.NO_CONFIRMATION,
                 vin = vin,
                 pendingId = active.id,
+                issuedAtMs = anchorMs,
             )
 
             else -> return ReconcileResult.NONE
@@ -93,6 +117,24 @@ enum class ReconcileResult {
 
     /** DB 有活动行，按它重建了镜像相位。 */
     REBUILT,
+}
+
+/**
+ * 镜像相位是否与 DB 活动行同阶段。映射：PENDING→queued、RUNNING→pending、
+ * UNCERTAIN→uncertain、SENT_UNCONFIRMED→verification WAITING。槽位缺失或标签
+ * 不符都返回 false（交回 [ReconcileControlPhasesUseCase] 重建）。
+ */
+private fun phaseConsistent(snapshot: StatusSnapshot, active: PendingControlCommand): Boolean {
+    val label = active.commandType
+    return when (active.status) {
+        ControlQueueStatus.PENDING -> snapshot.queuedLabel == label
+        ControlQueueStatus.RUNNING -> snapshot.pendingLabel == label
+        ControlQueueStatus.UNCERTAIN -> snapshot.uncertainLabel == label
+        ControlQueueStatus.SENT_UNCONFIRMED -> snapshot.verification?.let {
+            it.phase == VerificationPhase.WAITING && it.label == label
+        } == true
+        else -> true
+    }
 }
 
 /** 只有“还没结案”的相位算 transient；终态卡片是用户还要看到的结果。 */

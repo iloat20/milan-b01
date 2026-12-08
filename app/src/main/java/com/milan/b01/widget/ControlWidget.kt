@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
@@ -46,6 +47,7 @@ import com.milan.b01.data.ChargeState
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.StatusSnapshot
 import com.milan.b01.data.VerificationPhase
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.control.ControlFeedback
 import com.milan.b01.ui.control.ControlFeedbackCopy
@@ -111,7 +113,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         }
         // 与首页快捷行同四个动作：锁 / 空调 / 后备箱 / 寻车（不再塞充电/哨兵）。
         val trunkCommand = ControlWidgetCopy.trunkCommandLabel(trunkOpen)
-        val findCarCommand = ControlCommands.byLabel("鸣笛寻车")
+        val findCarCommand = ControlCommands[CommandKey.Static.HONK]
         // 有指令在途（排队/执行/待裁决）时整排按钮都不可点：
         // 以前只判了 uncertain，导致"已排队/执行中"期间界面看着能点，点了才被 enqueue 拒掉，
         // 用户以为是自己没点上（与首页四宫格 actionsEnabled 的判定保持一致）。
@@ -135,6 +137,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
             locked = locked,
             error = snapshot?.error,
             feedback = feedback,
+            startedAtMs = snapshot?.pendingAtMs ?: 0L,
         )
         val statusTone = statusColor(
             active = (pending ?: queued ?: uncertain ?: verification?.label) != null ||
@@ -173,13 +176,13 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             snapshot?.rangeKm?.toString() ?: "--",
-                            style = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = Primary),
+                            style = TextStyle(fontSize = scaledSp(30f), fontWeight = FontWeight.Bold, color = Primary),
                             maxLines = 1,
                         )
                         Spacer(GlanceModifier.width(3.dp))
                         Text(
                             "km",
-                            style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Dim),
+                            style = TextStyle(fontSize = scaledSp(14f), fontWeight = FontWeight.Medium, color = Dim),
                             modifier = GlanceModifier.padding(top = 8.dp),
                         )
                     }
@@ -188,7 +191,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                         if (freshness != null) {
                             Text(
                                 freshness,
-                                style = TextStyle(fontSize = 9.sp, color = Dim),
+                                style = TextStyle(fontSize = scaledSp(9f), color = Dim),
                                 maxLines = 1,
                             )
                         }
@@ -205,7 +208,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                             Text(
                                 status,
                                 style = TextStyle(
-                                    fontSize = 11.sp,
+                                    fontSize = scaledSp(11f),
                                     fontWeight = FontWeight.Medium,
                                     color = statusTone,
                                 ),
@@ -216,7 +219,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                             Spacer(GlanceModifier.height(2.dp))
                             Text(
                                 detail,
-                                style = TextStyle(fontSize = 10.sp, color = Dim),
+                                style = TextStyle(fontSize = scaledSp(10f), color = Dim),
                                 maxLines = 1,
                             )
                         }
@@ -270,14 +273,27 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 Spacer(GlanceModifier.defaultWeight())
                 ActionTile(
                     kind = WidgetIcons.findCar,
-                    command = findCarCommand?.label,
+                    command = findCarCommand.label,
                     label = "寻车",
-                    enabled = actionsEnabled && findCarCommand != null,
+                    enabled = actionsEnabled,
                     // 鸣笛是瞬动作，没有“开着”这回事，永远不点亮。
                     active = false,
                 )
             }
         }
+    }
+
+    /**
+     * 4×2 是固定高度：系统字号放大后 30sp 会把顶部续航和底部动作名直接裁掉。
+     *
+     * 这里按 `fontScale` 反算，让物理字号保持在 1.0 基准；系统字号小于 1 时不反向放大。
+     * 这是固定高度小组件的止损方案，代价是不尊重大字号用户；真正支持大字号需要
+     * `SizeMode.Responsive` + 4×3 组合，等真机三档截图确认后再做。
+     */
+    @Composable
+    private fun scaledSp(base: Float): TextUnit {
+        val fontScale = LocalContext.current.resources.configuration.fontScale
+        return widgetFontSize(base, fontScale).sp
     }
 
     /**
@@ -363,13 +379,20 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
                 maxLines = 1,
                 style = TextStyle(
                     color = tint,
-                    fontSize = 9.sp,
+                    fontSize = scaledSp(9f),
                     fontWeight = FontWeight.Medium,
                 ),
             )
         }
     }
 }
+
+/**
+ * 固定高度小组件的字号反算：fontScale > 1 时缩小 sp，让物理字号保持 1.0 基准；
+ * fontScale < 1 时不反向放大，保留用户主动缩小字号的意图。
+ */
+internal fun widgetFontSize(base: Float, fontScale: Float): Float =
+    base / fontScale.coerceAtLeast(1f)
 
 internal object ControlWidgetCopy {
 
@@ -421,7 +444,7 @@ internal object ControlWidgetCopy {
         return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
     }
 
-    /** 状态行只有一行位置：先答“正在执行”，再答“车现在怎么样”，长文案只到冒号前。 */
+    /** 状态行只有一行位置：先答“等待分级词”，再答“车现在怎么样”，长文案只到冒号前。 */
     fun statusText(
         pending: String? = null,
         queued: String? = null,
@@ -435,9 +458,12 @@ internal object ControlWidgetCopy {
         error: String? = null,
         /** 统一出口算好的相位；为空时由下面几个旧参数回退构造，保证旧调用方不用改。 */
         feedback: ControlFeedback? = null,
+        /** 指令进入在途相位的本机时刻；只用于等待时长分级。 */
+        startedAtMs: Long = 0L,
+        nowMs: Long = System.currentTimeMillis(),
     ): String {
         val phase = feedback ?: when {
-            pending != null -> ControlFeedback(ControlFeedbackPhase.RUNNING, label = pending)
+            pending != null -> ControlFeedback(ControlFeedbackPhase.RUNNING, label = pending, startedAtMs = startedAtMs)
             queued != null -> ControlFeedback(ControlFeedbackPhase.QUEUED, label = queued)
             uncertain != null -> ControlFeedback(ControlFeedbackPhase.UNCERTAIN, label = uncertain)
             unconfirmed != null -> ControlFeedback(ControlFeedbackPhase.UNCONFIRMED, label = unconfirmed)
@@ -445,7 +471,7 @@ internal object ControlWidgetCopy {
             !message.isNullOrBlank() -> ControlFeedback(ControlFeedbackPhase.INFO, message = message)
             else -> null
         }
-        ControlFeedbackCopy.widgetStatus(phase)?.let { return it }
+        ControlFeedbackCopy.widgetStatus(phase, nowMs)?.let { return it }
         // 没有控车相位时，状态行只回答“车现在怎么样”。
         return when {
             charging -> "充电中"

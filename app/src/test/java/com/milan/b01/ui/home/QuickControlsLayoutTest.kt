@@ -68,7 +68,7 @@ class QuickControlsLayoutTest {
     private fun setContent(widthDp: Int) {
         compose.setContent {
             Box(Modifier.requiredWidth(widthDp.dp).fillMaxWidth()) {
-                QuickControls(status = status, running = null, onControl = {})
+                QuickControls(status = status, gate = ControlGate.Open, onControl = {})
             }
         }
     }

@@ -75,8 +75,8 @@ fun HomeScreen(
     // ON_PAUSE 或离开组合时执行 onPauseOrDispose，避免手写 repeatOnLifecycle/awaitCancellation。
     LifecycleResumeEffect(viewModel, dataViewModel) {
         viewModel.onIntent(HomeIntent.Start)
-        // 能耗报表只在用户点开「用车数据」时刷新（见 HomeMoreSections），
-        // 这里不再跟着每次回到前台自动打一轮接口。
+        // 能耗报表只在用户点开「用车数据」且缓存超过 15 分钟时刷新；
+        // 回到前台不再自动打一轮接口（见 HomeMoreSections / DataViewModel.Refresh）。
         onPauseOrDispose {
             viewModel.onIntent(HomeIntent.Stop)
         }
@@ -196,7 +196,7 @@ fun HomeScreen(
                                 QuickControls(
                                     status = status,
                                     // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
-                                    running = state.runningCommand ?: state.startingCommand,
+                                    gate = controlGate(state),
                                     uncertain = state.uncertainCommand,
                                     verification = state.verification,
                                     verificationExtraCount = state.verificationExtraCount,
@@ -215,7 +215,7 @@ fun HomeScreen(
                         QuickControls(
                             status = status,
                             // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
-                            running = state.runningCommand ?: state.startingCommand,
+                            gate = controlGate(state),
                             uncertain = state.uncertainCommand,
                             verification = state.verification,
                             verificationExtraCount = state.verificationExtraCount,
@@ -227,7 +227,7 @@ fun HomeScreen(
                     HomeSections(
                         status = status,
                         vehicle = state.vehicle,
-                        running = controlGate(state),
+                        gate = controlGate(state),
                         wide = wide,
                         onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
                     )
@@ -237,6 +237,7 @@ fun HomeScreen(
                 Spacer(Modifier.height(12.dp))
                 HomeMoreSections(
                     dataState = dataState,
+                    onOpenData = { dataViewModel.onIntent(DataIntent.Refresh) },
                     onRefreshData = { dataViewModel.onIntent(DataIntent.ForceRefresh) },
                 )
 

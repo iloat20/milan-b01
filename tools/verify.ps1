@@ -19,6 +19,13 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $projectRoot
 try {
+    Write-Host 'verify: docs-check（版本/ABI/链接/文档预算）' -ForegroundColor Cyan
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'docs-check.ps1')
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host 'verify: FAILED (docs-check)' -ForegroundColor Red
+        exit $LASTEXITCODE
+    }
+
     function Read-TestResults([string]$dir) {
         $files = @(Get-ChildItem $dir -Filter 'TEST-*.xml' -File -ErrorAction SilentlyContinue)
         if ($files.Count -eq 0) { throw "没有测试结果：$dir" }

@@ -333,6 +333,66 @@ class ControlPhaseMachineTest {
         assertEquals(ControlPhaseTransition(before.state), after)
     }
 
+    @Test
+    fun `settled success clears phases and keeps target effect anchored to issuedAtMs`() {
+        val before = facts(state = ControlPhaseState(running = RunningPhase("上锁", 100)))
+
+        val after = ControlPhaseMachine.reduce(
+            before,
+            ControlPhaseEvent.Settled(
+                message = null,
+                failed = false,
+                effectLabel = "上锁",
+                issuedAtMs = 900L,
+                nowMs = 5_000L,
+            ),
+        )
+
+        assertEquals(ControlPhaseState(), after.state)
+        assertEquals(EffectDirective.Set("上锁", 900L), after.effect)
+    }
+
+    @Test
+    fun `settled failure clears the matching effect`() {
+        val before = facts(
+            state = ControlPhaseState(running = RunningPhase("解锁", 100)),
+            pendingId = 7L,
+            effectLabel = "解锁",
+            effectVin = "VIN-A",
+            effectId = 7L,
+        )
+
+        val after = ControlPhaseMachine.reduce(
+            before,
+            ControlPhaseEvent.Settled(
+                message = "下发失败",
+                failed = true,
+                effectLabel = null,
+                issuedAtMs = 900L,
+                nowMs = 5_000L,
+            ),
+        )
+
+        assertEquals(ControlPhaseState(message = "下发失败", failed = true), after.state)
+        assertEquals(EffectDirective.Clear, after.effect)
+    }
+
+    @Test
+    fun `settled stale id cannot clear the fresh command`() {
+        val before = facts(
+            state = ControlPhaseState(queued = QueuedPhase("上锁", 100, 1_000)),
+            activeId = 22L,
+            pendingId = 11L,
+        )
+
+        val after = ControlPhaseMachine.reduce(
+            before,
+            ControlPhaseEvent.Settled(null, true, null, 900L, 5_000L),
+        )
+
+        assertEquals(ControlPhaseTransition(before.state), after)
+    }
+
     private fun facts(
         state: ControlPhaseState = ControlPhaseState(),
         vin: String = "VIN-A",

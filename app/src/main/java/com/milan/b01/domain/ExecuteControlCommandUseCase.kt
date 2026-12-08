@@ -1,7 +1,9 @@
 package com.milan.b01.domain
 
+import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventStore
+import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
@@ -21,6 +23,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 入队结果：小组件/磁贴只需要知道"接没接受"，不需要等回执。
@@ -169,6 +172,7 @@ class ExecuteControlCommandUseCase(
                 preState = preState,
                 sessionEpoch = stored?.sessionEpoch,
             )
+            ControlTimelineBus.mark(pendingId, command.label, ControlStage.SUBMIT)
             // 只标"已排队"：Worker 被系统调度起来之前，说"执行中"是骗人的。
             // 镜像只是展示层：写失败不能阻断 ControlWork 入队，否则会留下一条永远没人执行的 PENDING 行。
             ignoreFailure {
@@ -270,12 +274,14 @@ class ExecuteControlCommandUseCase(
                         preState = preState,
                         sessionEpoch = sessionFence?.epoch,
                     )
+                    ControlTimelineBus.mark(pendingId, command.label, ControlStage.SUBMIT)
                     // 事件账本按“真正开始下发”的墙钟入窗；否则今天才结案的旧指令会被算成最近一次。
                     issuedAtMs = System.currentTimeMillis()
                     if (!queue.markRunning(pendingId)) {
                         earlyOutcome = ControlOutcome.Ignored("这条指令已经被另一个入口接管")
                         return@run
                     }
+                    ControlTimelineBus.mark(pendingId, command.label, ControlStage.CLAIM, issuedAtMs)
                 }
             }
         } catch (e: CancellationException) {
@@ -354,6 +360,7 @@ class ExecuteControlCommandUseCase(
         if (!queue.markRunning(pendingId, issuedAtMs, row.preState)) {
             return ControlOutcome.Ignored("已被另一入口接管")
         }
+        ControlTimelineBus.mark(pendingId, command.label, ControlStage.CLAIM, issuedAtMs)
         return sendClaimed(
             pendingId = pendingId,
             vehicle = vehicle,
@@ -401,16 +408,21 @@ class ExecuteControlCommandUseCase(
     ): ControlOutcome {
         // 只有发送段串行：准入已经在 executeInline/enqueue 里完成，弱网时下一条点击
         // 仍能立刻拿到“已排队”反馈，不会被这条 HTTP 挡在闸门外。
-        var entered = false
+        //
+        // `entered` 在 SerialQueue 的 IO worker 上写、在调用方协程里读。取消路径不经过
+        // CompletableDeferred 的完成边，没有 happens-before，普通 var 可能读到过期的 false，
+        // 于是“已经进入发送段”被当成“还没进入”，重复走一次 handleCancellation。
+        // 高负载下偶发的用例超时正是这个窗口；AtomicBoolean 提供跨线程可见性。
+        val entered = AtomicBoolean(false)
         return try {
             sendQueue.run {
-                entered = true
+                entered.set(true)
                 sendBody(pendingId, vehicle, command, password, preState, fence, issuedAtMs)
             }
         } catch (e: CancellationException) {
             // 在队列里等待时被取消：这条行已经 claim 成 RUNNING，必须落 UNCERTAIN，
             // 否则会一直占着 activeCount，把后续控车挡到进程重启。
-            if (!entered) {
+            if (!entered.get()) {
                 withContext(NonCancellable) {
                     val allowed = fence?.matches(liveSession()) ?: true
                     completion.handleCancellation(
@@ -438,7 +450,8 @@ class ExecuteControlCommandUseCase(
         // UI 镜像失败不该阻断控车；真正的终态以队列行为准。begin 自己 commit，
         // 桌面由 ControlStateStore 统一通知，不在发送关键路径上等 Glance。
         try {
-            mirror.begin(command.label, vehicle.vin, pendingId)
+            mirror.begin(command.label, vehicle.vin, pendingId, issuedAtMs)
+            ControlTimelineBus.mark(pendingId, command.label, ControlStage.EFFECT)
         } catch (e: CancellationException) {
             // 取消必须继续向上抛；否则一个已经被取消的协程会继续把指令发出去。
             throw e
@@ -447,6 +460,7 @@ class ExecuteControlCommandUseCase(
         }
 
         return try {
+            ControlTimelineBus.mark(pendingId, command.label, ControlStage.SEND)
             val receipt = withContext(Dispatchers.IO) {
                 sender.send(vehicle, command, password, preState)
             }

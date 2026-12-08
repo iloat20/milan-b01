@@ -2,6 +2,7 @@ package com.milan.b01.ui.home
 
 import com.milan.b01.data.StatusOptimism
 import com.milan.b01.data.StatusSnapshot
+import com.milan.b01.protocol.CommandKey
 
 /**
  * 把进程内镜像的一帧合并进首页状态。
@@ -41,6 +42,9 @@ internal fun HomeUiState.withSurfacePhase(snapshot: StatusSnapshot?): HomeUiStat
         verificationExtraCount == snapshot.verificationExtraCount &&
         controlMessage == snapshot.controlMessage &&
         controlFailed == snapshot.controlFailed &&
+        runningCommand?.wireLabel == snapshot.pendingLabel &&
+        queuedCommand == snapshot.queuedLabel &&
+        pendingAtMs == snapshot.pendingAtMs &&
         mergedStatus == currentStatus
     ) {
         return this
@@ -51,6 +55,9 @@ internal fun HomeUiState.withSurfacePhase(snapshot: StatusSnapshot?): HomeUiStat
         verificationExtraCount = snapshot.verificationExtraCount,
         controlMessage = snapshot.controlMessage,
         controlFailed = snapshot.controlFailed,
+        runningCommand = snapshot.pendingLabel?.let(CommandKey::parse),
+        queuedCommand = snapshot.queuedLabel,
+        pendingAtMs = snapshot.pendingAtMs,
         status = mergedStatus,
     )
 }

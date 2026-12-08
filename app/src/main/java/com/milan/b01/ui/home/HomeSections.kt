@@ -22,7 +22,7 @@ import com.milan.b01.ui.icons.MilanIconKind
 internal fun HomeSections(
     status: VehicleStatus,
     vehicle: Vehicle? = null,
-    running: String?,
+    gate: ControlGate,
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
 ) {
@@ -40,7 +40,7 @@ internal fun HomeSections(
             expanded = expandedSection == "climate",
             onToggle = { toggle("climate") },
         ) {
-            ClimateCard(status = status, running = running, onControl = onControl)
+            ClimateCard(status = status, gate = gate, onControl = onControl)
         }
         HomeSectionRow(
             icon = MilanIconKind.Car,
@@ -53,7 +53,7 @@ internal fun HomeSections(
             BodySection(
                 status = status,
                 vehicle = vehicle,
-                running = running,
+                gate = gate,
                 wide = wide,
                 onControl = onControl,
             )
@@ -69,7 +69,7 @@ internal fun HomeSections(
             ChargeCard(
                 status = status,
                 vehicle = vehicle,
-                running = running,
+                gate = gate,
                 wide = wide,
                 onControl = onControl,
             )

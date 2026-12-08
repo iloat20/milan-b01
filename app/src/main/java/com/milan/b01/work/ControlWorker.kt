@@ -3,8 +3,10 @@ package com.milan.b01.work
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
+import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.Vehicle
@@ -16,6 +18,7 @@ import com.milan.b01.domain.ControlPreState
 import com.milan.b01.domain.SurfaceEvent
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.util.ignoreFailure
+import com.milan.b01.widget.SurfaceRefresher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -110,6 +113,17 @@ class ControlWorker(
     }
 
     override suspend fun doWork(): Result {
+        try {
+            return runControl()
+        } finally {
+            // 终态必须落到桌面。协调器的重画是进程内异步的（commit → 总线 → 150ms 防抖 → Glance），
+            // 这个函数一返回、Work 结束，进程随时可被回收，那一帧就丢——现象正是
+            // “点完小组件一直停在执行中/已下发，打开 App 才变”。这里在 Worker 生命周期内补一帧。
+            ignoreFailure { SurfaceRefresher.refreshAll(applicationContext) }
+        }
+    }
+
+    private suspend fun runControl(): Result {
         refreshAfterControl = false
         climateLagging = false
         sendPreState = null
@@ -279,13 +293,19 @@ class ControlWorker(
                 return@run Result.success()
             }
 
+            ControlTimelineBus.mark(pendingId, command.label, ControlStage.CLAIM, startedAtMs)
+
             try {
                 // 这里的 UI 刷新也在 try 内：它失败/被取消时行已经 RUNNING，不能让它裸奔。
                 // UI 镜像失败不能阻断下发；它只是展示层，真正的结果以队列行为准。
                 // begin 自己 commit，桌面由 ControlStateStore 统一通知。
-                ignoreFailure { app.controlMirror.begin(command.label, row.vehicleId, pendingId) }
+                ignoreFailure {
+                    app.controlMirror.begin(command.label, row.vehicleId, pendingId, issuedAtMs)
+                }
+                ControlTimelineBus.mark(pendingId, command.label, ControlStage.EFFECT)
 
                 // 发送前已经重算并随 markRunning 落库；这里不能再拿入队时的旧值。
+                ControlTimelineBus.mark(pendingId, command.label, ControlStage.SEND)
                 val receipt = app.vehicles.sendControl(
                     vin = row.vehicleId,
                     carType = stored.selectedCarType,

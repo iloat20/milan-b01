@@ -15,6 +15,7 @@ import com.milan.b01.util.AppScopes
 import com.milan.b01.util.ignoreFailure
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.VerificationPhase
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.control.controlFeedback
@@ -55,7 +56,7 @@ class AcTileService : TileService() {
             render()
             return
         }
-        val command = ControlCommands.byLabel(if (acOn) "关空调" else "开空调") ?: return
+        val command = ControlCommands[if (acOn) CommandKey.Static.AC_OFF else CommandKey.Static.AC_ON]
         // 立即给出"已排队"反馈，Worker 真正开始执行时才会变成"执行中"。
         showQueued()
         AppScopes.main.launch {

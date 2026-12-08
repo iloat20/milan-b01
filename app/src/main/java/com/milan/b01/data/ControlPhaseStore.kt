@@ -70,9 +70,15 @@ internal object ControlPhaseStore {
     }
 
     /** Worker 真正开始执行：把“已排队”升级成“执行中”，两个键不能同时存在。 */
-    fun begin(context: Context, label: String, vin: String, pendingId: Long? = null) {
+    fun begin(
+        context: Context,
+        label: String,
+        vin: String,
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) {
         val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
-        if (targetVin != vin) return begin(context, label, targetVin, pendingId)
+        if (targetVin != vin) return begin(context, label, targetVin, pendingId, issuedAtMs)
         val prefs = StatusMirrorKeys.prefs(context)
         LegacyControlKeyMigrator.migrate(prefs)
         apply(
@@ -84,6 +90,7 @@ internal object ControlPhaseStore {
                 label = label,
                 nowMs = System.currentTimeMillis(),
                 hasDisplayEffect = StatusSnapshotStore.hasDisplayEffect(label),
+                issuedAtMs = issuedAtMs,
             ),
         ) {
             ControlPhaseIdentity.markActive(this, targetVin, pendingId)
@@ -110,6 +117,48 @@ internal object ControlPhaseStore {
             event = ControlPhaseEvent.Finish(message, failed),
         ) {
             ControlPhaseIdentity.clearActive(this, targetVin)
+        }
+    }
+
+    /**
+     * 终态一次收口（W2）：在同一次镜像写入里把在途相位与 effect 一起落盘。
+     *
+     * 成功：清在途相位、保留 [effectLabel] 的目标态 effect（锚点 [issuedAtMs]，
+     * 即指令下发时刻）；失败/取消：清在途相位并撤掉属于本条的 effect。
+     * 相位与 effect 来自同一份内核迁移结果、一次 `edit {}` 提交，不会出现
+     * “相位清了、effect 还挂着”或反过来的中间帧。
+     */
+    fun settle(
+        context: Context,
+        message: String?,
+        failed: Boolean,
+        effectLabel: String?,
+        vin: String,
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) {
+        val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
+        if (targetVin != vin) return settle(context, message, failed, effectLabel, targetVin, pendingId, issuedAtMs)
+        val now = System.currentTimeMillis()
+        val prefs = StatusMirrorKeys.prefs(context)
+        LegacyControlKeyMigrator.migrate(prefs)
+        apply(
+            context = context,
+            prefs = prefs,
+            vin = targetVin,
+            pendingId = pendingId,
+            event = ControlPhaseEvent.Settled(
+                message = message,
+                failed = failed,
+                effectLabel = effectLabel,
+                issuedAtMs = issuedAtMs,
+                nowMs = now,
+            ),
+        ) {
+            ControlPhaseIdentity.clearActive(this, targetVin)
+            if (!failed && effectLabel != null) {
+                putLong(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_LAST_CONTROL_AT, targetVin), now)
+            }
         }
     }
 
@@ -179,9 +228,10 @@ internal object ControlPhaseStore {
         reason: UnconfirmedReason,
         vin: String,
         pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
     ) {
         val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
-        if (targetVin != vin) return markSentUnconfirmed(context, label, reason, targetVin, pendingId)
+        if (targetVin != vin) return markSentUnconfirmed(context, label, reason, targetVin, pendingId, issuedAtMs)
         val prefs = StatusMirrorKeys.prefs(context)
         LegacyControlKeyMigrator.migrate(prefs)
         apply(
@@ -194,6 +244,7 @@ internal object ControlPhaseStore {
                 reason = reason.name,
                 nowMs = System.currentTimeMillis(),
                 hasDisplayEffect = StatusSnapshotStore.hasDisplayEffect(label),
+                issuedAtMs = issuedAtMs,
             ),
         ) {
             ControlPhaseIdentity.markActive(this, targetVin, pendingId)
@@ -201,9 +252,15 @@ internal object ControlPhaseStore {
     }
 
     /** 控车结束后记录乐观状态；遥测滞后期内小组件/磁贴按指令语义显示。 */
-    fun noteSuccess(context: Context, label: String, vin: String, pendingId: Long? = null) {
+    fun noteSuccess(
+        context: Context,
+        label: String,
+        vin: String,
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) {
         val targetVin = StatusMirrorKeys.resolveControlVin(context, vin)
-        if (targetVin != vin) return noteSuccess(context, label, targetVin, pendingId)
+        if (targetVin != vin) return noteSuccess(context, label, targetVin, pendingId, issuedAtMs)
         val now = System.currentTimeMillis()
         val prefs = StatusMirrorKeys.prefs(context)
         apply(
@@ -211,7 +268,7 @@ internal object ControlPhaseStore {
             prefs = prefs,
             vin = targetVin,
             pendingId = pendingId,
-            event = ControlPhaseEvent.Succeed(label, now),
+            event = ControlPhaseEvent.Succeed(label, now, issuedAtMs),
         ) {
             // effect 只属于展示层。**不把 effect 应用后的控制字段写回基础快照**：
             // 否则 effect 过期后，乐观推断仍留在原始遥测里，下一次控车的
@@ -252,6 +309,14 @@ internal object ControlPhaseStore {
         } ?: 0L
     }
 
+    /** 当前 effect 绑定的队列行 id；0 表示老数据/未绑定，仲裁走兼容时间比较。 */
+    fun activeEffectBoundId(context: Context, vin: String?): Long {
+        val prefs = StatusMirrorKeys.prefs(context)
+        val effectVin = prefs.getString(StatusMirrorKeys.KEY_EFFECT_VIN, null).orEmpty()
+        if (vin != null && effectVin.isNotBlank() && effectVin != vin) return 0L
+        return prefs.getLong(StatusMirrorKeys.KEY_EFFECT_ID, 0L)
+    }
+
     /**
      * 读旧状态 → 跑内核 → 只写差异。
      *
@@ -284,5 +349,6 @@ internal object ControlPhaseStore {
         ControlPhaseEvent.ResolveUncertain -> "phase:resolve-uncertain"
         is ControlPhaseEvent.SentUnconfirmed -> "phase:sent-unconfirmed"
         is ControlPhaseEvent.Succeed -> "phase:success"
+        is ControlPhaseEvent.Settled -> "phase:settled"
     }
 }

@@ -65,10 +65,16 @@ interface AuthRepository {
 class DefaultAuthRepository(
     private val sessions: SessionRepository,
     private val security: SecurityGateway,
-    private val api: AuthApi = AuthApi(),
+    /**
+     * 协议层只在首次真正发短信/登录时才构造：冷启动组装登录仓储时不在主线程建
+     * `AuthApi`/`HttpTransport`/`OkHttpClient`。测试可注入计数的提供者验证懒建时机。
+     */
+    private val apiProvider: () -> AuthApi = { AuthApi() },
     /** 登录后车辆列表解析结果也顺手落能力缓存，系统入口第一次点击就能用上。 */
     private val capabilityStore: VehicleCapabilityStore? = null,
 ) : AuthRepository {
+
+    private val api: AuthApi by lazy { apiProvider() }
 
     override val session: Flow<StoredSession?> = sessions.session
 

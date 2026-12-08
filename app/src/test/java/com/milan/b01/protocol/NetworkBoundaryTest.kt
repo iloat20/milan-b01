@@ -1,5 +1,10 @@
 package com.milan.b01.protocol
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
@@ -81,7 +86,7 @@ class NetworkBoundaryTest {
     }
 
     @Test
-    fun `a 3xx is returned as-is and the custom auth header is not forwarded`() {
+    fun `a 3xx is returned as-is and the custom auth header is not forwarded`() = runBlocking {
         val server = MockWebServer()
         server.start()
         server.enqueue(
@@ -107,7 +112,7 @@ class NetworkBoundaryTest {
     }
 
     @Test
-    fun `oversized response body is rejected`() {
+    fun `oversized response body is rejected`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("x".repeat(2 * 1024 * 1024 + 1)))
         server.start()
@@ -124,7 +129,7 @@ class NetworkBoundaryTest {
     }
 
     @Test
-    fun `inflight registry is empty after a completed call`() {
+    fun `inflight registry is empty after a completed call`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("""{"result":"0"}"""))
         server.start()
@@ -152,9 +157,11 @@ class NetworkBoundaryTest {
             val worker = Thread {
                 error.set(
                     runCatching {
-                        HttpTransport(OkHttpClient()).execute(
-                            Request.Builder().url(server.url("/slow")).build(),
-                        )
+                        runBlocking {
+                            HttpTransport(OkHttpClient()).execute(
+                                Request.Builder().url(server.url("/slow")).build(),
+                            )
+                        }
                     }.exceptionOrNull(),
                 )
             }
@@ -170,6 +177,37 @@ class NetworkBoundaryTest {
             MilanInflight.cancelAll()
             worker.join(5_000)
             assertTrue("应被取消，实际：${error.get()}", error.get() is IOException)
+        } finally {
+            MilanInflight.cancelAll()
+            server.shutdown()
+        }
+    }
+
+    /** 协程取消必须立刻断开 socket，而不是等 OkHttp 的读超时（以前 40 秒）。 */
+    @Test
+    fun `coroutine cancellation cancels the in-flight call`() = runBlocking {
+        val server = MockWebServer()
+        server.start()
+        server.enqueue(
+            MockResponse()
+                .setBody("""{"result":"0"}""")
+                .setBodyDelay(10, TimeUnit.SECONDS),
+        )
+        try {
+            val job = launch(Dispatchers.IO) {
+                HttpTransport(OkHttpClient()).execute(
+                    Request.Builder().url(server.url("/cancel")).build(),
+                )
+            }
+            // 等请求真正到服务端、响应头已回、body 还在延迟读取，再取消。
+            server.takeRequest(2, TimeUnit.SECONDS)
+            delay(100)
+            assertEquals(1, MilanInflight.activeCount())
+            val startedAt = System.nanoTime()
+            job.cancelAndJoin()
+            val elapsedMs = (System.nanoTime() - startedAt) / 1_000_000
+            assertTrue("取消耗时应小于 500ms，实际 ${elapsedMs}ms", elapsedMs < 500)
+            assertEquals(0, MilanInflight.activeCount())
         } finally {
             MilanInflight.cancelAll()
             server.shutdown()

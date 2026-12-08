@@ -74,35 +74,31 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
     MilanCard(padding = HomeDensity.card) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        soc?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayLarge.copy(fontSize = MilanTextSize.Display),
-                        color = MilanText,
-                    )
-                    Text(
-                        "%",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MilanSecondary,
-                        modifier = Modifier.padding(bottom = 5.dp, start = 2.dp),
-                    )
-                }
+                MetricBaseline(
+                    value = soc?.let { "${it.toInt()}" } ?: "--",
+                    // 覆盖了 displayLarge 的字号（54→40），行高必须跟着收到 46，
+                    // 否则行盒比字形高出 14sp，下面的“电量”会被顶开。
+                    valueStyle = MaterialTheme.typography.displayLarge.copy(
+                        fontSize = MilanTextSize.Display,
+                        lineHeight = 46.sp,
+                    ),
+                    unit = "%",
+                    unitStyle = MaterialTheme.typography.titleSmall,
+                )
                 Text("电量", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        status.rangeKm?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.MetricLarge),
-                        color = MilanText,
-                    )
-                    Text(
-                        "km",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MilanSecondary,
-                        modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
-                    )
-                }
+                MetricBaseline(
+                    value = status.rangeKm?.let { "${it.toInt()}" } ?: "--",
+                    // 续航是次级数字：沿用 Light，比 40sp 的电量轻一档，主次才分得开；
+                    // 但行高要跟着字号从 48 收到 40。
+                    valueStyle = MaterialTheme.typography.displayMedium.copy(
+                        fontSize = MilanTextSize.MetricLarge,
+                        lineHeight = 40.sp,
+                    ),
+                    unit = "km",
+                    unitStyle = MaterialTheme.typography.labelMedium,
+                )
                 Text("剩余续航", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
             }
         }

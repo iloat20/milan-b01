@@ -26,7 +26,7 @@ object StatusMirror {
 
     fun clear(context: Context) = StatusSnapshotStore.clear(context)
 
-    fun write(context: Context, snapshot: StatusSnapshot) =
+    fun write(context: Context, snapshot: StatusSnapshot): Boolean =
         StatusSnapshotStore.write(context, snapshot)
 
     fun writeError(
@@ -44,8 +44,24 @@ object StatusMirror {
         pendingId: Long? = null,
     ) = ControlPhaseStore.queue(context, label, vin, ttlMs, pendingId)
 
-    fun beginControl(context: Context, label: String, vin: String = "", pendingId: Long? = null) =
-        ControlPhaseStore.begin(context, label, vin, pendingId)
+    fun beginControl(
+        context: Context,
+        label: String,
+        vin: String = "",
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) = ControlPhaseStore.begin(context, label, vin, pendingId, issuedAtMs)
+
+    /** 终态一次收口：在一次镜像写入里落相位 + effect（W2）。 */
+    fun settleControl(
+        context: Context,
+        message: String?,
+        failed: Boolean,
+        effectLabel: String?,
+        vin: String = "",
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) = ControlPhaseStore.settle(context, message, failed, effectLabel, vin, pendingId, issuedAtMs)
 
     /** 点击即翻：只改展示层 effect，不改控车完成时间与原始遥测。 */
     fun previewControl(context: Context, label: String, vin: String = "", pendingId: Long? = null) =
@@ -74,7 +90,8 @@ object StatusMirror {
         reason: UnconfirmedReason,
         vin: String = "",
         pendingId: Long? = null,
-    ) = ControlPhaseStore.markSentUnconfirmed(context, label, reason, vin, pendingId)
+        issuedAtMs: Long = 0L,
+    ) = ControlPhaseStore.markSentUnconfirmed(context, label, reason, vin, pendingId, issuedAtMs)
 
     fun markVerificationResult(
         context: Context,
@@ -86,8 +103,13 @@ object StatusMirror {
     fun clearVerification(context: Context, label: String? = null, vin: String = "") =
         ControlVerificationStore.clear(context, label, vin)
 
-    fun noteSuccess(context: Context, label: String, vin: String = "", pendingId: Long? = null) =
-        ControlPhaseStore.noteSuccess(context, label, vin, pendingId)
+    fun noteSuccess(
+        context: Context,
+        label: String,
+        vin: String = "",
+        pendingId: Long? = null,
+        issuedAtMs: Long = 0L,
+    ) = ControlPhaseStore.noteSuccess(context, label, vin, pendingId, issuedAtMs)
 
     /**
      * 清掉没有队列活动行支撑的孤儿相位。
@@ -132,6 +154,10 @@ object StatusMirror {
     /** [activeEffect] 的写入时刻；无 effect、已过期或不属于 [vin] 时返回 0。 */
     fun activeEffectAt(context: Context, vin: String? = null): Long =
         ControlPhaseStore.activeEffectAt(context, vin)
+
+    /** 当前 effect 绑定的队列行 id；0 表示老数据/未绑定。 */
+    fun activeEffectBoundId(context: Context, vin: String? = null): Long =
+        ControlPhaseStore.activeEffectBoundId(context, vin)
 
     fun peek(context: Context): StatusSnapshot? = StatusSnapshotStore.peek(context)
 

@@ -110,8 +110,9 @@ class HomeMoreSectionsScreenshotTest {
     }
 
     @Test
-    fun `每次点开用车数据触发一次刷新，收起不触发`() {
-        var refreshes = 0
+    fun `每次点开用车数据触发一次自动刷新，收起不触发`() {
+        var opens = 0
+        var forces = 0
         val report = EnergyReport(
             averageConsumption = 13.2,
             todayMileageKm = 12.0,
@@ -121,22 +122,25 @@ class HomeMoreSectionsScreenshotTest {
             MilanTheme {
                 HomeMoreSections(
                     dataState = DataUiState(report = report, nowMs = 1_763_000_000_000L),
-                    onRefreshData = { refreshes += 1 },
+                    onOpenData = { opens += 1 },
+                    onRefreshData = { forces += 1 },
                 )
             }
         }
 
         compose.onNodeWithText("用车数据").performClick()
         compose.waitForIdle()
-        assertEquals("展开即刷新", 1, refreshes)
+        assertEquals("展开走自动刷新", 1, opens)
+        assertEquals("展开不强制取数", 0, forces)
 
         compose.onNodeWithText("用车数据").performClick()
         compose.waitForIdle()
-        assertEquals("收起不刷新", 1, refreshes)
+        assertEquals("收起不刷新", 1, opens)
 
         compose.onNodeWithText("用车数据").performClick()
         compose.waitForIdle()
-        assertEquals("再次展开再刷新一次", 2, refreshes)
+        assertEquals("再次展开再刷新一次", 2, opens)
+        assertEquals("整个过程都不该强制", 0, forces)
     }
 
     @Test

@@ -14,7 +14,7 @@ import kotlinx.coroutines.withContext
  */
 class StatusCache(private val context: Context) {
 
-    suspend fun write(status: VehicleStatus, name: String) = withContext(Dispatchers.IO) {
+    suspend fun write(status: VehicleStatus, name: String): Boolean = withContext(Dispatchers.IO) {
         StatusMirror.write(
             context,
             StatusSnapshot(

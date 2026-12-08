@@ -6,7 +6,7 @@ import androidx.glance.appwidget.updateAll
 import com.milan.b01.tile.AcTileService
 import com.milan.b01.tile.LockTileService
 import com.milan.b01.tile.StatusTileService
-import kotlinx.coroutines.CancellationException
+import com.milan.b01.util.retryOnFailure
 import kotlinx.coroutines.delay
 
 /**
@@ -51,14 +51,21 @@ object SurfaceRefresher {
      *
      * 这里以前是纯 ignoreFailure：Glance 在后台上下文抛异常（组件被移除、启动器没响应）
      * 时桌面会停在上一相位，而调用方以为"已经画过了"，最难查的就是这种静默漏帧。
+     *
+     * 现在多给一次机会：`updateAll` 在“启动器刚被系统拉起、还没把 widget 绑回来”的瞬间
+     * 抛异常是已知的瞬态行为，250ms 后重试一次通常就过；两次都失败才记日志。
      */
     private suspend fun step(name: String, block: suspend () -> Unit) {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            Log.w("Milan", "surface repaint failed: $name", e)
-        }
+        retryOnFailure(
+            attempts = REPAINT_ATTEMPTS,
+            delayMs = REPAINT_RETRY_DELAY_MS,
+            onFailure = { attempt, e ->
+                Log.w("Milan", "surface repaint failed: $name (attempt $attempt)", e)
+            },
+            block = block,
+        )
     }
+
+    private const val REPAINT_ATTEMPTS = 2
+    private const val REPAINT_RETRY_DELAY_MS = 250L
 }

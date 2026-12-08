@@ -13,9 +13,15 @@ import androidx.core.content.edit
  * 账号参与 key 是安全边界：同一台车可能被多个账号绑定，A 账号的 moduleRights 不能
  * 拿来判断 B 账号能不能下发。退出登录时整体清空。
  */
-class VehicleCapabilityStore(context: Context) {
+class VehicleCapabilityStore(private val context: Context) {
 
-    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    /**
+     * prefs 延迟到首次读写才打开：未登录冷启动组装登录仓储时不该在主线程碰
+     * `vehicle_capabilities` 文件；构造只持有 Context。
+     */
+    private val prefs: android.content.SharedPreferences by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
 
     /** 车辆列表解析成功后写入；同一账号下按 VIN 覆盖。 */
     fun save(accountId: String, vehicles: List<Vehicle>) {

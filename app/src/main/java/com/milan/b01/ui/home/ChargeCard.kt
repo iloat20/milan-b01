@@ -25,11 +25,13 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.milan.b01.data.ChargeState
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.Metric
@@ -102,15 +104,15 @@ private fun ChargeProgress(progress: Float) {
 internal fun ChargeCard(
     status: VehicleStatus,
     vehicle: Vehicle? = null,
-    running: String?,
+    gate: ControlGate,
     wide: Boolean,
     onControl: (ControlCommand) -> Unit,
 ) {
     val showDetail = shouldShowChargeDetail(status.chargeState)
     val primaryLabel = chargePrimaryLabel(status.chargeState)
     val primary = ControlCommands.byLabel(primaryLabel)
-    val unlock = ControlCommands.byLabel("解锁充电枪")
-    val primaryEnabled = running == null && primary != null &&
+    val unlock: ControlCommand = ControlCommands[CommandKey.Static.CHARGE_GUN_UNLOCK]
+    val primaryEnabled = gate.isOpen && primary != null &&
         primaryLabel !in chargeDisabledLabels(status.chargeState)
 
     MilanCard(padding = HomeDensity.card) {
@@ -119,19 +121,13 @@ internal fun ChargeCard(
 
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        status.soc?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Title),
-                        color = MilanText,
-                    )
-                    Text(
-                        "%",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MilanTertiary,
-                        modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
-                    )
-                }
+                MetricBaseline(
+                    value = status.soc?.let { "${it.toInt()}" } ?: "--",
+                    // 30sp 的中号数字用 displaySmall（Normal 字重），不用 Light 的 displayMedium 缩小。
+                    valueStyle = MaterialTheme.typography.displaySmall,
+                    unit = "%",
+                    unitColor = MilanTertiary,
+                )
                 Text(
                     if (status.isCharging) chargeDetail(status) else status.chargeLabel,
                     style = MaterialTheme.typography.bodySmall,
@@ -150,10 +146,18 @@ internal fun ChargeCard(
             }
             if (status.rangeKm != null) {
                 Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        "${status.rangeKm.toInt()} km",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MilanSecondary,
+                    // 续航是这张卡里的**次级数值**，不能降到 caption 字号：
+                    // 它和电量是同一类事实（都要能一眼读出数字），只是主次低一档。
+                    // 13sp 的 labelMedium 在 30sp 的 55% 旁边已经读不成数值了。
+                    MetricBaseline(
+                        value = "${status.rangeKm.toInt()}",
+                        valueStyle = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = MilanTextSize.MetricSmall,
+                            lineHeight = 28.sp,
+                        ),
+                        valueColor = MilanSecondary,
+                        unit = "km",
+                        unitColor = MilanTertiary,
                     )
                     Text("剩余续航", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
                 }
@@ -177,7 +181,7 @@ internal fun ChargeCard(
         Spacer(Modifier.height(14.dp))
         ControlTile(
             label = primary?.label ?: primaryLabel,
-            busy = primary != null && running == primary.label,
+            busy = primary != null && gate.busyWith(primary),
             enabled = primaryEnabled,
             emphasized = primaryEnabled,
             modifier = Modifier.fillMaxWidth(),
@@ -185,23 +189,23 @@ internal fun ChargeCard(
         )
         Spacer(Modifier.height(2.dp))
         TextButton(
-            onClick = { unlock?.let(onControl) },
-            enabled = running == null && unlock != null,
+            onClick = { onControl(unlock) },
+            enabled = gate.isOpen,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 "解锁充电枪",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (running == null && unlock != null) MilanSecondary else MilanTertiary,
+                color = if (gate.isOpen) MilanSecondary else MilanTertiary,
             )
         }
         // 电池预热只在车端上报 `batteryThermalRequest` 时出现：无热管理请求位的车型不显示入口。
         if (ControlCapability.batteryPreheat(status, vehicle)) {
             val preheatOn = batteryPreheatActive(status)
             val preheatCommand = preheatOn?.let {
-                ControlCommands.byLabel(if (it) "关电池预热" else "开电池预热")
+                ControlCommands[if (it) CommandKey.Static.BATTERY_PREHEAT_OFF else CommandKey.Static.BATTERY_PREHEAT_ON]
             }
-            val preheatBusy = preheatCommand != null && running == preheatCommand.label
+            val preheatBusy = preheatCommand != null && gate.busyWith(preheatCommand)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -237,12 +241,13 @@ internal fun ChargeCard(
                 Switch(
                     checked = preheatOn == true,
                     onCheckedChange = { checked ->
-                        if (running == null) {
-                            ControlCommands.byLabel(if (checked) "开电池预热" else "关电池预热")
-                                ?.let(onControl)
+                        if (gate.isOpen) {
+                            onControl(
+                                ControlCommands[if (checked) CommandKey.Static.BATTERY_PREHEAT_ON else CommandKey.Static.BATTERY_PREHEAT_OFF],
+                            )
                         }
                     },
-                    enabled = running == null && preheatCommand != null,
+                    enabled = gate.isOpen && preheatCommand != null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MilanBackground,
                         checkedTrackColor = MilanText,

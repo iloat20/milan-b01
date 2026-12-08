@@ -203,6 +203,10 @@ internal fun ProfileContent(modifier: Modifier = Modifier) {
 
         NotificationSettingsSection(settings = settings, settingsRepository = settingsRepository)
 
+        if (BuildConfig.DEBUG) {
+            ControlTimelineDebugSection()
+        }
+
         Spacer(Modifier.height(MilanSpacing.section))
         SectionHeader("数据")
         MilanCard(padding = 4.dp) {

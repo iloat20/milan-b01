@@ -2,17 +2,20 @@ package com.milan.b01.ui.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -40,6 +43,9 @@ import com.milan.b01.ui.theme.MilanText
  *
  * 0.4.59 起整组（圆 + 文字）一起缩放并带触觉：以前按下只有瞬间的 ripple，
  * 手指离开后看不出"这一下已经被接住"。
+ *
+ * [progress] 为非空时画确定性进度环（4 段阶段：排队/执行/待确认/完成）；
+ * 为 null 时退回不定态转圈。进度只做展示，阶段由共享反馈层推导。
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -50,10 +56,12 @@ fun MilanCircleAction(
     busy: Boolean = false,
     enabled: Boolean = true,
     active: Boolean = false,
+    progress: Float? = null,
     onClick: () -> Unit,
 ) {
     val pressSource = rememberPressSource()
     val haptic = rememberControlHaptic()
+    val pressed by pressSource.collectIsPressedAsState()
     Column(
         modifier = modifier
             .alpha(if (enabled) 1f else 0.45f)
@@ -63,7 +71,9 @@ fun MilanCircleAction(
                 interactionSource = pressSource,
                 indication = null,
                 onClick = {
-                    haptic()
+                    // 触感只是辅助反馈：个别 ROM/无障碍环境拿不到 HapticFeedback 时
+                    // 不能让一次点击因为抛异常而中断下发。
+                    val hapticResult = runCatching { haptic() }
                     onClick()
                 },
             )
@@ -78,13 +88,18 @@ fun MilanCircleAction(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
-                .background(if (active) MilanSurfacePressed else MilanSurfaceHigh),
+                .background(if (active || pressed) MilanSurfacePressed else MilanSurfaceHigh),
             contentAlignment = Alignment.Center,
         ) {
-            if (busy) {
-                LoadingIndicator(color = MilanText, modifier = Modifier.size(20.dp))
-            } else {
-                MilanCardIcon(
+            when {
+                busy && progress != null -> CircularProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
+                    color = MilanText,
+                    modifier = Modifier.size(20.dp),
+                    strokeWidth = 2.dp,
+                )
+                busy -> LoadingIndicator(color = MilanText, modifier = Modifier.size(20.dp))
+                else -> MilanCardIcon(
                     icon,
                     size = 20.dp,
                     tint = if (enabled) MilanText else MilanTertiary,

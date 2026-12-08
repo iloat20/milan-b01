@@ -21,7 +21,7 @@ internal class EnergyApi(private val core: AuthCore) {
      * 客户端自身不记录完整 URL，但代理/服务端访问日志仍可能留下 VIN，需服务端支持
      * POST 或日志脱敏后才能消除。这是已知风险，不要在本地日志里补打 URL。
      */
-    fun recentMileageEnergy(
+    suspend fun recentMileageEnergy(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -58,7 +58,7 @@ internal class EnergyApi(private val core: AuthCore) {
      * 抓包显示这个接口**必须带 begintime/endtime**：只传 vin 时服务端会回 200 但只有一个空壳，
      * 综合能耗、总里程全都拿不到，所以带时间范围的组合排在前面。
      */
-    fun energyDetail(
+    suspend fun energyDetail(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -105,7 +105,7 @@ internal class EnergyApi(private val core: AuthCore) {
     }
 
     /** 区间能耗构成（行车/空调/其他）。该接口的业务参数名是 `carvin`。 */
-    fun lastWeekEnergy(
+    suspend fun lastWeekEnergy(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,
@@ -126,7 +126,7 @@ internal class EnergyApi(private val core: AuthCore) {
     }
 
     /** 近 N 周百公里能耗排行。同为 `carvin` 业务参数。 */
-    fun weeklyRank(
+    suspend fun weeklyRank(
         old: OldAuth,
         gateway: GatewayAuth,
         deviceId: String,

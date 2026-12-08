@@ -77,6 +77,13 @@ object MilanTextSize {
     val MetricLarge = 34.sp
     val Title = 30.sp
     val Value = 28.sp
+    /**
+     * 卡片里的**次级数值**（同一张卡里比主数字低一档、但仍要能一眼读出的数）。
+     *
+     * 定 22sp 是为了和 28~30sp 的主数字拉开一档、又不掉进 13sp caption 的读数区：
+     * 13sp 跟在 30sp 的数字后面，人眼会当成说明文字而不是数值。
+     */
+    val MetricSmall = 22.sp
     val Action = 14.sp
     val Chart = 10.sp
 }
@@ -167,32 +174,87 @@ internal val MilanFontFamily = FontFamily(
     Font(R.font.google_sans_flex_bold, FontWeight.Bold),
 )
 
+/**
+ * 字号/行高/字距。
+ *
+ * 每个角色都显式写 `lineHeight`：`Typography(displayLarge = TextStyle(...))` 是**整体替换**
+ * 默认值，只写 fontSize 会把 M3 的行高一起丢掉。结果是这里定义的 11 个角色没有行高、
+ * 没定义的 4 个角色保留默认行高——同一段文字里行距忽大忽小，中文回退字体在不同机型上
+ * 行高又不一样，看起来就是"排版不稳"。行高按字号 1.35~1.5 倍给：大数字收紧（1.11~1.14），
+ * 正文放松，标签最紧。
+ *
+ * `tnum`（等宽数字）铺到所有会承载数值的角色：电量、续航、温度、里程在刷新时数字宽度
+ * 不跳，这是"数字在闪"和"数字在更新"的区别。
+ *
+ * 字距只给大数字负值（数字靠紧才稳）；标签原来带 0.4~0.5sp 正字距，那是拉丁小字的
+ * 做法，落到汉字上会把一个词拆成一个个散开的字（"剩 余 续 航"），所以收敛到 0.2sp。
+ */
 private val MilanTypography = Typography(
     displayLarge = TextStyle(
         fontWeight = FontWeight.Light,
         fontSize = 54.sp,
+        lineHeight = 60.sp,
         letterSpacing = (-2).sp,
         fontFeatureSettings = "tnum",
     ),
     displayMedium = TextStyle(
         fontWeight = FontWeight.Light,
         fontSize = 42.sp,
+        lineHeight = 48.sp,
         letterSpacing = (-1.2).sp,
+        fontFeatureSettings = "tnum",
+    ),
+    // 卡片主数字（充电卡的电量、空调卡的温度）：Light 的笔画到了 30sp 以下会显得发虚，
+    // 和旁边 12sp 的 Medium 标签放在一起反而更"轻"。用 Normal 做视觉重量补偿，
+    // 让 28~30sp 的主数字和 54sp 的 Light 数字看上去一样重。次级数字不套这一档。
+    displaySmall = TextStyle(
+        fontWeight = FontWeight.Normal,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.8).sp,
         fontFeatureSettings = "tnum",
     ),
     headlineSmall = TextStyle(
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
+        lineHeight = 28.sp,
         letterSpacing = (-0.2).sp,
+        fontFeatureSettings = "tnum",
     ),
-    titleMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 17.sp),
-    titleSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 15.sp),
-    bodyLarge = TextStyle(fontSize = 16.sp),
-    bodyMedium = TextStyle(fontSize = 15.sp),
-    bodySmall = TextStyle(fontSize = 13.sp),
-    labelLarge = TextStyle(fontWeight = FontWeight.Medium, fontSize = 13.sp),
-    labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 0.5.sp),
-    labelSmall = TextStyle(fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 0.4.sp),
+    titleMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    titleSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 15.sp,
+        lineHeight = 20.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp, fontFeatureSettings = "tnum"),
+    bodyMedium = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontFeatureSettings = "tnum"),
+    bodySmall = TextStyle(fontSize = 13.sp, lineHeight = 18.sp),
+    labelLarge = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    labelMedium = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    labelSmall = TextStyle(
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.sp,
+        lineHeight = 14.sp,
+        letterSpacing = 0.2.sp,
+    ),
 ).withFontFamily(MilanFontFamily)
 
 /**

@@ -98,26 +98,21 @@ private fun TyreReadout(label: String, raw: Double?, alert: String?, modifier: M
     Column(modifier = modifier) {
         Text(label, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
         Spacer(Modifier.height(2.dp))
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(
-                pressure?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+        MetricBaseline(
+            value = pressure?.let { String.format(Locale.US, "%.1f", it) } ?: "--",
+            valueStyle = MaterialTheme.typography.titleMedium.copy(
+                fontFeatureSettings = "tnum",
                 fontWeight = FontWeight.Medium,
-                color = when {
-                    alert != null -> MilanWarningText
-                    pressure != null -> MilanText
-                    else -> MilanTertiary
-                },
-            )
-            if (pressure != null) {
-                Text(
-                    "bar",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MilanTertiary,
-                    modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
-                )
-            }
-        }
+            ),
+            valueColor = when {
+                alert != null -> MilanWarningText
+                pressure != null -> MilanText
+                else -> MilanTertiary
+            },
+            unit = if (pressure != null) "bar" else null,
+            unitStyle = MaterialTheme.typography.labelSmall,
+            unitColor = MilanTertiary,
+        )
         // 告警来自车端胎压状态位（0 正常/1 欠压/2 过压），不是本地阈值推断。
         if (alert != null) {
             Text(

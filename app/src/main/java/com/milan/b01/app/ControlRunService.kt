@@ -12,11 +12,14 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.milan.b01.R
 import com.milan.b01.app.di.AppUseCases
-import com.milan.b01.domain.SurfaceEvent
 import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.util.ignoreFailure
+import com.milan.b01.widget.SurfaceRefresher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -45,43 +48,79 @@ class ControlRunService : Service() {
         // 挂不上（FGS 限制/权限被撤）时**必须立刻停下**：继续跑完再 stopSelf 的话，
         // 系统会在 5 秒后抛 "did not call startForeground" 把进程打死。
         // 队列行仍在 PENDING，WorkManager 那条 Work 会接住这次下发。
-        val foreground = runCatching { startForeground(notificationId(), notification(label)) }
+        val notificationId = notificationId()
+        val foreground = runCatching { startForeground(notificationId, notification(label)) }
         if (foreground.isFailure) {
-            Log.w(TAG, "startForeground failed, leave it to WorkManager", foreground.exceptionOrNull())
+            Log.w(TAG, "startForeground failed, leave backpull to WorkManager", foreground.exceptionOrNull())
+            // FGS 起不来：本进程内补拉无法进行，才把两遍车况补拉退给 WorkManager
+            // （StatusRefreshWorker 的两条延迟链）。下发仍由 enqueueControl 排下的 Worker 接住。
+            ignoreFailure {
+                val app = AppUseCases.of(this)
+                app.backgroundTasks.refreshStatusSoon(FIRST_STATUS_LAG_MS)
+                app.backgroundTasks.refreshStatusSoon(SECOND_STATUS_LAG_MS)
+            }
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
         scope.launch {
+            val app = AppUseCases.of(this@ControlRunService)
             try {
                 val command = ControlCommands.byLabel(label)
-                val app = AppUseCases.of(this@ControlRunService)
                 if (command != null && pendingId > 0L) {
                     app.executeControl.runQueued(pendingId, command)
                     // 控车后立刻换一份车况：续航、SOC、以及桌面右上角"车况 HH:mm"不能停在上一条。
-                    // 超时只放弃这一遍，不把已经生效的指令改成失败。
+                    // 这一遍的预算是 [STATUS_REFRESH_TIMEOUT_MS]；超时只放弃这一遍，
+                    // 不把已经生效的指令改成失败。
                     withTimeoutOrNull(STATUS_REFRESH_TIMEOUT_MS) { app.statusRefresh.execute() }
+                    // 收口已完成：通知从"正在执行「label」"切到中性的"正在同步车辆状态"，
+                    // 不让执行中文案跟着后面两遍补拉挂到十几秒。
+                    notifySyncing(notificationId)
                     // 车端遥测普遍晚几秒才反映刚下发的指令；只拉一次拿到的是"指令前"的快照，
-                    // 桌面看起来像没生效（"解锁了还显示已上锁"）。这条前台服务是小组件/磁贴的
-                    // 入口，App 往往已经退到后台，没有首页 30 秒轮询兜底；交给后台补两遍：
-                    // 2 秒先抢第一帧，6 秒后再兜一次慢遥测，既不把前台通知拖到十几秒，
-                    // 进程被回收后这两次补拉也还在队列里。
-                    app.backgroundTasks.refreshStatusSoon(FIRST_STATUS_LAG_MS)
-                    app.backgroundTasks.refreshStatusSoon(SECOND_STATUS_LAG_MS)
-                    // 最后再画一次：让桌面停在"收口 + 已换新车况"的这一帧，而不是点击时
-                    // 画的"执行中"或启动器在点击动画结束后贴回来的旧 RemoteViews。
-                    // 走同一条事件总线，和收口事件合并成一帧，避免两次 Glance 重建打架。
-                    withTimeoutOrNull(FINAL_REPAINT_TIMEOUT_MS) {
-                        app.surfaceNotifier.publish(SurfaceEvent.Reset("run-service-final"))
-                    }
+                    // 桌面看起来像没生效。补拉留在本前台服务内做，不再各起一条 Work：
+                    // 时序＝立即刷新(≤6s 预算) → +2s 第一帧 → 再 +6s 慢遥测。
+                    backpullInService(app)
                 }
             } catch (_: Exception) {
                 // 展示链路兜底：队列里的行仍是 PENDING/RUNNING，Worker 与下一次重放都会接着处理。
             } finally {
+                // 收口帧必须在服务还活着时画完。协调器的重画是进程内异步的：commit → 总线 →
+                // 150ms 防抖 → Glance IPC；这里一 stopSelf，进程随时被回收，那一帧就丢了，
+                // 桌面停在"执行中/已下发"，直到打开 App 触发回前台重画才变。
+                ignoreFailure { SurfaceRefresher.refreshAll(applicationContext) }
+                // 存活上限：指令收口（受控车总线超时约束）+ 6s 首遍刷新预算 + 8s 两遍补拉；
+                // 补拉结束、收口帧画完即 stopSelf，不挂空通知。
                 stopSelf(startId)
             }
         }
         return START_NOT_STICKY
+    }
+
+    /** FGS 存活期内的两遍补拉；服务被取消/停止时直接退出，不再补。 */
+    private suspend fun backpullInService(app: AppUseCases) {
+        for (lag in listOf(FIRST_STATUS_LAG_MS, SECOND_STATUS_LAG_MS)) {
+            try {
+                delay(lag)
+            } catch (_: CancellationException) {
+                return
+            }
+            ignoreFailure { app.statusRefresh.execute() }
+        }
+    }
+
+    /** 收口后把通知文案切成中性的"同步车况"，不再占用"正在执行控车指令"。 */
+    private fun notifySyncing(id: Int) {
+        ignoreFailure {
+            val manager = getSystemService(NotificationManager::class.java)
+            manager.notify(id, NotificationCompat.Builder(this, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_tesla_car)
+                .setContentTitle("正在同步车辆状态")
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setOngoing(true)
+                .build())
+        }
     }
 
     private fun notification(label: String): Notification {
@@ -112,8 +151,6 @@ class ControlRunService : Service() {
         private const val EXTRA_PENDING_ID = "pending_id"
         private const val EXTRA_LABEL = "label"
         private const val STATUS_REFRESH_TIMEOUT_MS = 6_000L
-        /** 收口后最后一次桌面重画的上限；只为不漏帧，失败也不影响控车结论。 */
-        private const val FINAL_REPAINT_TIMEOUT_MS = 1_500L
         /** 第一段补拉：车端刚写完指令、遥测开始翻面的最早窗口。 */
         private const val FIRST_STATUS_LAG_MS = 2_000L
         /** 第二段补拉：接在第一段之后 6 秒，覆盖仍滞后的慢遥测（总计约 8 秒）。 */
@@ -130,7 +167,18 @@ class ControlRunService : Service() {
                 .putExtra(EXTRA_PENDING_ID, pendingId)
                 .putExtra(EXTRA_LABEL, label)
             runCatching { ContextCompat.startForegroundService(appContext, intent) }
-                .onFailure { Log.w(TAG, "control run service not started", it) }
+                .onFailure { error ->
+                    Log.w(TAG, "control run service not started", error)
+                    // P2：startForegroundService 抛错时 onStartCommand 根本不会执行，原先放在
+                    // onStartCommand 失败分支里的 WM 兜底补拉永远触发不到。在这里补上：
+                    // 服务成功拉起后由 onStartCommand 内部 startForeground 的失败分支负责，
+                    // 两条路径互斥，不会重复排。
+                    ignoreFailure {
+                        val app = AppUseCases.of(appContext)
+                        app.backgroundTasks.refreshStatusSoon(FIRST_STATUS_LAG_MS)
+                        app.backgroundTasks.refreshStatusSoon(SECOND_STATUS_LAG_MS)
+                    }
+                }
         }
     }
 }

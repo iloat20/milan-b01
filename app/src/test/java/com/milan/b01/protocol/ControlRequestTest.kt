@@ -1,6 +1,7 @@
 package com.milan.b01.protocol
 
 import okhttp3.OkHttpClient
+import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject
@@ -24,7 +25,7 @@ import javax.crypto.spec.SecretKeySpec
 class ControlRequestTest {
 
     @Test
-    fun `unlock sends encrypted op password`() {
+    fun `unlock sends encrypted op password`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("""{"result":0,"data":"msg-1"}"""))
         server.start()
@@ -58,7 +59,7 @@ class ControlRequestTest {
 
     /** 业务拒绝时不能再换主机重发：控车 POST 不是幂等操作。 */
     @Test
-    fun `business rejection is not retried on the fallback host`() {
+    fun `business rejection is not retried on the fallback host`() = runBlocking {
         val server = MockWebServer()
         server.enqueue(MockResponse().setBody("""{"result":1,"msg":"请求参数为空或不合法！"}"""))
         server.start()
@@ -96,7 +97,7 @@ class ControlRequestTest {
     }
 
     @Test
-    fun `blank op password fails before hitting network`() {
+    fun `blank op password fails before hitting network`() = runBlocking {
         val server = MockWebServer()
         server.start()
         try {

@@ -26,6 +26,7 @@ import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.domain.ControlCapability
 import com.milan.b01.protocol.ControlCommand
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.MilanCircleAction
@@ -48,7 +49,7 @@ import com.milan.b01.ui.theme.MilanBackground
 internal fun BodySection(
     status: VehicleStatus,
     vehicle: Vehicle? = null,
-    running: String?,
+    gate: ControlGate,
     wide: Boolean = false,
     onControl: (ControlCommand) -> Unit,
 ) {
@@ -59,12 +60,12 @@ internal fun BodySection(
             horizontalArrangement = Arrangement.spacedBy(HomeDensity.gap),
         ) {
             Box(Modifier.weight(1f)) { BodyStateCard(status) }
-            Box(Modifier.weight(1f)) { BodyControlCard(status, vehicle, running, onControl) }
+            Box(Modifier.weight(1f)) { BodyControlCard(status, vehicle, gate, onControl) }
         }
     } else {
         Column(verticalArrangement = Arrangement.spacedBy(HomeDensity.gap)) {
             if (showState) BodyStateCard(status)
-            BodyControlCard(status, vehicle, running, onControl)
+            BodyControlCard(status, vehicle, gate, onControl)
         }
     }
 }
@@ -111,16 +112,16 @@ private fun BodyStateCard(status: VehicleStatus) {
 private fun BodyControlCard(
     status: VehicleStatus,
     vehicle: Vehicle?,
-    running: String?,
+    gate: ControlGate,
     onControl: (ControlCommand) -> Unit,
 ) {
     val windowsOpen = status.windowOpen
     val trunkOpen = StatusMapper.trunkOpen(status.signals)
     // 230 只有三档：0 全关、2 留缝微开、5 半开；没有全开，所以这里也不给"全开"键。
     val windowCommands = listOf(
-        ControlCommands.byLabel("车窗全关") to "全关",
-        ControlCommands.byLabel("车窗通风") to "微开",
-        ControlCommands.byLabel("车窗半开") to "半开",
+        ControlCommands[CommandKey.Static.WINDOW_CLOSE] to "全关",
+        ControlCommands[CommandKey.Static.WINDOW_VENT] to "微开",
+        ControlCommands[CommandKey.Static.WINDOW_HALF] to "半开",
     )
     // 三档各自的窗位图标：全关填满、微开中段、半开只剩底部窄条。
     val windowIcons = listOf(
@@ -130,14 +131,14 @@ private fun BodyControlCard(
     )
     val windowPercent = status.windows.mapNotNull { it.percent }.takeIf { it.isNotEmpty() }?.average()
     val trunkCommand = trunkOpen?.let { open ->
-        ControlCommands.byLabel(if (open) "关后备箱" else "开后备箱")
+        ControlCommands[if (open) CommandKey.Static.TRUNK_CLOSE else CommandKey.Static.TRUNK_OPEN]
     }
     val sentryOn = status.sentryOn
     // 哨兵同样是三态：没上报时不能默认“关着”然后发“开哨兵”。
     val sentryCommand = sentryOn?.let { on ->
-        ControlCommands.byLabel(if (on) "关哨兵" else "开哨兵")
+        ControlCommands[if (on) CommandKey.Static.SENTRY_OFF else CommandKey.Static.SENTRY_ON]
     }
-    val sentryBusy = sentryCommand != null && running == sentryCommand.label
+    val sentryBusy = sentryCommand != null && gate.busyWith(sentryCommand)
     MilanCard(padding = HomeDensity.card) {
         HomeCardHead(MilanIconKind.Car, "车身控制")
         Spacer(Modifier.height(10.dp))
@@ -157,18 +158,18 @@ private fun BodyControlCard(
                     label = label,
                     icon = windowIcons[index],
                     modifier = Modifier.weight(1f),
-                    busy = command != null && running == command.label,
-                    enabled = running == null && windowsOpen != null && command != null,
+                    busy = gate.busyWith(command),
+                    enabled = gate.isOpen && windowsOpen != null,
                     active = active,
-                    onClick = { command?.let(onControl) },
+                    onClick = { onControl(command) },
                 )
             }
             MilanCircleAction(
                 icon = if (trunkOpen == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed,
                 label = trunkCommand?.label ?: "后备箱未知",
                 modifier = Modifier.weight(1f),
-                busy = trunkCommand != null && running == trunkCommand.label,
-                enabled = running == null && trunkCommand != null,
+                busy = gate.busyWith(trunkCommand),
+                enabled = gate.isOpen && trunkCommand != null,
                 onClick = { trunkCommand?.let(onControl) },
             )
         }
@@ -209,11 +210,11 @@ private fun BodyControlCard(
             Switch(
                 checked = sentryOn == true,
                 onCheckedChange = { checked ->
-                    if (running == null) {
-                        ControlCommands.byLabel(if (checked) "开哨兵" else "关哨兵")?.let(onControl)
+                    if (gate.isOpen) {
+                        onControl(ControlCommands[if (checked) CommandKey.Static.SENTRY_ON else CommandKey.Static.SENTRY_OFF])
                     }
                 },
-                enabled = running == null && sentryCommand != null,
+                enabled = gate.isOpen && sentryCommand != null,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = MilanBackground,
                     checkedTrackColor = MilanText,
@@ -228,9 +229,9 @@ private fun BodyControlCard(
             val opening = sunshadeOpening(status)
             val shadeOpen = opening?.let { it > 0.0 }
             val shadeCommand = shadeOpen?.let {
-                ControlCommands.byLabel(if (it) "关遮阳帘" else "开遮阳帘")
+                ControlCommands[if (it) CommandKey.Static.SHADE_CLOSE else CommandKey.Static.SHADE_OPEN]
             }
-            val shadeBusy = shadeCommand != null && running == shadeCommand.label
+            val shadeBusy = shadeCommand != null && gate.busyWith(shadeCommand)
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier
@@ -268,12 +269,13 @@ private fun BodyControlCard(
                 Switch(
                     checked = shadeOpen == true,
                     onCheckedChange = { checked ->
-                        if (running == null) {
-                            ControlCommands.byLabel(if (checked) "开遮阳帘" else "关遮阳帘")
-                                ?.let(onControl)
+                        if (gate.isOpen) {
+                            onControl(
+                                ControlCommands[if (checked) CommandKey.Static.SHADE_OPEN else CommandKey.Static.SHADE_CLOSE],
+                            )
                         }
                     },
-                    enabled = running == null && shadeCommand != null,
+                    enabled = gate.isOpen && shadeCommand != null,
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = MilanBackground,
                         checkedTrackColor = MilanText,

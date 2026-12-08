@@ -9,6 +9,7 @@ import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState
 import com.milan.b01.domain.ControlOutcome
+import com.milan.b01.protocol.CommandKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -27,7 +28,7 @@ class HomeControlOutcomeTest {
     fun `completed unlock flips the field and the raw signal`() {
         val optimistic = HomeUiState(
             status = StatusOptimism.applyTo(locked, "解锁"),
-            runningCommand = "解锁",
+            runningCommand = CommandKey.Static.UNLOCK,
         )
 
         val next = optimistic.afterControlOutcome(
@@ -46,7 +47,7 @@ class HomeControlOutcomeTest {
     fun `unconfirmed keeps the optimistic lock and exposes the waiting card`() {
         val optimistic = HomeUiState(
             status = StatusOptimism.applyTo(locked, "解锁"),
-            runningCommand = "解锁",
+            runningCommand = CommandKey.Static.UNLOCK,
         )
         val verification = VerificationState(
             label = "解锁",
@@ -72,7 +73,7 @@ class HomeControlOutcomeTest {
     fun `failed command restores the pre-click lock state`() {
         val optimistic = HomeUiState(
             status = StatusOptimism.applyTo(locked, "解锁"),
-            runningCommand = "解锁",
+            runningCommand = CommandKey.Static.UNLOCK,
         )
         val failure = ControlFailure(ControlFailureKind.REQUEST_REJECTED, "请求未送达")
 
@@ -99,7 +100,7 @@ class HomeControlOutcomeTest {
             locked = false,
             signals = mapOf("driverDoorLockStatus" to "0"),
         )
-        val current = HomeUiState(status = fresher, runningCommand = "上锁")
+        val current = HomeUiState(status = fresher, runningCommand = CommandKey.Static.LOCK)
 
         val next = current.afterControlOutcome(
             outcome = ControlOutcome.Failed(
@@ -119,7 +120,7 @@ class HomeControlOutcomeTest {
     fun `queued command also keeps a fresher polled frame`() {
         val baseline = locked.copy(receivedAtMs = 1_000L)
         val fresher = locked.copy(receivedAtMs = 5_000L, locked = false)
-        val next = HomeUiState(status = fresher, runningCommand = "解锁").afterControlOutcome(
+        val next = HomeUiState(status = fresher, runningCommand = CommandKey.Static.UNLOCK).afterControlOutcome(
             outcome = ControlOutcome.Queued("网络恢复后自动补发"),
             commandLabel = "解锁",
             momentary = false,
@@ -131,7 +132,7 @@ class HomeControlOutcomeTest {
 
     @Test
     fun `revert does not revive a baseline when current status is gone`() {
-        val next = HomeUiState(status = null, runningCommand = "解锁").afterControlOutcome(
+        val next = HomeUiState(status = null, runningCommand = CommandKey.Static.UNLOCK).afterControlOutcome(
             outcome = ControlOutcome.Failed(
                 ControlFailure(ControlFailureKind.REQUEST_REJECTED, "请求未送达"),
             ),
@@ -146,7 +147,7 @@ class HomeControlOutcomeTest {
     @Test
     fun `revert without baseline keeps the new frame that arrived while waiting`() {
         val fresher = locked.copy(receivedAtMs = 5_000L, locked = false)
-        val next = HomeUiState(status = fresher, runningCommand = "解锁").afterControlOutcome(
+        val next = HomeUiState(status = fresher, runningCommand = CommandKey.Static.UNLOCK).afterControlOutcome(
             outcome = ControlOutcome.Failed(
                 ControlFailure(ControlFailureKind.REQUEST_REJECTED, "请求未送达"),
             ),

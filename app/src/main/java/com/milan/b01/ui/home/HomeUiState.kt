@@ -4,6 +4,7 @@ import com.milan.b01.data.AppSettings
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationState
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommand
 
 /**
@@ -44,8 +45,12 @@ data class HomeUiState(
      * 与 [runningCommand] 分开：这一小段还没有真正发出 HTTP，但按钮必须立刻进入 busy，
      * 否则弱网/Keystore 首次解密时会出现“点了没反应”的空窗。
      */
-    val startingCommand: String? = null,
-    val runningCommand: String? = null,
+    val startingCommand: CommandKey? = null,
+    val runningCommand: CommandKey? = null,
+    /** 已落库排队、Worker 尚未调度的指令（镜像 queuedLabel）；与 [runningCommand] 同属在途相位。 */
+    val queuedCommand: String? = null,
+    /** 进入在途相位的本机时刻；只用于等待分级文案，不参与因果证据。 */
+    val pendingAtMs: Long = 0L,
     val controlMessage: String? = null,
     /** [controlMessage] 是失败文案（红条），而不是排队/待确认等提示（绿条）。 */
     val controlFailed: Boolean = false,

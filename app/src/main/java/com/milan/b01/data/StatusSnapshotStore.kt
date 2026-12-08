@@ -1,6 +1,7 @@
 package com.milan.b01.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.core.content.edit
 
 private val K = StatusMirrorKeys
@@ -47,8 +48,21 @@ internal object StatusSnapshotStore {
         synchronized(cacheLock) { cacheEntry = null }
     }
 
-    fun write(context: Context, snapshot: StatusSnapshot) {
-        K.prefs(context).edit {
+    /**
+     * 写快照；返回是否真的写入了。
+     *
+     * 写入侧拒绝“比镜像更旧的服务端帧”：即使上层串行化漏掉一条路径，
+     * 弱网下晚返回的旧响应也不能把小组件的时间戳和锁态打回上一帧。
+     * 只比较同为 [CapturedAtSource.SERVER] 的帧；接收时间回退值不参与，
+     * 否则“本机刚收到”会被误判成更新。
+     *
+     * 只拒绝 [MAX_BACKWARD_MS] 以内的回退：更大的回退更像车机/服务端时钟校正，
+     * 如果也拒绝，镜像会一直冻结到时钟追上旧时间。接受它，下一轮刷新自然纠正。
+     */
+    fun write(context: Context, snapshot: StatusSnapshot): Boolean {
+        val prefs = K.prefs(context)
+        if (isOlderThanStored(prefs, snapshot)) return false
+        prefs.edit {
             putString(K.KEY_NAME, snapshot.name)
             putString(K.KEY_VIN, snapshot.vin)
             putInt(K.KEY_SOC, snapshot.soc ?: -1)
@@ -88,7 +102,23 @@ internal object StatusSnapshotStore {
             remove(K.KEY_ERROR_AT)
         }
         ControlStateStore.commit(context, "status:write")
+        return true
     }
+
+    private fun isOlderThanStored(
+        prefs: SharedPreferences,
+        incoming: StatusSnapshot,
+    ): Boolean {
+        if (incoming.capturedAtSource != CapturedAtSource.SERVER) return false
+        if (prefs.getString(K.KEY_VIN, null) != incoming.vin) return false
+        if (prefs.getString(K.KEY_CAPTURED_SOURCE, null) != CapturedAtSource.SERVER.name) return false
+        val storedAt = prefs.getLong(K.KEY_UPDATED, 0L)
+        val backwardMs = storedAt - incoming.updatedAtMs
+        return backwardMs in 1L..MAX_BACKWARD_MS
+    }
+
+    /** 超过这个回退量视为时钟校正，不再拒绝，避免镜像长期冻结。 */
+    private const val MAX_BACKWARD_MS = 2 * 60_000L
 
     fun writeError(
         context: Context,
@@ -126,20 +156,27 @@ internal object StatusSnapshotStore {
         val effect = prefs.getString(K.KEY_EFFECT, null)
             ?.takeIf { StatusTtl.isFresh(now, effectAt, K.EFFECT_TTL_MS) }
         val effectVin = prefs.getString(K.KEY_EFFECT_VIN, null).orEmpty()
+        val effectId = prefs.getLong(K.KEY_EFFECT_ID, 0L)
         // effect 是“A 车这条指令成功”的推断，不能套到 B 车的遥测上。
         // 旧版本没有 effect VIN，按兼容策略继续应用。
         val effectMatches = effectVin.isBlank() || snapshot.vin.isBlank() || effectVin == snapshot.vin
-        // 遥测已经晚于 effect 写入：这帧有机会看见控车结果，不能被更早的推断盖回去。
-        // 典型场景：解锁成功后车端过几秒回报 locked=false，镜像里却还留着上一次
-        // “上锁成功”的 effect；只按 TTL 判断会让桌面继续显示已上锁。
-        // 时间取服务端采集与本机接收的较早者，避免车机时钟快/慢把刚解锁误判成旧数据。
+        // 仲裁：绑定了指令 id 的 effect 在 TTL 内不被任何遥测覆盖（车唤醒中、车机时钟
+        // 快/慢都不影响）；未绑定 id 的老 effect 才按采集时间比较。时间取服务端采集
+        // 与本机接收的较早者，避免车机时钟差把刚翻面误判成旧数据。
         val dataAt = StatusOptimism.dataTime(
             capturedAtMs = snapshot.updatedAtMs,
             receivedAtMs = snapshot.receivedAtMs,
             capturedAtSource = snapshot.capturedAtSource,
         )
-        val effectCoversData = StatusOptimism.effectCovers(dataAt, effectAt)
-        if (effect == null || !effectMatches || !effectCoversData) return snapshot
+        val telemetryWins = StatusOptimism.telemetryWins(
+            boundId = effectId,
+            issuedAtMs = effectAt,
+            nowMs = now,
+            ttlMs = K.EFFECT_TTL_MS,
+            dataAtMs = dataAt,
+            sameVin = effectMatches,
+        )
+        if (effect == null || telemetryWins) return snapshot
         return ControlEffects.applyTo(snapshot, effect).copy(
             controlEffect = effect,
             controlEffectAtMs = effectAt,

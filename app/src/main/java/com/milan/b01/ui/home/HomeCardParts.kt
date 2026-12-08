@@ -4,12 +4,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +44,46 @@ internal fun HomeCardHead(
         )
         trailing?.let {
             Text(it, style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
+        }
+    }
+}
+
+/**
+ * 主数值 + 单位的**基线对齐**行。
+ *
+ * 为什么必须抽成一个组件：Compose 的 `Row` 只有在一行里**至少两方都**用
+ * `alignByBaseline()` 时才会把两条基线压到一起。如果只给单位加，Row 里只有它一方
+ * 参与基线对齐，可对齐的基线就等于它自己，偏移量算成 0 —— 单位被顶到行首。
+ * 表现就是真机截图上"%"和"km"浮在数字上沿，而数字本身看起来正常。
+ *
+ * 这个坑在五个卡片里各踩了一次，所以把"两边都参与"变成结构而不是纪律：
+ * 调用方拿不到一个能只对齐单方的 API。
+ */
+@Composable
+internal fun MetricBaseline(
+    value: String,
+    unit: String? = null,
+    valueStyle: TextStyle = MaterialTheme.typography.displaySmall,
+    unitStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    valueColor: Color = MilanText,
+    unitColor: Color = MilanSecondary,
+) {
+    Row {
+        Text(
+            value,
+            style = valueStyle,
+            color = valueColor,
+            modifier = Modifier.alignByBaseline(),
+        )
+        if (unit != null) {
+            Text(
+                unit,
+                style = unitStyle,
+                color = unitColor,
+                modifier = Modifier
+                    .alignByBaseline()
+                    .padding(start = 2.dp),
+            )
         }
     }
 }

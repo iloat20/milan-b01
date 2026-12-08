@@ -38,8 +38,8 @@ class SurfaceRepaintCoordinator(
         if (!started.compareAndSet(false, true)) return this
         scope.launch {
             events.collect { event ->
-                // 只记事件类型：Telemetry 事件带 VIN，而 release 没有剥离 Log.d
-                // （proguard-rules.pro 里没有 assumenosideeffects），VIN 会随 logcat 流出。
+                // 只记事件类型：Telemetry 事件带 VIN，而 logcat 对同机应用可读。
+                // release 侧由 proguard 的 assumenosideeffects 把 d/v 整条剥掉，这里保留源码可读性。
                 Log.d(TAG, "surface event: ${event::class.simpleName}")
                 dirty.set(true)
                 synchronized(lock) {

@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * 车辆与车况读取。
  *
  * 凭证来自 [SessionRepository]；网关 token 过期时自动续期一次并写回。
- * 所有方法都是阻塞式，调用方负责切到 IO 线程。
+ * 所有方法都是挂起式，内部自己切到 IO；调用方直接调用即可，不要再包一层阻塞线程。
  */
 class VehicleRepository(
     private val session: SessionRepository,

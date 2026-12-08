@@ -43,7 +43,7 @@ class ControlQueue(
                 retryCount = 0,
                 preState = preState,
                 preStateSource = preStateSourceOf(preState) ?: ControlPreStateSource.UNKNOWN,
-                expiresAtMs = ControlCommandTtl.expiresAt(command.label, nowMs),
+                expiresAtMs = ControlCommandTtl.expiresAt(command.key, nowMs),
             ),
         )
         // 行与账本分开写；账本写入失败时 Worker 会按“无会话归属”取消该行，不会误发。

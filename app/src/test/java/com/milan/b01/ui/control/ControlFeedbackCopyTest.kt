@@ -58,9 +58,10 @@ class ControlFeedbackCopyTest {
         )
         val notice = ControlFeedbackCopy.notice(feedback)!!
 
-        assertEquals("上锁：已发出，待车辆确认", notice.title)
+        assertEquals("上锁：未确认，可能已执行", notice.title)
         assertTrue(notice.emphasized)
         assertTrue(notice.refresh)
+        assertTrue(notice.canRetry)
         assertEquals("刷新车况", notice.actionLabel)
         assertNull(ControlFeedbackCopy.banner(feedback))
     }
@@ -80,7 +81,7 @@ class ControlFeedbackCopyTest {
         assertEquals(ControlFeedbackPhase.PARTIAL, feedback.phase)
         val notice = ControlFeedbackCopy.notice(feedback)!!
         assertEquals("批量动作：2/4 已确认", notice.title)
-        assertTrue(notice.description.contains("目标 C：待确认"))
+        assertTrue(notice.description.contains("目标 C：未确认"))
         assertTrue(notice.description.contains("目标 D：未下发"))
         assertTrue(notice.description.contains("1 个目标待车辆确认"))
         assertTrue(notice.description.contains("1 个未下发"))

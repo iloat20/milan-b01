@@ -87,12 +87,16 @@ sealed interface ControlPhaseEvent {
         val label: String,
         val nowMs: Long,
         val hasDisplayEffect: Boolean,
+        /** effect 的语义锚点（指令下发时刻）；0 回退到 [nowMs]。 */
+        val issuedAtMs: Long = 0L,
     ) : ControlPhaseEvent
 
     data class Begin(
         val label: String,
         val nowMs: Long,
         val hasDisplayEffect: Boolean,
+        /** effect 的语义锚点（指令下发时刻）；0 回退到 [nowMs]，兼容老路径/测试。 */
+        val issuedAtMs: Long = 0L,
     ) : ControlPhaseEvent
 
     data class Finish(val message: String?, val failed: Boolean) : ControlPhaseEvent
@@ -108,9 +112,30 @@ sealed interface ControlPhaseEvent {
         val reason: String,
         val nowMs: Long,
         val hasDisplayEffect: Boolean,
+        /** effect 的语义锚点（指令下发时刻）；0 回退到 [nowMs]。 */
+        val issuedAtMs: Long = 0L,
     ) : ControlPhaseEvent
 
-    data class Succeed(val label: String, val nowMs: Long) : ControlPhaseEvent
+    data class Succeed(
+        val label: String,
+        val nowMs: Long,
+        /** effect 的语义锚点（指令下发时刻）；0 回退到 [nowMs]。 */
+        val issuedAtMs: Long = 0L,
+    ) : ControlPhaseEvent
+
+    /**
+     * 终态一次收口：相位与 effect 在同一次迁移里写完（W2）。
+     *
+     * @param effectLabel 成功时要保留的目标态指令名；null 表示没有可展示目标态（瞬时动作）。
+     * @param issuedAtMs 成功时 effect 的锚点；0 回退到当前墙钟。
+     */
+    data class Settled(
+        val message: String?,
+        val failed: Boolean,
+        val effectLabel: String?,
+        val issuedAtMs: Long,
+        val nowMs: Long,
+    ) : ControlPhaseEvent
 }
 
 data class ControlPhaseTransition(
@@ -136,6 +161,7 @@ object ControlPhaseMachine {
             )
             is ControlPhaseEvent.SentUnconfirmed -> sentUnconfirmed(facts, event)
             is ControlPhaseEvent.Succeed -> succeed(facts, event)
+            is ControlPhaseEvent.Settled -> settled(facts, event)
         }
 
     private fun queue(
@@ -165,7 +191,7 @@ object ControlPhaseMachine {
     ): ControlPhaseTransition {
         if (!facts.canWrite() || !event.hasDisplayEffect) return unchanged(facts)
         return unchanged(facts).copy(
-            effect = EffectDirective.Set(event.label, event.nowMs),
+            effect = EffectDirective.Set(event.label, anchor(event.issuedAtMs, event.nowMs)),
         )
     }
 
@@ -182,7 +208,7 @@ object ControlPhaseMachine {
             ),
             // 有可展示目标态的指令在“开始执行”时就翻面；鸣笛这类翻不出字段的指令只清旧 effect。
             effect = if (event.hasDisplayEffect) {
-                EffectDirective.Set(event.label, event.nowMs)
+                EffectDirective.Set(event.label, anchor(event.issuedAtMs, event.nowMs))
             } else {
                 EffectDirective.Clear
             },
@@ -261,7 +287,7 @@ object ControlPhaseMachine {
             // 已发出待确认的锁存动作保留点击时翻过去的状态，否则图标会先翻后跳回旧值。
             facts.effectLabel == event.label &&
                 event.hasDisplayEffect &&
-                facts.effectMatches() -> EffectDirective.Renew(event.nowMs)
+                facts.effectMatches() -> EffectDirective.Renew(anchor(event.issuedAtMs, event.nowMs))
 
             facts.effectMatches() -> EffectDirective.Clear
             else -> EffectDirective.Keep
@@ -279,9 +305,44 @@ object ControlPhaseMachine {
     ): ControlPhaseTransition {
         if (!facts.canWrite()) return unchanged(facts)
         return unchanged(facts).copy(
-            effect = EffectDirective.Set(event.label, event.nowMs),
+            effect = EffectDirective.Set(event.label, anchor(event.issuedAtMs, event.nowMs)),
         )
     }
+
+    /**
+     * 终态一次收口（W2）：把在途相位清掉，相位与 effect 在同一次迁移里给出。
+     *
+     * 成功：保留目标态 effect（锚点 issuedAtMs）；失败/取消：撤掉属于本条的 effect。
+     * 与先写 DB 行、再分两次写镜像的旧顺序不同，这里相位 + effect 是一份结果，
+     * 外层一次 `edit {}` 落盘，不会出现“相位清了、effect 还挂着”的中间帧。
+     */
+    private fun settled(
+        facts: ControlPhaseFacts,
+        event: ControlPhaseEvent.Settled,
+    ): ControlPhaseTransition {
+        if (!facts.canClear()) return unchanged(facts)
+        val text = event.message?.takeIf { it.isNotBlank() }
+        val effect = when {
+            event.failed && facts.effectMatches() -> EffectDirective.Clear
+            !event.failed && event.effectLabel != null ->
+                EffectDirective.Set(event.effectLabel, anchor(event.issuedAtMs, event.nowMs))
+            else -> EffectDirective.Keep
+        }
+        return ControlPhaseTransition(
+            state = facts.state.copy(
+                queued = null,
+                running = null,
+                uncertain = null,
+                message = text,
+                failed = text != null && event.failed,
+            ),
+            effect = effect,
+        )
+    }
+
+    /** effect 锚点：优先指令下发时刻 issuedAtMs；缺失时回退事件墙钟。 */
+    private fun anchor(issuedAtMs: Long, nowMs: Long): Long =
+        issuedAtMs.takeIf { it > 0L } ?: nowMs
 
     private fun unchanged(facts: ControlPhaseFacts): ControlPhaseTransition =
         ControlPhaseTransition(facts.state)

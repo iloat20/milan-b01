@@ -1,7 +1,6 @@
 package com.milan.b01.data
 
-import com.milan.b01.protocol.ClimateMode
-import com.milan.b01.protocol.ControlCommands
+import com.milan.b01.protocol.CommandKey
 import kotlin.math.abs
 
 /**
@@ -220,13 +219,13 @@ object StatusMapper {
     fun normalisePressure(raw: Double?): Double? = raw?.takeIf { it.isFinite() }
         ?.let { if (abs(it) > 10) it / 100.0 else it }
 
-    private val WINDOW_STATUS_KEYS = listOf(
+    internal val WINDOW_STATUS_KEYS = listOf(
         "driverWindowStatus",
         "rightFrontWindowStatus",
         "leftRearWindowStatus",
         "rightRearWindowStatus",
     )
-    private val WINDOW_PERCENT_KEYS = listOf(
+    internal val WINDOW_PERCENT_KEYS = listOf(
         "leftFrontWindowPercent",
         "rightFrontWindowPercent",
         "leftRearWindowPercent",
@@ -348,51 +347,15 @@ object StatusMapper {
     /**
      * 控车成功后车端遥测可能滞后数秒，先按指令语义翻转本地信号，
      * 避免"点了通风仍显示已关闭"。非状态类指令原样返回。
+     *
+     * 具体写哪些信号由 [OptimisticSignals] 穷举定义：新增指令漏写会编译失败，
+     * 而不是像以前落进 `else -> return signals` 静默不动界面。
      */
-    fun optimisticSignals(signals: Map<String, String>, label: String): Map<String, String> {
-        ControlCommands.climateSpec(label)?.let { spec ->
-            val thermal = when (spec.mode) {
-                ClimateMode.COOL -> "cold"
-                ClimateMode.HEAT -> "hot"
-                ClimateMode.AUTO, ClimateMode.VENT -> "nohotcold"
-            }
-            return SignalOverlay.merge(signals, mapOf(
-                "acSwitch" to "1",
-                "acSetting" to "${spec.temperatureC}",
-                "acAirVolume" to "${spec.fanLevel}",
-                "climateMode" to thermal,
-                "acOperateMode" to if (spec.mode == ClimateMode.AUTO) "auto" else "manual",
-                "recirculationMode" to if (spec.mode == ClimateMode.VENT) "out" else "in",
-            ))
-        }
-        val patch = when (label) {
-            // 2 = 留缝微开（约 15%），5 = 四窗各降 50%；车端只回报开/关，百分比由本地下发值推定。
-            "车窗通风" -> WINDOW_STATUS_KEYS.associateWith { "1" } +
-                WINDOW_PERCENT_KEYS.associateWith { "15" }
-            "车窗半开" -> WINDOW_STATUS_KEYS.associateWith { "1" } +
-                WINDOW_PERCENT_KEYS.associateWith { "50" }
-            "车窗全关" -> WINDOW_STATUS_KEYS.associateWith { "0" } +
-                WINDOW_PERCENT_KEYS.associateWith { "0" }
-            "开哨兵" -> mapOf("sentryMode" to "1")
-            "关哨兵" -> mapOf("sentryMode" to "0")
-            "开空调", "极速降温", "极速升温", "极速通风" -> mapOf("acSwitch" to "1")
-            // 除霜/除味都拉起空调；除味写命名值 out/nohotcold（climate() 只认符号值，写数字 0 会变未知）。
-            "前挡除霜" -> mapOf("acSwitch" to "1", "windshieldDefrost" to "1", "acAirVolume" to "5")
-            "换气除味" -> mapOf("acSwitch" to "1", "recirculationMode" to "out", "climateMode" to "nohotcold")
-            // 遮阳帘只有全开/全关两档：乐观值直接写成 100/0，与 1724 的 0..100 语义一致。
-            "开遮阳帘" -> mapOf("roofOpening" to "100")
-            "关遮阳帘" -> mapOf("roofOpening" to "0")
-            "开电池预热" -> mapOf("batteryThermalRequest" to "4")
-            "关电池预热" -> mapOf("batteryThermalRequest" to "0")
-            "关空调" -> mapOf("acSwitch" to "0")
-            "开后备箱" -> mapOf("bbcmBackDoorStatus" to "1")
-            "关后备箱" -> mapOf("bbcmBackDoorStatus" to "0")
-            "开始充电" -> mapOf("chargeState" to "${ChargeState.CHARGING}")
-            "停止充电" -> mapOf("chargeState" to "${ChargeState.IDLE}")
-            "上锁" -> mapOf("driverDoorLockStatus" to "1")
-            "解锁" -> mapOf("driverDoorLockStatus" to "0")
-            else -> return signals
-        }
+    fun optimisticSignals(signals: Map<String, String>, label: String): Map<String, String> =
+        optimisticSignals(signals, CommandKey.parse(label))
+
+    fun optimisticSignals(signals: Map<String, String>, key: CommandKey): Map<String, String> {
+        val patch = OptimisticSignals.of(key) ?: return signals
         return SignalOverlay.merge(signals, patch)
     }
 }

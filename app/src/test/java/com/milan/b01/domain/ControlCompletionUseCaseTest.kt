@@ -240,6 +240,38 @@ class ControlCompletionUseCaseTest {
         assertNull("迟到回执被忽略时仍要撤掉本条的执行中相位", StatusMirror.peek(context)?.pendingLabel)
     }
 
+    @Test
+    fun `confirmed success settles phase and keeps the target effect`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+
+        val result = completion.handleReceipt(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            receipt = ControlReceipt.Confirmed(
+                msgId = "msg-9",
+                state = "已完成",
+                source = ConfirmationSource.GATEWAY,
+            ),
+            issuedAtMs = System.currentTimeMillis(),
+            allowed = true,
+        )
+
+        assertEquals(ControlCompletionResult.Confirmed, result)
+        assertEquals(ControlQueueStatus.SUCCEEDED, queue.find(id)?.status)
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+        assertEquals("上锁", StatusMirror.activeEffect(context, VIN))
+        // W2：终态行与镜像相位同阶段，没有残留在途槽位。
+        assertNull(
+            com.milan.b01.data.ControlStageConsistency.mismatch(
+                queue.find(id),
+                StatusMirror.peek(context),
+            ),
+        )
+    }
+
     /** 写入一帧"正在执行"的展示状态，并返回队列行 id。 */
     private suspend fun startInFlight(command: ControlCommand): Long {
         StatusMirror.write(context, StatusSnapshot(vin = VIN, locked = true))

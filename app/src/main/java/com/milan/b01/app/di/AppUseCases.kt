@@ -196,6 +196,15 @@ class AppUseCases private constructor(private val application: Application) {
         ClearCacheUseCase(statusCache, history, surfaceNotifier)
     }
 
+    /**
+     * 车况刷新的进程级单飞。
+     *
+     * 首页、周期 Worker、控车 Worker、前台服务各持一个 [RefreshVehicleStatusUseCase]，
+     * 但必须共用这一个去重器；否则四条路径只是“各自串行”，跨路径仍然并发，
+     * 弱网下晚返回的旧帧会覆盖刚写入的新帧（小组件时间倒退/锁态回跳）。
+     */
+    private val statusDedupe by lazy { RefreshVehicleStatusUseCase.sharedDedupe() }
+
     /** 后台与小组件用的车况刷新：每次都推，窗口 0；UseCase 无状态，共享一个实例即可。 */
     val statusRefresh: RefreshVehicleStatusUseCase by lazy {
         createStatusRefresh(SurfacePushThrottle(minIntervalMs = 0L))
@@ -206,7 +215,7 @@ class AppUseCases private constructor(private val application: Application) {
      *
      * 节流窗口由调用方持有的 [SurfacePushThrottle] 决定：首页要 60 秒（30 秒一轮，
      * 没变化就不重建 RemoteViews），后台 Worker 每次都推。
-     * UseCase 本身已无状态，不再需要"每次返回新实例"来隔离节流。
+     * 去重器则固定共用 [statusDedupe]，节流与单飞是两件事，不能一起按实例隔离。
      */
     fun createStatusRefresh(throttle: SurfacePushThrottle): RefreshVehicleStatusUseCase =
         RefreshVehicleStatusUseCase(
@@ -221,6 +230,7 @@ class AppUseCases private constructor(private val application: Application) {
             reconcileControlPhases,
             alerts = vehicleAlerts,
             capabilities = vehicleCapabilities,
+            dedupe = statusDedupe,
         )
 
     /**

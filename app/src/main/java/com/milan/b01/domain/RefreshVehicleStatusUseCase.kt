@@ -3,6 +3,7 @@ package com.milan.b01.domain
 import com.milan.b01.data.HistoryRepository
 import com.milan.b01.data.SessionRepository
 import com.milan.b01.data.StatusCache
+import com.milan.b01.data.StatusMirrorKeys
 import com.milan.b01.data.StatusOptimism
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.Vehicle
@@ -10,6 +11,7 @@ import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.data.VehicleRepository
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.util.ignoreFailure
+import com.milan.b01.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -73,14 +75,40 @@ class RefreshVehicleStatusUseCase(
     private val alerts: VehicleAlertSink? = null,
     /** 车辆列表解析后的能力缓存；首页/后台每次解析都刷新，系统入口入队时同步读。 */
     private val capabilities: VehicleCapabilityStore? = null,
+    /** 可注入的时钟，让去重窗口能在纯 JVM 上被测。 */
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    /**
+     * 同车窗口去重。
+     *
+     * 默认每个实例一份（旧测试/独立入口的语义）；生产装配必须由 `AppUseCases`
+     * 注入**同一个**进程级实例，否则首页与后台 Worker 仍是两条并发请求，
+     * 晚返回的旧帧照样能覆盖镜像。见 [sharedDedupe]。
+     */
+    private val dedupe: RefreshDedupe = RefreshDedupe(windowMs = DEDUPE_WINDOW_MS, nowMs = nowMs),
 ) {
 
     /**
+     * 车况刷新入口，带**同车窗口去重**。
+     *
+     * 首页 30 秒轮询、控车收尾、`StatusRefreshWorker`、小组件生命周期广播经常在同一个瞬间
+     * 各触发一次。以前四条路径并发打到网关，除了多一份流量，更麻烦的是晚返回的那条会把
+     * 旧响应写进镜像和桌面。现在由 [RefreshDedupe] 串行化：非强制调用在窗口内复用上一次结果；
+     * 用户下拉刷新（`forceSurfacePush = true`）平时穿透，恰好遇到在途刷新时等它成功并复用，
+     * 在途失败才真的重试，保证“我现在就要最新”不被吞掉。
+     *
      * @param vehicle 已知车辆（首页缓存了就不必每轮都拉车辆列表）；null 时自行解析。
-     * @param forceSurfacePush 用户主动刷新（下拉）传 true：跳过桌面推送节流窗口。
-     *   常规轮询保持 false，避免车况没变时每 30 秒重建一次 RemoteViews。
+     * @param forceSurfacePush 用户主动刷新（下拉）传 true：跳过桌面推送节流窗口；
+     *   去重窗口仍生效，但若恰有在途刷新则等它成功并复用，失败才重新取数。
      */
     suspend fun execute(
+        vehicle: Vehicle? = null,
+        forceSurfacePush: Boolean = false,
+    ): VehicleStatusResult =
+        dedupe.run(vin = vehicle?.vin, force = forceSurfacePush) {
+            refresh(vehicle, forceSurfacePush)
+        }
+
+    private suspend fun refresh(
         vehicle: Vehicle? = null,
         forceSurfacePush: Boolean = false,
     ): VehicleStatusResult {
@@ -128,14 +156,21 @@ class RefreshVehicleStatusUseCase(
         // 首页/小组件一起被旧推断盖回去，表现为"车已经解锁了，界面还说已上锁"。
         val effect = mirror.activeEffect(target.vin)
         val effectAt = mirror.activeEffectAt(target.vin)
+        val effectBoundId = mirror.activeEffectBoundId(target.vin)
         val dataAt = StatusOptimism.dataTime(
             capturedAtMs = observed.capturedAtMs,
             receivedAtMs = observed.receivedAtMs,
             capturedAtSource = observed.capturedAtSource,
         )
-        val effective = if (
-            effect == null || !StatusOptimism.effectCovers(dataAt, effectAt)
-        ) {
+        val telemetryWins = StatusOptimism.telemetryWins(
+            boundId = effectBoundId,
+            issuedAtMs = effectAt,
+            nowMs = nowMs(),
+            ttlMs = StatusMirrorKeys.EFFECT_TTL_MS,
+            dataAtMs = dataAt,
+            sameVin = true,
+        )
+        val effective = if (effect == null || telemetryWins) {
             observed
         } else {
             StatusOptimism.applyTo(observed, effect)
@@ -269,18 +304,36 @@ class RefreshVehicleStatusUseCase(
             "${StatusSignature.of(it, name.orEmpty())}|$freshness|error:none|$phase"
         } ?: "error:$error|$phase"
         if (!throttle.shouldPush(signature, force)) return false
+        // 不再额外发 Telemetry("status-push")：镜像写入本身以 ControlStateStore.commit 收尾，
+        // 提交点已经发出 Refresh("commit:status:write"/"status:error")，重绘协调器会合并事件；
+        // 再补一条只会让“一次刷新一条总线事件”的断言变成两条。
         if (status != null && name != null) {
             // 镜像/桌面刷新只是展示层；写失败不能让一次成功的车况刷新被外层当成网络失败，
-            // 更不能把 Loaded 结果变成 Failed。
-            ignoreFailure { cache.write(status, name) }
-        } else {
-            ignoreFailure { cache.writeError(error ?: "同步失败", expectedVin = vin) }
+            // 更不能把 Loaded 结果变成 Failed。写入侧还会拒绝比镜像更旧的服务端帧。
+            return runCatchingCancellable { cache.write(status, name) }.getOrDefault(false)
         }
-        ignoreFailure { surfaceNotifier.publish(SurfaceEvent.Telemetry(status?.vin ?: vin.orEmpty(), "status-push")) }
+        ignoreFailure { cache.writeError(error ?: "同步失败", expectedVin = vin) }
         return true
     }
 
-    private companion object {
-        const val DEFAULT_NAME = "我的 B01"
+    companion object {
+        private const val DEFAULT_NAME = "我的 B01"
+
+        /**
+         * 同车去重窗口。
+         *
+         * 必须短于首页 30 秒轮询间隔，又长到能盖住“控车收尾 + Worker 补偿 + 小组件广播”
+         * 这一串相邻调用；1.5 秒已经覆盖实测的同刻抖动，再长就会吞掉用户连续两次下拉刷新之间的真实变化。
+         */
+        const val DEDUPE_WINDOW_MS = 1_500L
+
+        /**
+         * 进程级共享的去重器。
+         *
+         * 四条刷新路径（首页、`StatusRefreshWorker`、控车 Worker、前台服务）必须共用
+         * 同一个实例，否则“串行化”只在自己那一路成立。`AppUseCases` 只建一次。
+         */
+        internal fun sharedDedupe(nowMs: () -> Long = System::currentTimeMillis): RefreshDedupe =
+            RefreshDedupe(windowMs = DEDUPE_WINDOW_MS, nowMs = nowMs)
     }
 }

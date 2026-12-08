@@ -12,7 +12,7 @@ import com.milan.b01.ui.control.verificationFeedback
  */
 internal fun verificationTitle(verification: VerificationState): String =
     ControlFeedbackCopy.notice(verificationFeedback(verification))?.title
-        ?: "${verification.label}：已发出，待车辆确认"
+        ?: "${verification.label}：未确认，可能已执行"
 
 internal fun verificationBody(verification: VerificationState): String =
     ControlFeedbackCopy.notice(verificationFeedback(verification))?.description.orEmpty()

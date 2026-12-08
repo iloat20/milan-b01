@@ -20,9 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.protocol.ControlCommand
+import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.MilanCircleAction
@@ -41,7 +43,7 @@ private const val COLUMN_ACTIONS = 3
 @Composable
 internal fun ClimateCard(
     status: VehicleStatus,
-    running: String?,
+    gate: ControlGate,
     onControl: (ControlCommand) -> Unit,
 ) {
     val on = acOn(status)
@@ -51,20 +53,18 @@ internal fun ClimateCard(
     MilanCard(padding = HomeDensity.card) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.Bottom) {
-                    Text(
-                        // 没上报设定温度时不能编一个 24°C：用户会据此以为空调真设在 24 度。
-                        setTemp?.let { "${it.toInt()}" } ?: "--",
-                        style = MaterialTheme.typography.displayMedium.copy(fontSize = MilanTextSize.Value),
-                        color = if (on == true) MilanText else MilanSecondary,
-                    )
-                    Text(
-                        "°C",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MilanTertiary,
-                        modifier = Modifier.padding(bottom = 4.dp, start = 2.dp),
-                    )
-                }
+                MetricBaseline(
+                    // 没上报设定温度时不能编一个 24°C：用户会据此以为空调真设在 24 度。
+                    value = setTemp?.let { "${it.toInt()}" } ?: "--",
+                    // 28sp 的中号数字用 displaySmall（Normal 字重），不用 Light 的 displayMedium 缩小。
+                    valueStyle = MaterialTheme.typography.displaySmall.copy(
+                        fontSize = MilanTextSize.Value,
+                        lineHeight = 34.sp,
+                    ),
+                    valueColor = if (on == true) MilanText else MilanSecondary,
+                    unit = "°C",
+                    unitColor = MilanTertiary,
+                )
                 Text("空调设定温度", style = MaterialTheme.typography.labelSmall, color = MilanTertiary)
             }
             Column(horizontalAlignment = Alignment.End) {
@@ -116,12 +116,17 @@ internal fun ClimateCard(
         Spacer(Modifier.height(8.dp))
         // 状态未知时不要猜成“关着”：磁贴路径已经明确拒绝这种猜测，首页必须一致。
         val acCommand = when (on) {
-            true -> ControlCommands.byLabel("关空调")
-            false -> ControlCommands.byLabel("开空调")
+            true -> ControlCommands[CommandKey.Static.AC_OFF]
+            false -> ControlCommands[CommandKey.Static.AC_ON]
             null -> null
         }
-        val quickCommands = listOf("极速降温", "极速升温", "极速通风", "前挡除霜", "换气除味")
-            .mapNotNull { ControlCommands.byLabel(it) }
+        val quickCommands = listOf(
+            CommandKey.Static.QUICK_COOL,
+            CommandKey.Static.QUICK_HEAT,
+            CommandKey.Static.QUICK_VENT,
+            CommandKey.Static.DEFROST,
+            CommandKey.Static.AIR_REFRESH,
+        ).map { ControlCommands[it] }
         val tiles = buildList {
             acCommand?.let { add(it) }
             addAll(quickCommands)
@@ -141,8 +146,8 @@ internal fun ClimateCard(
                                 "换气除味" -> MilanIconKind.Refresh
                                 else -> MilanIconKind.Power
                             },
-                            busy = running == command.label,
-                            enabled = running == null,
+                            busy = gate.busyWith(command),
+                            enabled = gate.isOpen,
                             active = command == acCommand && on == true,
                             modifier = Modifier.weight(1f),
                             onClick = { onControl(command) },
@@ -156,13 +161,13 @@ internal fun ClimateCard(
         // 精确设定是 0.9.5 里最有价值的一条：MILAN 过去只能在 24°C 和极速三档之间二选一。
         TextButton(
             onClick = { showClimateDialog = true },
-            enabled = running == null,
+            enabled = gate.isOpen,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 "调节温度与风量",
                 style = MaterialTheme.typography.labelMedium,
-                color = if (running == null) MilanSecondary else MilanTertiary,
+                color = if (gate.isOpen) MilanSecondary else MilanTertiary,
             )
             Spacer(Modifier.width(4.dp))
             MilanIcon(MilanIconKind.Chevron, size = 12.dp, tint = MilanTertiary)

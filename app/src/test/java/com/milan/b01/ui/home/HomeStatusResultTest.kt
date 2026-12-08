@@ -7,6 +7,7 @@ import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState
 import com.milan.b01.domain.VehicleStatusResult
 import com.milan.b01.domain.VehicleStatusSnapshot
+import com.milan.b01.protocol.CommandKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -81,7 +82,7 @@ class HomeStatusResultTest {
             verification = VerificationState("锁车", VerificationPhase.WAITING),
             controlMessage = "上一条",
             controlFailed = true,
-            runningCommand = "锁车",
+            runningCommand = CommandKey.parse("锁车"),
             pendingCommand = null,
         ).afterStatusResult(VehicleStatusResult.NotLoggedIn)
 
@@ -99,7 +100,7 @@ class HomeStatusResultTest {
         val state = HomeUiState(
             vehicle = vehicle(),
             status = status(),
-            runningCommand = "锁车",
+            runningCommand = CommandKey.parse("锁车"),
         ).afterStatusResult(VehicleStatusResult.NoVehicle("账号下没有可用的车辆"))
 
         assertNull(state.vehicle)

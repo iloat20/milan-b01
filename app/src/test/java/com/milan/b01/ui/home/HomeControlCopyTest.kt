@@ -15,7 +15,7 @@ class HomeControlCopyTest {
     fun `waiting copy says sent and not confirmed`() {
         val waiting = state(VerificationPhase.WAITING, UnconfirmedReason.NO_CONFIRMATION)
 
-        assertEquals("上锁：已发出，待车辆确认", verificationTitle(waiting))
+        assertEquals("上锁：未确认，可能已执行", verificationTitle(waiting))
         assertFalse(verificationTitle(waiting).contains("成功"))
         assertFalse(verificationBody(waiting).contains("失败"))
     }
