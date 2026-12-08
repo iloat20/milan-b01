@@ -6,10 +6,10 @@
 
 ## 下载
 
-- [MILAN-B01-0.4.70-release.apk](dist/MILAN-B01-0.4.70-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
-- 本版事实见 [0.4.70 发布清单](docs/releases/0.4.70.md)。
+- [MILAN-B01-0.4.71-release.apk](dist/MILAN-B01-0.4.71-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
+- 本版事实见 [0.4.71 发布清单](docs/releases/0.4.71.md)。
 
-0.4.70 把控车链路收成一套：乐观状态按 `pendingId` 在 TTL 内锁定，失败或取消立即撤掉，到期交还真实遥测；终态收口一次写入相位与 effect；FGS 存活时在服务内做 2s/6s 两段补拉，起不来才交给 WorkManager；指令身份从中文文案换成 `CommandKey`，四张规则表改成穷举 `when`；新增六阶段控车时间线，卡在哪一段可直接从 logcat 单行读出。首页、小组件、磁贴的等待文案也统一到同一份分级词表。
+0.4.71 是工程收口版：push / PR 现在会跑 ktlint、detekt 死代码、单测、Android Lint 与文档契约，push 同时并行跑 `:core` 变异测试；全仓做了一次 ktlint 格式化并清掉无用的 import / 局部变量，APK 行为与 0.4.70 一致。控车链路的改动见 [0.4.70 发布清单](docs/releases/0.4.70.md)。
 
 ## 现在是什么
 
