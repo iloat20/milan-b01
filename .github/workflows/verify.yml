@@ -11,7 +11,8 @@ on:
     - cron: '0 18 * * 0'
 
 concurrency:
-  group: verify-${{ github.ref }}
+  # 按事件分组：push 不取消定时/手动的变异任务，变异任务也不会取消正在跑的 verify。
+  group: verify-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 permissions:
