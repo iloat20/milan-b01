@@ -35,8 +35,7 @@ object StatusOptimism {
      * 时间戳缺失（0）按旧数据兼容：没有采集时间就无法证明它比指令更新，
      * 保留原行为，避免升级后突然丢失乐观翻面。
      */
-    fun effectCovers(dataCapturedAtMs: Long, effectAtMs: Long): Boolean =
-        effectAtMs <= 0L || dataCapturedAtMs <= 0L || effectAtMs >= dataCapturedAtMs
+    fun effectCovers(dataCapturedAtMs: Long, effectAtMs: Long): Boolean = effectAtMs <= 0L || dataCapturedAtMs <= 0L || effectAtMs >= dataCapturedAtMs
 
     /**
      * 一帧遥测是否允许盖掉当前 effect；规则见 [ControlEffectArbitration]。

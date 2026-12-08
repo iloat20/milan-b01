@@ -40,7 +40,8 @@ enum class ControlCommandState(val storage: String) {
     CANCELLED(ControlQueueStatus.CANCELLED),
 
     /** 排队超过硬 TTL，从未下发。 */
-    EXPIRED(ControlQueueStatus.EXPIRED);
+    EXPIRED(ControlQueueStatus.EXPIRED),
+    ;
 
     /**
      * 正常流程的终态。`FAILED/UNVERIFIED` 仍允许被迟到的网关确认纠正为成功，
@@ -59,8 +60,7 @@ enum class ControlCommandState(val storage: String) {
         )
 
         /** 老数据里的未知字符串返回 null：兼容优先，不把一条历史行判成非法。 */
-        fun of(storage: String?): ControlCommandState? =
-            values().firstOrNull { it.storage == storage }
+        fun of(storage: String?): ControlCommandState? = values().firstOrNull { it.storage == storage }
     }
 }
 
@@ -123,8 +123,7 @@ object ControlCommandTransitions {
         ),
     )
 
-    fun isAllowed(from: ControlCommandState, to: ControlCommandState): Boolean =
-        to in allowed[from].orEmpty()
+    fun isAllowed(from: ControlCommandState, to: ControlCommandState): Boolean = to in allowed[from].orEmpty()
 
     /**
      * @return null 表示允许；否则返回 `FROM -> TO`，调用方直接写日志。

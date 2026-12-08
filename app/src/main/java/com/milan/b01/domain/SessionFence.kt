@@ -20,5 +20,4 @@ internal data class SessionFence(
 }
 
 /** 以当前会话为一条车辆操作建立栅栏；未登录时返回 null，调用方按原有测试路径处理。 */
-internal fun StoredSession.fenceFor(vin: String): SessionFence =
-    SessionFence(accountId = accountId, vin = vin, epoch = sessionEpoch)
+internal fun StoredSession.fenceFor(vin: String): SessionFence = SessionFence(accountId = accountId, vin = vin, epoch = sessionEpoch)

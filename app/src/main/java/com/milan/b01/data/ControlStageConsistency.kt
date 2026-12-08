@@ -23,14 +23,19 @@ object ControlStageConsistency {
         return when (row.status) {
             ControlQueueStatus.PENDING ->
                 if (pending == null && queued == null) "PENDING 行缺少排队/执行中相位" else null
+
             ControlQueueStatus.RUNNING ->
                 if (pending == null) "RUNNING 行缺少执行中相位" else null
+
             ControlQueueStatus.UNCERTAIN ->
                 if (uncertain == null) "UNCERTAIN 行缺少结果确认中相位" else null
+
             ControlQueueStatus.SENT_UNCONFIRMED ->
                 if (!waiting) "SENT_UNCONFIRMED 行缺少待确认相位" else null
+
             in ControlQueueStatus.TERMINAL ->
                 if (transientSlot) "终态行 ${row.status} 仍残留在途相位" else null
+
             else -> null
         }
     }

@@ -1,8 +1,8 @@
 package com.milan.b01.data
 
 import com.milan.b01.protocol.ApiException
-import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.AuthApi
+import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.HttpTransport
 import com.milan.b01.protocol.MilanHttp
@@ -13,9 +13,9 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeout
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -104,72 +104,72 @@ class VehicleRepository(
         return try {
             withTimeout(ENERGY_TOTAL_TIMEOUT_MS) {
                 coroutineScope {
-                val mainTask = async {
-                    val recent = runCatchingCancellable {
-                        attempt(creds) { c ->
-                            api.recentMileageEnergy(
-                                old = c.old,
-                                gateway = c.gateway,
-                                deviceId = c.stored.deviceId,
-                                vin = vin,
-                                carType = carType,
-                                beginTimeMs = recentRange.beginMs,
-                                endTimeMs = recentRange.endMs,
-                            )
-                        }
-                    }
-                    loadEnergyMileage(
-                        recent = { recent },
-                        detail = {
-                            runCatchingCancellable {
-                                attempt(creds) { c ->
-                                    api.energyDetail(
-                                        old = c.old,
-                                        gateway = c.gateway,
-                                        deviceId = c.stored.deviceId,
-                                        vin = vin,
-                                        carType = carType,
-                                        // 历史累计明细用秒级时间戳（近 7 天才是毫秒），混用会被当成未来区间。
-                                        beginTime = sincePurchase / 1000,
-                                        endTime = nowMs / 1000,
-                                    )
-                                }
+                    val mainTask = async {
+                        val recent = runCatchingCancellable {
+                            attempt(creds) { c ->
+                                api.recentMileageEnergy(
+                                    old = c.old,
+                                    gateway = c.gateway,
+                                    deviceId = c.stored.deviceId,
+                                    vin = vin,
+                                    carType = carType,
+                                    beginTimeMs = recentRange.beginMs,
+                                    endTimeMs = recentRange.endMs,
+                                )
                             }
-                        },
-                        nowMs = nowMs,
-                    )
-                }
-            val weeklyTask = async {
-                runCatchingCancellable {
-                    attempt(creds) { c ->
-                        api.weeklyRank(c.old, c.gateway, c.stored.deviceId, vin, carType)
-                    }
-                }.getOrNull()
-            }
-            val compositionTask = async {
-                runCatchingCancellable {
-                    attempt(creds) { c ->
-                        api.lastWeekEnergy(
-                            old = c.old,
-                            gateway = c.gateway,
-                            deviceId = c.stored.deviceId,
-                            vin = vin,
-                            carType = carType,
-                            beginTime = lastWeekRange.beginSeconds,
-                            endTime = lastWeekRange.endSeconds,
+                        }
+                        loadEnergyMileage(
+                            recent = { recent },
+                            detail = {
+                                runCatchingCancellable {
+                                    attempt(creds) { c ->
+                                        api.energyDetail(
+                                            old = c.old,
+                                            gateway = c.gateway,
+                                            deviceId = c.stored.deviceId,
+                                            vin = vin,
+                                            carType = carType,
+                                            // 历史累计明细用秒级时间戳（近 7 天才是毫秒），混用会被当成未来区间。
+                                            beginTime = sincePurchase / 1000,
+                                            endTime = nowMs / 1000,
+                                        )
+                                    }
+                                }
+                            },
+                            nowMs = nowMs,
                         )
                     }
-                }.getOrNull()
-            }
+                    val weeklyTask = async {
+                        runCatchingCancellable {
+                            attempt(creds) { c ->
+                                api.weeklyRank(c.old, c.gateway, c.stored.deviceId, vin, carType)
+                            }
+                        }.getOrNull()
+                    }
+                    val compositionTask = async {
+                        runCatchingCancellable {
+                            attempt(creds) { c ->
+                                api.lastWeekEnergy(
+                                    old = c.old,
+                                    gateway = c.gateway,
+                                    deviceId = c.stored.deviceId,
+                                    vin = vin,
+                                    carType = carType,
+                                    beginTime = lastWeekRange.beginSeconds,
+                                    endTime = lastWeekRange.endSeconds,
+                                )
+                            }
+                        }.getOrNull()
+                    }
 
-            val (mileage, recentError) = mainTask.await()
-            val weekly = weeklyTask.await()
-            val composition = compositionTask.await()
-            val report = EnergyParser.parse(mileage, weekly, composition, nowMs)
-            if (!report.hasAnyData) {
-                throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
-            }
-            report
+                    val (mileage, recentError) = mainTask.await()
+                    val weekly = weeklyTask.await()
+                    val composition = compositionTask.await()
+                    val report = EnergyParser.parse(mileage, weekly, composition, nowMs)
+                    if (!report.hasAnyData) {
+                        throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
+                    }
+                    report
                 }
             }
         } catch (e: TimeoutCancellationException) {
@@ -178,7 +178,7 @@ class VehicleRepository(
         }
     }
 
-    /**
+    /*
      * 服务端充电历史已随全屏数据页删除；首页不再请求该接口。
      */
 
@@ -255,11 +255,13 @@ class VehicleRepository(
         // 网关回执与遥测佐证并行：网关迟迟不回执时，晚于下发的新鲜车况可以更早证明执行。
         // 非后备箱的预算短于轮询窗口，等不到也不额外拉长“执行中”。
         val telemetryBudgetMs =
-            if (command.label == "开后备箱" || command.label == "关后备箱") TRUNK_TELEMETRY_BUDGET_MS
-            else TELEMETRY_BUDGET_MS
+            if (command.label == "开后备箱" || command.label == "关后备箱") {
+                TRUNK_TELEMETRY_BUDGET_MS
+            } else {
+                TELEMETRY_BUDGET_MS
+            }
         val confirmation = telemetryFactory?.create({ loadStatus(vin, carType) }, telemetryBudgetMs)
-        suspend fun telemetry(): ControlReceipt? =
-            confirmation?.confirm(command.label, issuedAtMs, preState)
+        suspend fun telemetry(): ControlReceipt? = confirmation?.confirm(command.label, issuedAtMs, preState)
 
         if (msgId.isBlank()) {
             return if (command.momentary) {

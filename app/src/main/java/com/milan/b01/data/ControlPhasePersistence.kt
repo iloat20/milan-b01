@@ -63,8 +63,7 @@ internal object ControlPhasePersistence {
     }
 
     /** 状态与指令都没变时不必写盘，也不必让快照缓存失效。 */
-    fun isNoOp(facts: ControlPhaseFacts, transition: ControlPhaseTransition): Boolean =
-        transition == ControlPhaseTransition(facts.state)
+    fun isNoOp(facts: ControlPhaseFacts, transition: ControlPhaseTransition): Boolean = transition == ControlPhaseTransition(facts.state)
 
     fun apply(
         prefs: SharedPreferences,
@@ -141,18 +140,21 @@ internal object ControlPhasePersistence {
     ) {
         when (directive) {
             EffectDirective.Keep -> Unit
+
             EffectDirective.Clear -> {
                 remove(K.KEY_EFFECT)
                 remove(K.KEY_EFFECT_AT)
                 remove(K.KEY_EFFECT_VIN)
                 remove(K.KEY_EFFECT_ID)
             }
+
             is EffectDirective.Set -> {
                 putString(K.KEY_EFFECT, directive.label)
                 putLong(K.KEY_EFFECT_AT, directive.atMs)
                 putString(K.KEY_EFFECT_VIN, facts.vin)
                 facts.pendingId?.takeIf { it > 0L }?.let { putLong(K.KEY_EFFECT_ID, it) }
             }
+
             is EffectDirective.Renew -> {
                 facts.effectLabel?.let { putString(K.KEY_EFFECT, it) }
                 putLong(K.KEY_EFFECT_AT, directive.atMs)
@@ -168,13 +170,16 @@ internal object ControlPhasePersistence {
     ) {
         when (directive) {
             VerificationDirective.Keep -> Unit
+
             VerificationDirective.Clear -> ControlVerificationStore.clearFor(this, facts.vin)
+
             is VerificationDirective.SetWaiting -> {
                 putString(K.controlKey(K.KEY_VERIFY_LABEL, facts.vin), directive.label)
                 putString(K.controlKey(K.KEY_VERIFY_PHASE, facts.vin), VerificationPhase.WAITING.name)
                 putString(K.controlKey(K.KEY_VERIFY_REASON, facts.vin), directive.reason)
                 putLong(K.controlKey(K.KEY_VERIFY_SINCE, facts.vin), directive.sinceMs)
             }
+
             is VerificationDirective.AddExtra -> {
                 putStringSet(
                     K.controlKey(K.KEY_VERIFY_PENDING, facts.vin),
@@ -186,11 +191,9 @@ internal object ControlPhasePersistence {
 
     private fun Map<String, *>.string(key: String): String? = this[key] as? String
 
-    private fun Map<String, *>.long(key: String, fallback: Long): Long =
-        (this[key] as? Long) ?: fallback
+    private fun Map<String, *>.long(key: String, fallback: Long): Long = (this[key] as? Long) ?: fallback
 
     private fun Map<String, *>.bool(key: String): Boolean = (this[key] as? Boolean) ?: false
 
-    private fun Map<String, *>.stringSet(key: String): Set<String>? =
-        (this[key] as? Set<*>)?.mapNotNull { it as? String }?.toSet()
+    private fun Map<String, *>.stringSet(key: String): Set<String>? = (this[key] as? Set<*>)?.mapNotNull { it as? String }?.toSet()
 }

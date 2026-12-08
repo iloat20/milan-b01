@@ -23,6 +23,7 @@ object ShumeiSecurityManager {
     @Volatile
     private var smClass: Class<*>? = null
     private var sdkLoader: ClassLoader? = null
+
     @Volatile
     private var initializationFailure = DeviceSecurityFailure.NOT_INITIALIZED
 
@@ -93,9 +94,13 @@ object ShumeiSecurityManager {
                     callback(args?.getOrNull(0) as? String)
                     null
                 }
+
                 "equals" -> instance === args?.getOrNull(0)
+
                 "hashCode" -> System.identityHashCode(instance)
+
                 "toString" -> "DeviceSecurityCallback"
+
                 else -> null
             }
         }

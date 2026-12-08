@@ -24,11 +24,10 @@ inline fun ignoreFailure(block: () -> Unit) {
  * 调用方继续发下一段请求，表现为“页面退了/登出了，网络还在跑”。所有 suspend 边界
  * 应优先用这个包装，而不是裸 `runCatching`。
  */
-inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
-    try {
-        Result.success(block())
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        Result.failure(e)
-    }
+inline fun <T> runCatchingCancellable(block: () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    Result.failure(e)
+}

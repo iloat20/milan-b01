@@ -55,7 +55,7 @@ try {
         }
     }
 
-    $tasks = @(':core:test', ':app:testDebugUnitTest')
+    $tasks = @('ktlintCheck', ':core:detektMain', ':app:detektDebug', ':core:test', ':app:testDebugUnitTest')
     if (-not $SkipLint) { $tasks += ':app:lintDebug' }
 
     Write-Host ("verify: " + ($tasks -join ' ')) -ForegroundColor Cyan

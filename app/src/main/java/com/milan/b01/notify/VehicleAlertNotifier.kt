@@ -100,21 +100,20 @@ internal class VehicleAlertNotifier(
         manager.notify(notificationId(vin, alert.kind), buildNotification(channel, alert))
     }
 
-    private fun buildNotification(channel: AlertChannel, alert: VehicleAlert) =
-        NotificationCompat.Builder(appContext, channel.id)
-            // 通知小图标必须是单色 alpha 图形；用 launcher 自适应前景会在状态栏显示成一团白块。
-            .setSmallIcon(R.drawable.ic_tesla_car)
-            .setContentTitle(alert.title)
-            .setContentText(alert.message)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(alert.message))
-            .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            // 不能设 onlyAlertOnce：同一 VIN + 同一类事件复用同一个 id，下一次真实事件
-            // （例如第二天再次开始充电）会更新这条通知；onlyAlertOnce 会让它静默更新，
-            // 用户只看到横幅换字，没有声音/震动，等于漏提醒。
-            .setContentIntent(contentIntent(alert.kind))
-            .build()
+    private fun buildNotification(channel: AlertChannel, alert: VehicleAlert) = NotificationCompat.Builder(appContext, channel.id)
+        // 通知小图标必须是单色 alpha 图形；用 launcher 自适应前景会在状态栏显示成一团白块。
+        .setSmallIcon(R.drawable.ic_tesla_car)
+        .setContentTitle(alert.title)
+        .setContentText(alert.message)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(alert.message))
+        .setCategory(NotificationCompat.CATEGORY_STATUS)
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setAutoCancel(true)
+        // 不能设 onlyAlertOnce：同一 VIN + 同一类事件复用同一个 id，下一次真实事件
+        // （例如第二天再次开始充电）会更新这条通知；onlyAlertOnce 会让它静默更新，
+        // 用户只看到横幅换字，没有声音/震动，等于漏提醒。
+        .setContentIntent(contentIntent(alert.kind))
+        .build()
 
     private fun contentIntent(kind: VehicleAlertKind): PendingIntent {
         val intent = Intent(appContext, MainActivity::class.java).apply {
@@ -152,6 +151,7 @@ internal class VehicleAlertNotifier(
         -> CHARGE_CHANNEL
 
         VehicleAlertKind.SECURITY_OPEN -> SECURITY_CHANNEL
+
         VehicleAlertKind.LOW_SOC -> LOW_SOC_CHANNEL
     }
 

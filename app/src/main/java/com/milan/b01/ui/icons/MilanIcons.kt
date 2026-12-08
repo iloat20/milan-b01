@@ -21,10 +21,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.milan.b01.ui.theme.MilanBackground
+import com.milan.b01.ui.theme.MilanText
 import kotlin.math.cos
 import kotlin.math.sin
-import com.milan.b01.ui.theme.MilanText
-import com.milan.b01.ui.theme.MilanBackground
 
 /**
  * 车控图标集。
@@ -136,8 +136,7 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
     val w = size.width
     val h = size.height
 
-    fun line(x1: Float, y1: Float, x2: Float, y2: Float, width: Float = s) =
-        drawLine(tint, Offset(x1 * w, y1 * h), Offset(x2 * w, y2 * h), width, StrokeCap.Round)
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float, width: Float = s) = drawLine(tint, Offset(x1 * w, y1 * h), Offset(x2 * w, y2 * h), width, StrokeCap.Round)
 
     fun box(x: Float, y: Float, bw: Float, bh: Float, r: Float = 0.12f) = drawRoundRect(
         color = tint,
@@ -147,19 +146,17 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
         style = Stroke(s, cap = StrokeCap.Round, join = StrokeJoin.Round),
     )
 
-    fun circle(cx: Float, cy: Float, r: Float) =
-        drawCircle(tint, r * w, Offset(cx * w, cy * h), style = Stroke(s))
+    fun circle(cx: Float, cy: Float, r: Float) = drawCircle(tint, r * w, Offset(cx * w, cy * h), style = Stroke(s))
 
-    fun arc(start: Float, sweep: Float, x: Float, y: Float, aw: Float, ah: Float) =
-        drawArc(
-            color = tint,
-            startAngle = start,
-            sweepAngle = sweep,
-            useCenter = false,
-            topLeft = Offset(x * w, y * h),
-            size = Size(aw * w, ah * h),
-            style = Stroke(s, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+    fun arc(start: Float, sweep: Float, x: Float, y: Float, aw: Float, ah: Float) = drawArc(
+        color = tint,
+        startAngle = start,
+        sweepAngle = sweep,
+        useCenter = false,
+        topLeft = Offset(x * w, y * h),
+        size = Size(aw * w, ah * h),
+        style = Stroke(s, cap = StrokeCap.Round, join = StrokeJoin.Round),
+    )
 
     fun path(block: Path.() -> Unit) = drawPath(
         path = Path().apply(block),
@@ -282,7 +279,8 @@ private fun DrawScope.drawMilanIcon(kind: MilanIconKind, tint: Color, s: Float) 
         MilanIconKind.WindowHalf,
         MilanIconKind.Cooling,
         MilanIconKind.Fan,
-        MilanIconKind.Defrost -> Unit
+        MilanIconKind.Defrost,
+        -> Unit
 
         MilanIconKind.Horn -> {
             path {

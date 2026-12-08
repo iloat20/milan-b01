@@ -38,10 +38,9 @@ object ControlEffectArbitration {
     )
 
     /** effect 是否仍在 TTL 内。时间戳在未来视为不可信，直接判过期。 */
-    fun isFresh(effect: Effect): Boolean =
-        effect.issuedAtMs > 0L &&
-            effect.nowMs >= effect.issuedAtMs &&
-            effect.nowMs - effect.issuedAtMs <= effect.ttlMs
+    fun isFresh(effect: Effect): Boolean = effect.issuedAtMs > 0L &&
+        effect.nowMs >= effect.issuedAtMs &&
+        effect.nowMs - effect.issuedAtMs <= effect.ttlMs
 
     /**
      * 遥测是否允许盖掉 effect。

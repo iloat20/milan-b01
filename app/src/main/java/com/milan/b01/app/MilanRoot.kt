@@ -72,7 +72,9 @@ fun MilanRoot() {
     Box(Modifier.fillMaxSize().background(MilanBackground)) {
         when (gate) {
             SessionGate.SignedIn -> MilanShell()
+
             SessionGate.SignedOut -> LoginScreen()
+
             // 不能留空：会话还没从 DataStore 读出来时窗口是纯黑的，用户看到的就是"黑屏没内容"。
             SessionGate.Loading -> StartupPlaceholder()
         }

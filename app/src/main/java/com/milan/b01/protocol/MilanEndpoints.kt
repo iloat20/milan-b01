@@ -72,6 +72,5 @@ internal object MilanEndpoints {
         return TRUSTED_HOSTS.any { it.matches(normalized) }
     }
 
-    private fun rejected(stage: String, reason: String) =
-        ApiException("服务端返回的地址被拒绝（$stage）：$reason", stage = stage)
+    private fun rejected(stage: String, reason: String) = ApiException("服务端返回的地址被拒绝（$stage）：$reason", stage = stage)
 }

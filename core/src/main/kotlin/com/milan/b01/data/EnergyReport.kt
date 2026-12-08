@@ -203,8 +203,7 @@ object EnergyParser {
     )
 
     /** JSON 里常见的“非空字符串”字段：null、JSONObject.NULL、空白都算缺失。 */
-    private fun JSONObject.text(key: String): String? =
-        opt(key)?.takeIf { it != JSONObject.NULL }?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+    private fun JSONObject.text(key: String): String? = opt(key)?.takeIf { it != JSONObject.NULL }?.toString()?.trim()?.takeIf { it.isNotEmpty() }
 
     /**
      * 合并三份响应。任何一份为 null 表示该请求失败，其余字段照常可用。
@@ -286,8 +285,12 @@ object EnergyParser {
                 // 逐日能耗：实测/文档都没确认字段名，这里按已知变体宽容读取；
                 // 缺就是 null，不拿"相邻两天相减"之类的推算补位。
                 val energy = listOf(
-                    "accumulatedEnergy", "totalEnergy", "dayEnergy", "energy",
-                    "accumulatedElectricity", "electricityConsumption",
+                    "accumulatedEnergy",
+                    "totalEnergy",
+                    "dayEnergy",
+                    "energy",
+                    "accumulatedElectricity",
+                    "electricityConsumption",
                 ).firstNotNullOfOrNull { key ->
                     item.opt(key)?.takeIf { it != JSONObject.NULL }?.let(::number)?.takeIf { it >= 0.0 }
                 }
@@ -356,8 +359,7 @@ object EnergyParser {
     // ------------------------------------------------------------ 工具
 
     /** 车端统计用的自然日：按站点时区（Asia/Shanghai）算，不跟随手机时区。 */
-    private fun todayIso(nowMs: Long): String =
-        Instant.ofEpochMilli(nowMs).atZone(DrivingRecordRange.siteZone).toLocalDate().toString()
+    private fun todayIso(nowMs: Long): String = Instant.ofEpochMilli(nowMs).atZone(DrivingRecordRange.siteZone).toLocalDate().toString()
 
     /** 递归摊平响应，只保留标量；达到 [limit] 后停止，避免为了折叠区遍历整段历史。 */
     private fun flatten(
@@ -376,19 +378,23 @@ object EnergyParser {
                     flatten(value.opt(key), "$path/$key", out, limit)
                 }
             }
+
             is JSONArray -> for (index in 0 until value.length()) {
                 if (out.size >= limit) return
                 flatten(value.opt(index), "$path[]", out, limit)
             }
+
             is String -> if (value.isNotBlank()) out += path to value
+
             is Number -> out += path to value.toString()
+
             is Boolean -> out += path to value.toString()
+
             else -> Unit
         }
     }
 
-    private fun lastKey(path: String): String =
-        path.substringAfterLast('/').lowercase(Locale.US).filter { it.isLetterOrDigit() }
+    private fun lastKey(path: String): String = path.substringAfterLast('/').lowercase(Locale.US).filter { it.isLetterOrDigit() }
 
     /** 宽容一点的数值解析：`"6105 km"`、`"771 kWh"` 都能读成 6105 / 771；负数与脏值直接丢弃。 */
     private fun number(value: Any?): Double? {
@@ -405,14 +411,11 @@ object EnergyParser {
     }
 
     /** 同一字段在文档与实测里出现过大小写变体，这里按优先级取第一个存在的键。 */
-    private fun optAt(node: JSONObject, vararg keys: String): Any? =
-        keys.firstNotNullOfOrNull { key -> node.opt(key)?.takeIf { it != JSONObject.NULL } }
+    private fun optAt(node: JSONObject, vararg keys: String): Any? = keys.firstNotNullOfOrNull { key -> node.opt(key)?.takeIf { it != JSONObject.NULL } }
 
     private fun numberAt(node: JSONObject, vararg keys: String): Double? = number(optAt(node, *keys))
 
-    private fun optObject(node: JSONObject, vararg keys: String): JSONObject? =
-        keys.firstNotNullOfOrNull { key -> node.optJSONObject(key) }
+    private fun optObject(node: JSONObject, vararg keys: String): JSONObject? = keys.firstNotNullOfOrNull { key -> node.optJSONObject(key) }
 
-    private fun optArray(node: JSONObject, vararg keys: String): JSONArray? =
-        keys.firstNotNullOfOrNull { key -> node.optJSONArray(key) }
+    private fun optArray(node: JSONObject, vararg keys: String): JSONArray? = keys.firstNotNullOfOrNull { key -> node.optJSONArray(key) }
 }

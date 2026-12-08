@@ -26,8 +26,7 @@ object StatusMirror {
 
     fun clear(context: Context) = StatusSnapshotStore.clear(context)
 
-    fun write(context: Context, snapshot: StatusSnapshot): Boolean =
-        StatusSnapshotStore.write(context, snapshot)
+    fun write(context: Context, snapshot: StatusSnapshot): Boolean = StatusSnapshotStore.write(context, snapshot)
 
     fun writeError(
         context: Context,
@@ -64,8 +63,7 @@ object StatusMirror {
     ) = ControlPhaseStore.settle(context, message, failed, effectLabel, vin, pendingId, issuedAtMs)
 
     /** 点击即翻：只改展示层 effect，不改控车完成时间与原始遥测。 */
-    fun previewControl(context: Context, label: String, vin: String = "", pendingId: Long? = null) =
-        ControlPhaseStore.preview(context, label, vin, pendingId)
+    fun previewControl(context: Context, label: String, vin: String = "", pendingId: Long? = null) = ControlPhaseStore.preview(context, label, vin, pendingId)
 
     fun finishControl(
         context: Context,
@@ -75,14 +73,11 @@ object StatusMirror {
         pendingId: Long? = null,
     ) = ControlPhaseStore.finish(context, message, failed, vin, pendingId)
 
-    fun clearControlMessage(context: Context, vin: String = "") =
-        ControlPhaseStore.clearMessage(context, vin)
+    fun clearControlMessage(context: Context, vin: String = "") = ControlPhaseStore.clearMessage(context, vin)
 
-    fun markUncertain(context: Context, label: String, vin: String = "", pendingId: Long? = null) =
-        ControlPhaseStore.markUncertain(context, label, vin, pendingId)
+    fun markUncertain(context: Context, label: String, vin: String = "", pendingId: Long? = null) = ControlPhaseStore.markUncertain(context, label, vin, pendingId)
 
-    fun resolveUncertain(context: Context, vin: String = "") =
-        ControlPhaseStore.resolveUncertain(context, vin)
+    fun resolveUncertain(context: Context, vin: String = "") = ControlPhaseStore.resolveUncertain(context, vin)
 
     fun markSentUnconfirmed(
         context: Context,
@@ -100,8 +95,7 @@ object StatusMirror {
         vin: String = "",
     ) = ControlVerificationStore.markResult(context, label, phase, vin)
 
-    fun clearVerification(context: Context, label: String? = null, vin: String = "") =
-        ControlVerificationStore.clear(context, label, vin)
+    fun clearVerification(context: Context, label: String? = null, vin: String = "") = ControlVerificationStore.clear(context, label, vin)
 
     fun noteSuccess(
         context: Context,
@@ -148,16 +142,13 @@ object StatusMirror {
         ControlStateStore.commit(context, "phase:clear-transient")
     }
 
-    fun activeEffect(context: Context, vin: String? = null): String? =
-        ControlPhaseStore.activeEffect(context, vin)
+    fun activeEffect(context: Context, vin: String? = null): String? = ControlPhaseStore.activeEffect(context, vin)
 
     /** [activeEffect] 的写入时刻；无 effect、已过期或不属于 [vin] 时返回 0。 */
-    fun activeEffectAt(context: Context, vin: String? = null): Long =
-        ControlPhaseStore.activeEffectAt(context, vin)
+    fun activeEffectAt(context: Context, vin: String? = null): Long = ControlPhaseStore.activeEffectAt(context, vin)
 
     /** 当前 effect 绑定的队列行 id；0 表示老数据/未绑定。 */
-    fun activeEffectBoundId(context: Context, vin: String? = null): Long =
-        ControlPhaseStore.activeEffectBoundId(context, vin)
+    fun activeEffectBoundId(context: Context, vin: String? = null): Long = ControlPhaseStore.activeEffectBoundId(context, vin)
 
     fun peek(context: Context): StatusSnapshot? = StatusSnapshotStore.peek(context)
 

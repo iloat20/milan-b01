@@ -128,18 +128,21 @@ private fun phaseConsistent(snapshot: StatusSnapshot, active: PendingControlComm
     val label = active.commandType
     return when (active.status) {
         ControlQueueStatus.PENDING -> snapshot.queuedLabel == label
+
         ControlQueueStatus.RUNNING -> snapshot.pendingLabel == label
+
         ControlQueueStatus.UNCERTAIN -> snapshot.uncertainLabel == label
+
         ControlQueueStatus.SENT_UNCONFIRMED -> snapshot.verification?.let {
             it.phase == VerificationPhase.WAITING && it.label == label
         } == true
+
         else -> true
     }
 }
 
 /** 只有“还没结案”的相位算 transient；终态卡片是用户还要看到的结果。 */
-private fun StatusSnapshot.hasTransientPhase(): Boolean =
-    pendingLabel != null ||
-        queuedLabel != null ||
-        uncertainLabel != null ||
-        verification?.phase == VerificationPhase.WAITING
+private fun StatusSnapshot.hasTransientPhase(): Boolean = pendingLabel != null ||
+    queuedLabel != null ||
+    uncertainLabel != null ||
+    verification?.phase == VerificationPhase.WAITING

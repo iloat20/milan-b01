@@ -10,8 +10,7 @@ import org.junit.Test
 /** 精确空调进入因果裁决：只看 acSwitch，温度/风量不作为“是否执行”的证据。 */
 class ControlAdjudicationCabinTest {
 
-    private fun status(vararg pairs: Pair<String, String>) =
-        StatusMapper.map("VIN", 1_000L, mapOf(*pairs))
+    private fun status(vararg pairs: Pair<String, String>) = StatusMapper.map("VIN", 1_000L, mapOf(*pairs))
 
     @Test
     fun `精确空调按 acSwitch 裁决温度与风量不参与执行判定`() {

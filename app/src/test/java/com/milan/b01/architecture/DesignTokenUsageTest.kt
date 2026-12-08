@@ -50,18 +50,16 @@ class DesignTokenUsageTest {
         )
     }
 
-    private fun ktFiles(): Sequence<File> =
-        uiRoot.walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .filter { it.relativeTo(uiRoot).invariantSeparatorsPath.split('/').firstOrNull() != "theme" }
+    private fun ktFiles(): Sequence<File> = uiRoot.walkTopDown()
+        .filter { it.isFile && it.extension == "kt" }
+        .filter { it.relativeTo(uiRoot).invariantSeparatorsPath.split('/').firstOrNull() != "theme" }
 
-    private fun codeLines(file: File): Sequence<Pair<Int, String>> =
-        file.readLines().asSequence().mapIndexed { index, line ->
-            (index + 1) to line
-        }.filter { (_, line) ->
-            val trimmed = line.trimStart()
-            !trimmed.startsWith("//") && !trimmed.startsWith("*")
-        }
+    private fun codeLines(file: File): Sequence<Pair<Int, String>> = file.readLines().asSequence().mapIndexed { index, line ->
+        (index + 1) to line
+    }.filter { (_, line) ->
+        val trimmed = line.trimStart()
+        !trimmed.startsWith("//") && !trimmed.startsWith("*")
+    }
 
     private fun rel(file: File): String = file.relativeTo(uiRoot).invariantSeparatorsPath
 }

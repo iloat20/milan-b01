@@ -10,11 +10,11 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.milan.b01.R
-import com.milan.b01.util.ignoreFailure
 import com.milan.b01.app.MainActivity
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.control.controlFeedback
+import com.milan.b01.util.ignoreFailure
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale

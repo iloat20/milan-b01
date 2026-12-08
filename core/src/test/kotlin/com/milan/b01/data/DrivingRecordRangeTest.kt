@@ -15,8 +15,7 @@ import java.time.ZonedDateTime
 class DrivingRecordRangeTest {
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
-    private fun at(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0) =
-        ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
+    private fun at(year: Int, month: Int, day: Int, hour: Int = 0, minute: Int = 0) = ZonedDateTime.of(year, month, day, hour, minute, 0, 0, zone).toInstant().toEpochMilli()
 
     @Test
     fun `近 7 天从含今天在内的 7 个自然日前的 0 点开始`() {

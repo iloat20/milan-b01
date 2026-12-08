@@ -1,13 +1,13 @@
 package com.milan.b01.security
 
-import java.security.UnrecoverableKeyException
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.security.UnrecoverableKeyException
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 /**
  * 密钥缓存与失效重建：用内存 [SecretKeySource] 计数，不依赖 AndroidKeyStore provider。

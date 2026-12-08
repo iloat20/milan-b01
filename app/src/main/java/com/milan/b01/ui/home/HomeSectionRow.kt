@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,16 +36,14 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanMotion
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
-import com.milan.b01.ui.theme.MilanWarning
 import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.ui.theme.MilanWarning
 import kotlinx.coroutines.delay
 
 /**
@@ -72,7 +72,7 @@ internal fun HomeSectionRow(
     )
     val activeAlpha by animateFloatAsState(
         targetValue = if (expanded) 1f else 0f,
-        animationSpec = tween(MilanMotion.ExpandFadeMs),
+        animationSpec = tween(MilanMotion.EXPAND_FADE_MS),
         label = "active",
     )
     // 展开后把这一行的内容带回可视区：列表页点开第五条时，内容往往从屏幕底部开始，
@@ -81,7 +81,7 @@ internal fun HomeSectionRow(
     LaunchedEffect(expanded) {
         if (expanded) {
             // 等高度展开动画走完再滚，避免按动画中途的矮高度计算目标位置。
-            delay(MilanMotion.ExpandFadeMs.toLong())
+            delay(MilanMotion.EXPAND_FADE_MS.toLong())
             contentRequester.bringIntoView()
         }
     }
@@ -144,9 +144,9 @@ internal fun HomeSectionRow(
         AnimatedVisibility(
             visible = expanded,
             enter = expandVertically(animationSpec = MilanMotion.expandSize) +
-                fadeIn(animationSpec = tween(MilanMotion.ExpandFadeMs)),
+                fadeIn(animationSpec = tween(MilanMotion.EXPAND_FADE_MS)),
             exit = shrinkVertically(animationSpec = MilanMotion.expandSize) +
-                fadeOut(animationSpec = tween(MilanMotion.ExpandFadeMs)),
+                fadeOut(animationSpec = tween(MilanMotion.EXPAND_FADE_MS)),
         ) {
             Column(
                 modifier = Modifier.bringIntoViewRequester(contentRequester),

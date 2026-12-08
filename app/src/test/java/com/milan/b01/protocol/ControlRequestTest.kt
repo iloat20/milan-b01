@@ -1,7 +1,7 @@
 package com.milan.b01.protocol
 
-import okhttp3.OkHttpClient
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.json.JSONObject

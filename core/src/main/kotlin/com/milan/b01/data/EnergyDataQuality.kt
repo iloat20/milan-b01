@@ -19,7 +19,9 @@ enum class EnergyDataQuality {
     LOCAL_ONLY,
 
     /** 远程失败，本地也没有可用采样。 */
-    EMPTY;
+    EMPTY,
+
+    ;
 
     /** 是否处于"服务端口径不可用"的状态。 */
     val isLocalOnly: Boolean
@@ -54,8 +56,10 @@ val HistorySnapshot.hasData: Boolean
  */
 fun energyDataQuality(report: EnergyReport?, local: HistorySnapshot?): EnergyDataQuality = when {
     report == null -> if (local?.hasData == true) EnergyDataQuality.LOCAL_ONLY else EnergyDataQuality.EMPTY
+
     // 0.0 是脏字段/空占位，不是“零电耗”；不能拿它当核心字段齐全。
     report.averageConsumption?.let { it > 0.0 } == true ||
         report.totalMileageKm?.let { it > 0.0 } == true -> EnergyDataQuality.REMOTE_FULL
+
     else -> EnergyDataQuality.REMOTE_PARTIAL
 }

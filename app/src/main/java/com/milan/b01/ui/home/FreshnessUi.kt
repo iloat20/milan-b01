@@ -26,14 +26,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanTertiary
-import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanWarning
-import kotlinx.coroutines.delay
 import com.milan.b01.ui.theme.MilanWarningContainer
 import com.milan.b01.ui.theme.MilanWarningText
+import kotlinx.coroutines.delay
 
 /**
  * 每十秒自走的时间。

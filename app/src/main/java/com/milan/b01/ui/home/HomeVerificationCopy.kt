@@ -10,12 +10,9 @@ import com.milan.b01.ui.control.verificationFeedback
  * 这样首页卡片、小组件、磁贴不会再各写一套；现有 HomeControlCopyTest 仍按旧字符串断言，
  * 一旦统一出口改错词，测试会立刻失败。
  */
-internal fun verificationTitle(verification: VerificationState): String =
-    ControlFeedbackCopy.notice(verificationFeedback(verification))?.title
-        ?: "${verification.label}：未确认，可能已执行"
+internal fun verificationTitle(verification: VerificationState): String = ControlFeedbackCopy.notice(verificationFeedback(verification))?.title
+    ?: "${verification.label}：未确认，可能已执行"
 
-internal fun verificationBody(verification: VerificationState): String =
-    ControlFeedbackCopy.notice(verificationFeedback(verification))?.description.orEmpty()
+internal fun verificationBody(verification: VerificationState): String = ControlFeedbackCopy.notice(verificationFeedback(verification))?.description.orEmpty()
 
-internal fun verificationActionLabel(verification: VerificationState): String =
-    ControlFeedbackCopy.notice(verificationFeedback(verification))?.actionLabel ?: "知道了"
+internal fun verificationActionLabel(verification: VerificationState): String = ControlFeedbackCopy.notice(verificationFeedback(verification))?.actionLabel ?: "知道了"

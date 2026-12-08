@@ -1,7 +1,6 @@
 package com.milan.b01.ui.login
 
 import android.annotation.SuppressLint
-import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -14,7 +13,6 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,23 +40,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.milan.b01.BuildConfig
 import com.milan.b01.protocol.GeetestChallenge
 import com.milan.b01.protocol.GeetestResult
-import org.json.JSONObject
-import com.milan.b01.ui.theme.MilanSurface
-import com.milan.b01.util.ignoreFailure
-import kotlinx.coroutines.delay
-import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanMuted
+import com.milan.b01.ui.theme.MilanSurface
+import com.milan.b01.ui.theme.MilanText
+import com.milan.b01.util.ignoreFailure
+import kotlinx.coroutines.delay
+import org.json.JSONObject
+import android.graphics.Color as AndroidColor
 
 private val Muted = MilanMuted
 private val Accent = MilanText
@@ -303,7 +300,9 @@ private fun buildGeetestHtml(captchaId: String, riskType: String): String {
     val riskAssignment = if (cleanRiskType.isNotEmpty()) {
         val quoted = JSONObject.quote(cleanRiskType)
         "config.riskType = $quoted; config.risk_type = $quoted;"
-    } else ""
+    } else {
+        ""
+    }
     val quotedCaptchaId = JSONObject.quote(captchaId.trim())
 
     return """

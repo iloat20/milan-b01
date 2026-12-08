@@ -152,14 +152,17 @@ class ReconcileControlPhasesUseCaseTest {
         val id = queue.enqueue(command, VIN, sessionEpoch = 1L)
         when (status) {
             ControlQueueStatus.RUNNING -> queue.markRunning(id)
+
             ControlQueueStatus.UNCERTAIN -> {
                 queue.markRunning(id)
                 queue.markUncertain(id)
             }
+
             ControlQueueStatus.SENT_UNCONFIRMED -> {
                 queue.markRunning(id)
                 queue.markSentUnconfirmed(id)
             }
+
             else -> Unit
         }
         return id

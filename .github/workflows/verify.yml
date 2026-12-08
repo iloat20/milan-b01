@@ -41,15 +41,15 @@ jobs:
         shell: pwsh
         run: ./tools/verify.ps1
 
-      - name: Upload lint report on failure
+      - name: Upload quality reports on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: lint-report
+          name: quality-reports
           path: |
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-debug.txt
-            app/build/reports/lint-results-debug.xml
+            app/build/reports/lint-results-debug.*
+            app/build/reports/detekt/**
+            core/build/reports/detekt/**
           if-no-files-found: ignore
 
   mutation:

@@ -140,22 +140,30 @@ object ControlFeedbackCopy {
         return when (f.phase) {
             ControlFeedbackPhase.RUNNING ->
                 ControlWaitCopy.short(f.waitTier(nowMs) ?: ControlWaitTier.SENDING)
+
             ControlFeedbackPhase.QUEUED -> TILE_QUEUED
+
             ControlFeedbackPhase.UNCERTAIN -> "结果确认中"
+
             ControlFeedbackPhase.UNCONFIRMED ->
                 targetShort(f) ?: ControlWaitCopy.short(ControlWaitTier.UNCONFIRMED)
+
             ControlFeedbackPhase.VERIFICATION_FAILED -> "未生效"
+
             ControlFeedbackPhase.VERIFICATION_UNVERIFIED -> "无法确认"
+
             ControlFeedbackPhase.PARTIAL -> targetShort(f) ?: "部分确认"
+
             ControlFeedbackPhase.CONFIRMED -> "已确认"
+
             ControlFeedbackPhase.FAILED -> targetShort(f) ?: "未执行"
+
             ControlFeedbackPhase.INFO -> null
         }
     }
 
     /** 首页 notice 的多目标正文；每行一个目标，后面跟统一词。 */
-    fun targetLines(targets: List<ControlTargetOutcome>): String =
-        targets.joinToString("\n") { "${it.target}：${targetText(it.phase)}" }
+    fun targetLines(targets: List<ControlTargetOutcome>): String = targets.joinToString("\n") { "${it.target}：${targetText(it.phase)}" }
 
     fun targetText(phase: ControlTargetPhase): String = when (phase) {
         ControlTargetPhase.CONFIRMED -> "已确认"
@@ -252,9 +260,13 @@ object ControlFeedbackCopy {
         val advice = when {
             unconfirmed > 0 && notSent > 0 ->
                 "还有 $unconfirmed 个目标待车辆确认，$notSent 个未下发；请刷新车况并检查网络。"
+
             unconfirmed > 0 -> "还有 $unconfirmed 个目标待车辆确认，请刷新车况。"
+
             notSent > 0 -> "有 $notSent 个目标未下发，请检查网络后重试。"
+
             confirmed == total -> "车辆状态已确认，无需重复操作。"
+
             else -> "有目标未生效，请检查车辆后重试。"
         }
         return ControlNotice(

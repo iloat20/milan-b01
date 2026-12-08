@@ -65,7 +65,8 @@ object ControlAdjudication {
         CommandKey.Static.TRUNK_CLOSE,
         CommandKey.Static.WINDOW_VENT,
         CommandKey.Static.WINDOW_HALF,
-        CommandKey.Static.WINDOW_CLOSE -> true
+        CommandKey.Static.WINDOW_CLOSE,
+        -> true
 
         CommandKey.Static.LOCK,
         CommandKey.Static.UNLOCK,
@@ -85,14 +86,14 @@ object ControlAdjudication {
         CommandKey.Static.SENTRY_OFF,
         CommandKey.Static.CHARGE_START,
         CommandKey.Static.CHARGE_STOP,
-        CommandKey.Static.CHARGE_GUN_UNLOCK -> false
+        CommandKey.Static.CHARGE_GUN_UNLOCK,
+        -> false
 
         is CommandKey.Climate, is CommandKey.Legacy -> false
     }
 
     /** 某一类控车动作在遥测里的对应字段。 */
-    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict =
-        verdict(CommandKey.parse(commandLabel), status)
+    fun verdict(commandLabel: String, status: VehicleStatus): ControlVerdict = verdict(CommandKey.parse(commandLabel), status)
 
     /**
      * 指令 → 遥测对照字段。
@@ -103,6 +104,7 @@ object ControlAdjudication {
      */
     fun verdict(key: CommandKey, status: VehicleStatus): ControlVerdict = when (key) {
         CommandKey.Static.LOCK -> locked(status, expected = true)
+
         CommandKey.Static.UNLOCK -> locked(status, expected = false)
 
         // 精确设定空调会开启空调；温度/风量本身不参与“执行与否”的裁决。
@@ -112,7 +114,9 @@ object ControlAdjudication {
         CommandKey.Static.QUICK_COOL,
         CommandKey.Static.QUICK_HEAT,
         CommandKey.Static.QUICK_VENT,
-        CommandKey.Static.AIR_REFRESH -> ac(status, expected = true)
+        CommandKey.Static.AIR_REFRESH,
+        -> ac(status, expected = true)
+
         CommandKey.Static.AC_OFF -> ac(status, expected = false)
 
         // 除霜有独立回读位：只看 `windshieldDefrost`，不用 acSwitch 代替——
@@ -121,29 +125,37 @@ object ControlAdjudication {
 
         // 遮阳帘看开度百分比：>0 就是开了，不要求正好 100。
         CommandKey.Static.SHADE_OPEN -> sunshade(status, expected = true)
+
         CommandKey.Static.SHADE_CLOSE -> sunshade(status, expected = false)
 
         // 电池预热只认 `batteryThermalRequest=4`（预热运行中）；其它值都不是"正在预热"的正面证据。
         CommandKey.Static.BATTERY_PREHEAT_ON -> preheat(status, expected = true)
+
         CommandKey.Static.BATTERY_PREHEAT_OFF -> preheat(status, expected = false)
 
         CommandKey.Static.TRUNK_OPEN -> trunk(status, expected = true)
+
         CommandKey.Static.TRUNK_CLOSE -> trunk(status, expected = false)
 
         CommandKey.Static.WINDOW_VENT -> window(status, expected = true)
+
         // 半开同样是"有开窗证据"：车端只回报 0/1，不分档位，不能用百分比精确比对。
         CommandKey.Static.WINDOW_HALF -> window(status, expected = true)
+
         CommandKey.Static.WINDOW_CLOSE -> window(status, expected = false)
 
         CommandKey.Static.SENTRY_ON -> sentry(status, expected = true)
+
         CommandKey.Static.SENTRY_OFF -> sentry(status, expected = false)
 
         CommandKey.Static.CHARGE_START -> charging(status, expected = true)
+
         CommandKey.Static.CHARGE_STOP -> charging(status, expected = false)
 
         // 鸣笛是瞬时动作、充电枪解锁不一定上报：这两类永远等不到"状态证据"。
         CommandKey.Static.HONK,
-        CommandKey.Static.CHARGE_GUN_UNLOCK -> ControlVerdict.UNOBSERVABLE
+        CommandKey.Static.CHARGE_GUN_UNLOCK,
+        -> ControlVerdict.UNOBSERVABLE
 
         // 旧版本留下、当前指令表不认识的指令：没有任何可对照字段。
         is CommandKey.Legacy -> ControlVerdict.UNOBSERVABLE
@@ -202,9 +214,11 @@ object ControlAdjudication {
             ControlVerdict.MISMATCH -> if (expired) {
                 when {
                     !causalEvidence -> ControlQueueStatus.UNVERIFIED
+
                     // 后备箱/车窗是瞬态动作：开成功后用户手动关上、关成功后用户手动打开，
                     // 10 分钟后遥测同样是 MISMATCH，但这不能证明指令没生效。
                     isTransient(key) -> ControlQueueStatus.UNVERIFIED
+
                     else -> ControlQueueStatus.FAILED
                 }
             } else {
@@ -242,27 +256,22 @@ object ControlAdjudication {
     )
 
     /** 入队时计算并持久化的“下发前状态”。 */
-    fun preStateOf(commandLabel: String, status: VehicleStatus): String =
-        ControlPreState.of(verdict(commandLabel, status))
+    fun preStateOf(commandLabel: String, status: VehicleStatus): String = ControlPreState.of(verdict(commandLabel, status))
 
     /** 计算一条队列行的裁决起点：优先用真正开始下发的时间。 */
     fun issuedAtOf(row: PendingControlCommand): Long = row.startedAtMs ?: row.createdAt
 
-    private fun locked(status: VehicleStatus, expected: Boolean): ControlVerdict =
-        when (status.locked) {
-            null -> ControlVerdict.UNOBSERVABLE
-            expected -> ControlVerdict.MATCH
-            else -> ControlVerdict.MISMATCH
-        }
+    private fun locked(status: VehicleStatus, expected: Boolean): ControlVerdict = when (status.locked) {
+        null -> ControlVerdict.UNOBSERVABLE
+        expected -> ControlVerdict.MATCH
+        else -> ControlVerdict.MISMATCH
+    }
 
-    private fun ac(status: VehicleStatus, expected: Boolean): ControlVerdict =
-        compare(StatusMapper.acOn(status.signals), expected)
+    private fun ac(status: VehicleStatus, expected: Boolean): ControlVerdict = compare(StatusMapper.acOn(status.signals), expected)
 
-    private fun trunk(status: VehicleStatus, expected: Boolean): ControlVerdict =
-        compare(StatusMapper.trunkOpen(status.signals), expected)
+    private fun trunk(status: VehicleStatus, expected: Boolean): ControlVerdict = compare(StatusMapper.trunkOpen(status.signals), expected)
 
-    private fun defrost(status: VehicleStatus, expected: Boolean): ControlVerdict =
-        compare(StatusMapper.parseBool(status.signals["windshieldDefrost"]), expected)
+    private fun defrost(status: VehicleStatus, expected: Boolean): ControlVerdict = compare(StatusMapper.parseBool(status.signals["windshieldDefrost"]), expected)
 
     /** 遮阳帘开度 0..100：只问"有没有打开"，不问开到几成。 */
     private fun sunshade(status: VehicleStatus, expected: Boolean): ControlVerdict {
@@ -279,8 +288,7 @@ object ControlAdjudication {
         return if ((running == 4) == expected) ControlVerdict.MATCH else ControlVerdict.MISMATCH
     }
 
-    private fun sentry(status: VehicleStatus, expected: Boolean): ControlVerdict =
-        compare(status.sentryOn, expected)
+    private fun sentry(status: VehicleStatus, expected: Boolean): ControlVerdict = compare(status.sentryOn, expected)
 
     private fun window(status: VehicleStatus, expected: Boolean): ControlVerdict {
         // 部分闭窗信号不能证明“全关”，但任意一个开窗信号足以证明“没全关”。

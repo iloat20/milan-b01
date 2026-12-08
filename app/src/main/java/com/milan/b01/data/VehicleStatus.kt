@@ -19,12 +19,19 @@ object ChargeState {
 
     fun label(state: Int?): String = when (state) {
         CHARGING -> "充电中"
+
         COMPLETED -> "已充满"
+
         FAULT -> "充电故障"
+
         SCHEDULED -> "预约等待"
+
         PAUSED -> "充电暂停"
+
         IDLE -> "未充电"
+
         null -> "状态未知"
+
         // 新协议值没见过就保守显示未知，不能冒充"未充电"。
         else -> "状态未知"
     }
@@ -120,40 +127,36 @@ object StatusMapper {
         capturedAtMs: Long,
         signals: Map<String, String>,
         capturedAtSource: CapturedAtSource = CapturedAtSource.SERVER,
-    ): VehicleStatus {
-        return VehicleStatus(
-            vin = vin,
-            capturedAtMs = capturedAtMs,
-            capturedAtSource = capturedAtSource,
-            soc = number(signals, "soc") ?: number(signals, "preciseSoc"),
-            rangeKm = number(signals, "expectedMileage")
-                ?: number(signals, "liveRemainingRange")
-                ?: number(signals, "electricRangeStandard"),
-            odometerKm = number(signals, "totalMileage"),
-            insideTempC = temperature(signals, "interiorTemp"),
-            gear = signals["gearStatus"],
-            locked = bool01(signals["driverDoorLockStatus"]),
-            chargeState = int(signals, "chargeState"),
-            chargeRemainMinutes = number(signals, "chargeRemainTime"),
-            speedKmh = number(signals, "speed"),
-            tyrePressures = listOf(
-                number(signals, "leftFrontTirePressure"),
-                number(signals, "rightFrontTirePressure"),
-                number(signals, "leftRearTirePressure"),
-                number(signals, "rightRearTirePressure"),
-            ),
-            latitude = number(signals, "latitude"),
-            longitude = number(signals, "longitude"),
-            signals = signals,
-            receivedAtMs = System.currentTimeMillis(),
-        )
-    }
+    ): VehicleStatus = VehicleStatus(
+        vin = vin,
+        capturedAtMs = capturedAtMs,
+        capturedAtSource = capturedAtSource,
+        soc = number(signals, "soc") ?: number(signals, "preciseSoc"),
+        rangeKm = number(signals, "expectedMileage")
+            ?: number(signals, "liveRemainingRange")
+            ?: number(signals, "electricRangeStandard"),
+        odometerKm = number(signals, "totalMileage"),
+        insideTempC = temperature(signals, "interiorTemp"),
+        gear = signals["gearStatus"],
+        locked = bool01(signals["driverDoorLockStatus"]),
+        chargeState = int(signals, "chargeState"),
+        chargeRemainMinutes = number(signals, "chargeRemainTime"),
+        speedKmh = number(signals, "speed"),
+        tyrePressures = listOf(
+            number(signals, "leftFrontTirePressure"),
+            number(signals, "rightFrontTirePressure"),
+            number(signals, "leftRearTirePressure"),
+            number(signals, "rightRearTirePressure"),
+        ),
+        latitude = number(signals, "latitude"),
+        longitude = number(signals, "longitude"),
+        signals = signals,
+        receivedAtMs = System.currentTimeMillis(),
+    )
 
-    private fun value(signals: Map<String, String>, key: String): String? =
-        signals[key]?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
+    private fun value(signals: Map<String, String>, key: String): String? = signals[key]?.trim()?.takeIf { it.isNotEmpty() && it != "null" }
 
-    private fun number(signals: Map<String, String>, key: String): Double? =
-        value(signals, key)?.toDoubleOrNull()?.takeIf { it.isFinite() }
+    private fun number(signals: Map<String, String>, key: String): Double? = value(signals, key)?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
     private fun int(signals: Map<String, String>, key: String): Int? = number(signals, key)?.toInt()
 
@@ -260,8 +263,7 @@ object StatusMapper {
      * 状态键和百分比键在这里一一对应，缺失的窗位单独给 null，不用邻窗或整车状态顶替。
      */
     fun windowStates(signals: Map<String, String>): List<CarWindow> {
-        fun percent(key: String): Double? =
-            value(signals, key)?.removeSuffix("%")?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun percent(key: String): Double? = value(signals, key)?.removeSuffix("%")?.trim()?.toDoubleOrNull()?.takeIf { it.isFinite() }
 
         fun window(label: String, statusKey: String, percentKey: String) = CarWindow(
             label = label,
@@ -320,29 +322,27 @@ object StatusMapper {
      * `acOperateMode` 的取值在不同车型上有 `auto/manual/off` 和 `0/1/2` 两种；
      * 这里只认前一种明确语义，数字留给原始信号页，不猜成自动/手动。
      */
-    fun climate(signals: Map<String, String>): ClimateStatus {
-        return ClimateStatus(
-            setTempC = number(signals, "acSetting")?.takeIf { it in 10.0..40.0 },
-            fanLevel = int(signals, "acAirVolume")?.takeIf { it in 1..7 },
-            auto = when (value(signals, "acOperateMode")?.lowercase()) {
-                "auto" -> true
-                "manual" -> false
-                else -> null
-            },
-            thermalLabel = when (value(signals, "climateMode")?.lowercase()) {
-                "cold" -> "制冷"
-                "hot" -> "制热"
-                "nohotcold" -> "通风"
-                else -> null
-            },
-            recirculationLabel = when (value(signals, "recirculationMode")?.lowercase()) {
-                "in", "inside", "inner" -> "内循环"
-                "out", "outside", "outer" -> "外循环"
-                else -> null
-            },
-            defrost = parseBool(value(signals, "windshieldDefrost")),
-        )
-    }
+    fun climate(signals: Map<String, String>): ClimateStatus = ClimateStatus(
+        setTempC = number(signals, "acSetting")?.takeIf { it in 10.0..40.0 },
+        fanLevel = int(signals, "acAirVolume")?.takeIf { it in 1..7 },
+        auto = when (value(signals, "acOperateMode")?.lowercase()) {
+            "auto" -> true
+            "manual" -> false
+            else -> null
+        },
+        thermalLabel = when (value(signals, "climateMode")?.lowercase()) {
+            "cold" -> "制冷"
+            "hot" -> "制热"
+            "nohotcold" -> "通风"
+            else -> null
+        },
+        recirculationLabel = when (value(signals, "recirculationMode")?.lowercase()) {
+            "in", "inside", "inner" -> "内循环"
+            "out", "outside", "outer" -> "外循环"
+            else -> null
+        },
+        defrost = parseBool(value(signals, "windshieldDefrost")),
+    )
 
     /**
      * 控车成功后车端遥测可能滞后数秒，先按指令语义翻转本地信号，
@@ -351,8 +351,7 @@ object StatusMapper {
      * 具体写哪些信号由 [OptimisticSignals] 穷举定义：新增指令漏写会编译失败，
      * 而不是像以前落进 `else -> return signals` 静默不动界面。
      */
-    fun optimisticSignals(signals: Map<String, String>, label: String): Map<String, String> =
-        optimisticSignals(signals, CommandKey.parse(label))
+    fun optimisticSignals(signals: Map<String, String>, label: String): Map<String, String> = optimisticSignals(signals, CommandKey.parse(label))
 
     fun optimisticSignals(signals: Map<String, String>, key: CommandKey): Map<String, String> {
         val patch = OptimisticSignals.of(key) ?: return signals

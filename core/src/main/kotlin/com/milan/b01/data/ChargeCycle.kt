@@ -125,8 +125,11 @@ object ChargeCycleBuilder {
             }
         }
         val endIndex = if (chargingNow) blockStarts.lastOrNull() ?: return null else ordered.lastIndex
-        val baseBlock = if (chargingNow) blockStarts.dropLast(1).lastOrNull()
-            else blockStarts.lastOrNull()
+        val baseBlock = if (chargingNow) {
+            blockStarts.dropLast(1).lastOrNull()
+        } else {
+            blockStarts.lastOrNull()
+        }
         // 一条 charging 采样都没有，或当前这次充电是本地唯一一段：
         // 还可能是“App 整夜没开、但 SOC 在驻车期间大幅上升”的充电，用 SOC 跳变再识别一次。
         if (baseBlock == null) {

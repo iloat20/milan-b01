@@ -65,11 +65,9 @@ class VehicleCapabilityStore(private val context: Context) {
         prefs.edit { clear() }
     }
 
-    private fun read(accountId: String, vin: String, field: String): Set<String> =
-        prefs.getStringSet(key(accountId, vin, field), null).orEmpty()
+    private fun read(accountId: String, vin: String, field: String): Set<String> = prefs.getStringSet(key(accountId, vin, field), null).orEmpty()
 
-    private fun key(accountId: String, vin: String, field: String): String =
-        "$accountId|$vin|$field"
+    private fun key(accountId: String, vin: String, field: String): String = "$accountId|$vin|$field"
 
     private companion object {
         const val PREFS_NAME = "vehicle_capabilities"

@@ -73,7 +73,11 @@ fun MilanCircleAction(
                 onClick = {
                     // 触感只是辅助反馈：个别 ROM/无障碍环境拿不到 HapticFeedback 时
                     // 不能让一次点击因为抛异常而中断下发。
-                    val hapticResult = runCatching { haptic() }
+                    try {
+                        haptic()
+                    } catch (_: Exception) {
+                        // 触感失败不影响下发。
+                    }
                     onClick()
                 },
             )
@@ -98,7 +102,9 @@ fun MilanCircleAction(
                     modifier = Modifier.size(20.dp),
                     strokeWidth = 2.dp,
                 )
+
                 busy -> LoadingIndicator(color = MilanText, modifier = Modifier.size(20.dp))
+
                 else -> MilanCardIcon(
                     icon,
                     size = 20.dp,

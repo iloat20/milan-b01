@@ -10,8 +10,8 @@ import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState
-import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.CommandKey
+import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.QuickAction
 import com.milan.b01.ui.control.ControlWaitCopy
@@ -76,12 +76,14 @@ internal fun QuickControls(
     // 只有一个开关：四个动作共用一个"现在能不能点"的判定，避免出现"锁灰了但充电还能点"。
     val actionsEnabled = gate.isOpen && uncertain == null && awaiting == null &&
         verificationExtraCount == 0
+
     // 只把"未确认"写回真正对应的那一格；其它格保持原来的状态说明。
     // 用词走共享词表，与小组件/磁贴同一口径。身份比对走 CommandKey，避免文案改字后对不上。
-    fun hintFor(command: ControlCommand?, fallback: String): String =
-        if (awaiting != null && command != null && CommandKey.parse(awaiting.label) == command.key) {
-            ControlWaitCopy.short(ControlWaitTier.UNCONFIRMED)
-        } else fallback
+    fun hintFor(command: ControlCommand?, fallback: String): String = if (awaiting != null && command != null && CommandKey.parse(awaiting.label) == command.key) {
+        ControlWaitCopy.short(ControlWaitTier.UNCONFIRMED)
+    } else {
+        fallback
+    }
 
     Grid(
         config = { quickColumns() },

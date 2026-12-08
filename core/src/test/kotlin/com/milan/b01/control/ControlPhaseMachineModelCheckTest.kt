@@ -84,16 +84,19 @@ class ControlPhaseMachineModelCheckTest {
             is ControlPhaseEvent.Preview, is ControlPhaseEvent.Succeed -> {
                 if (after != before) error("Preview/Succeed 改了 state: $where")
             }
+
             is ControlPhaseEvent.ClearMessage -> {
                 if (after != before.copy(message = null, failed = false)) {
                     error("ClearMessage 清理范围错误: $where")
                 }
             }
+
             is ControlPhaseEvent.ResolveUncertain -> {
                 if (after != before.copy(uncertain = null)) {
                     error("ResolveUncertain 清理范围错误: $where")
                 }
             }
+
             else -> Unit
         }
 
@@ -180,6 +183,7 @@ class ControlPhaseMachineModelCheckTest {
         is ControlPhaseEvent.Succeed,
         is ControlPhaseEvent.Settled,
         -> true
+
         is ControlPhaseEvent.ClearMessage,
         is ControlPhaseEvent.ResolveUncertain,
         -> false
@@ -197,10 +201,9 @@ class ControlPhaseMachineModelCheckTest {
         return activeId == 0L || activeId == id
     }
 
-    private fun ControlPhaseEvent.fixedPendingId(facts: ControlPhaseFacts): Long? =
-        if (this is ControlPhaseEvent.ClearMessage || this is ControlPhaseEvent.ResolveUncertain) {
-            null
-        } else {
-            facts.pendingId
-        }
+    private fun ControlPhaseEvent.fixedPendingId(facts: ControlPhaseFacts): Long? = if (this is ControlPhaseEvent.ClearMessage || this is ControlPhaseEvent.ResolveUncertain) {
+        null
+    } else {
+        facts.pendingId
+    }
 }

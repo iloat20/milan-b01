@@ -34,8 +34,7 @@ internal val ControlGate.isOpen: Boolean get() = this == ControlGate.Open
  *
  * 用身份比对而不是文案：`busy` 只应出现在用户真正点的那一张按钮上。
  */
-internal fun ControlGate.busyWith(command: ControlCommand?): Boolean =
-    command != null && this == ControlGate.Running(command.key)
+internal fun ControlGate.busyWith(command: ControlCommand?): Boolean = command != null && this == ControlGate.Running(command.key)
 
 /**
  * 把首页状态折算成闸门。

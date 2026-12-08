@@ -90,12 +90,16 @@ class ReconcileAdversarialReviewTest {
             when (status) {
                 ControlQueueStatus.PENDING ->
                     StatusMirror.beginControl(context, LABEL, VIN, id)
+
                 ControlQueueStatus.RUNNING ->
                     StatusMirror.queueControl(context, LABEL, VIN, 60_000L, id)
+
                 ControlQueueStatus.UNCERTAIN ->
                     StatusMirror.beginControl(context, LABEL, VIN, id)
+
                 ControlQueueStatus.SENT_UNCONFIRMED ->
                     StatusMirror.beginControl(context, LABEL, VIN, id)
+
                 else -> Unit
             }
 
@@ -104,8 +108,10 @@ class ReconcileAdversarialReviewTest {
             val snapshot = StatusMirror.peek(context)!!
 
             assertEquals("[$status] 同 id 旧相位必须被重建", ReconcileResult.REBUILT, result)
-            assertNull("[$status] 重建后应同阶段：${ControlStageConsistency.mismatch(row, snapshot)}",
-                ControlStageConsistency.mismatch(row, snapshot))
+            assertNull(
+                "[$status] 重建后应同阶段：${ControlStageConsistency.mismatch(row, snapshot)}",
+                ControlStageConsistency.mismatch(row, snapshot),
+            )
             assertTrue("[$status] 应有对应槽位", hasSlot(status, snapshot))
         }
     }
@@ -196,15 +202,19 @@ class ReconcileAdversarialReviewTest {
         val id = queue.enqueue(ControlCommands.byLabel(LABEL)!!, VIN, sessionEpoch = 1L)
         when (status) {
             ControlQueueStatus.RUNNING -> queue.markRunning(id)
+
             ControlQueueStatus.UNCERTAIN -> {
                 queue.markRunning(id)
                 queue.markUncertain(id)
             }
+
             ControlQueueStatus.SENT_UNCONFIRMED -> {
                 queue.markRunning(id)
                 queue.markSentUnconfirmed(id)
             }
+
             ControlQueueStatus.FAILED -> queue.markFinished(id, ControlQueueStatus.FAILED)
+
             else -> Unit
         }
         return id

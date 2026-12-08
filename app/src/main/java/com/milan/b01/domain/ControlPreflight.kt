@@ -35,6 +35,5 @@ class ControlPreflight(
     }
 
     /** 数据库口径：队列行才是跨进程的权威闸门。 */
-    suspend fun queueBlockedReason(vin: String): String? =
-        if (activeCount(vin) > 0) "已有控车指令在队列或执行中，请稍候" else null
+    suspend fun queueBlockedReason(vin: String): String? = if (activeCount(vin) > 0) "已有控车指令在队列或执行中，请稍候" else null
 }

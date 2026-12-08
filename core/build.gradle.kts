@@ -1,8 +1,9 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.detekt)
 }
 
-/**
+/*
  * 纯 Kotlin/JVM 模块：协议与统计逻辑。
  *
  * 约束（改这个文件前先想清楚）：
@@ -21,6 +22,11 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+detekt {
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    buildUponDefaultConfig = false
 }
 
 dependencies {
@@ -78,4 +84,3 @@ tasks.register<JavaExec>("pitest") {
         "--coverageThreshold", "80",
     )
 }
-

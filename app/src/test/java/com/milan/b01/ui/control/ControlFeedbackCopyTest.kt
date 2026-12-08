@@ -1,11 +1,11 @@
 package com.milan.b01.ui.control
 
+import com.milan.b01.data.ConfirmationSource
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlReceipt
 import com.milan.b01.data.ControlTargetOutcome
 import com.milan.b01.data.ControlTargetPhase
-import com.milan.b01.data.ConfirmationSource
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.data.VerificationState

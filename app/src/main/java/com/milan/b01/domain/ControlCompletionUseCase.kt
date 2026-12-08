@@ -3,7 +3,6 @@ package com.milan.b01.domain
 import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlCommandTtl
 import com.milan.b01.data.ControlEventOutcome
-import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureClassifier
@@ -11,6 +10,7 @@ import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlReceipt
+import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.data.toQueueStatus
 import com.milan.b01.protocol.ControlCommand
@@ -45,26 +45,28 @@ class ControlCompletionUseCase(
     ): ControlCompletionResult {
         ControlTimelineBus.mark(pendingId, label, ControlStage.ACK)
         return when (receipt) {
-        is ControlReceipt.Confirmed -> confirmed(pendingId, vehicleId, label, receipt, issuedAtMs, allowed)
-        is ControlReceipt.AcceptedUnconfirmed -> unconfirmed(
-            pendingId = pendingId,
-            vehicleId = vehicleId,
-            label = label,
-            command = command,
-            reason = receipt.reason,
-            issuedAtMs = issuedAtMs,
-            allowed = allowed,
-        )
-        is ControlReceipt.Failed -> failure(
-            pendingId = pendingId,
-            vehicleId = vehicleId,
-            label = label,
-            command = command,
-            failure = receipt.failure,
-            issuedAtMs = issuedAtMs,
-            allowed = allowed,
-            onRetry = onRetry,
-        )
+            is ControlReceipt.Confirmed -> confirmed(pendingId, vehicleId, label, receipt, issuedAtMs, allowed)
+
+            is ControlReceipt.AcceptedUnconfirmed -> unconfirmed(
+                pendingId = pendingId,
+                vehicleId = vehicleId,
+                label = label,
+                command = command,
+                reason = receipt.reason,
+                issuedAtMs = issuedAtMs,
+                allowed = allowed,
+            )
+
+            is ControlReceipt.Failed -> failure(
+                pendingId = pendingId,
+                vehicleId = vehicleId,
+                label = label,
+                command = command,
+                failure = receipt.failure,
+                issuedAtMs = issuedAtMs,
+                allowed = allowed,
+                onRetry = onRetry,
+            )
         }
     }
 

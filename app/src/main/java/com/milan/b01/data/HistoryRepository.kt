@@ -2,13 +2,13 @@ package com.milan.b01.data
 
 import android.content.Context
 import androidx.room.withTransaction
-import java.util.concurrent.atomic.AtomicLong
-import kotlin.math.abs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.abs
 
 /**
  * 本地车况历史：为充电曲线、里程统计提供数据。

@@ -76,13 +76,12 @@ class ControlTimeline(private val maxEntries: Int = MAX_ENTRIES) {
          * logcat 单行格式：`Milan control <id> submit=.. claim=.. send=.. ack=.. effect=.. verify=..`。
          * 未到达的阶段记 0，排查时一眼能看出卡在发送还是卡在回执。
          */
-        fun formatLine(entry: ControlTimelineEntry): String =
-            "Milan control ${entry.pendingId} " +
-                "submit=${entry.submitAtMs} " +
-                "claim=${entry.claimAtMs} " +
-                "send=${entry.sendAtMs} " +
-                "ack=${entry.ackAtMs} " +
-                "effect=${entry.effectAtMs} " +
-                "verify=${entry.verifyAtMs}"
+        fun formatLine(entry: ControlTimelineEntry): String = "Milan control ${entry.pendingId} " +
+            "submit=${entry.submitAtMs} " +
+            "claim=${entry.claimAtMs} " +
+            "send=${entry.sendAtMs} " +
+            "ack=${entry.ackAtMs} " +
+            "effect=${entry.effectAtMs} " +
+            "verify=${entry.verifyAtMs}"
     }
 }

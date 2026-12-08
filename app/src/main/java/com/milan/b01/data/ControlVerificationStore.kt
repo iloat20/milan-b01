@@ -55,16 +55,13 @@ internal object ControlVerificationStore {
         return VerificationState(label, phase, reason, sinceMs)
     }
 
-    fun phaseOf(prefs: SharedPreferences, vin: String): VerificationPhase? =
-        prefs.getString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin), null)
-            ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
+    fun phaseOf(prefs: SharedPreferences, vin: String): VerificationPhase? = prefs.getString(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin), null)
+        ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
 
-    internal fun phaseOf(values: Map<String, *>, vin: String): VerificationPhase? =
-        (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin)] as? String)
-            ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
+    internal fun phaseOf(values: Map<String, *>, vin: String): VerificationPhase? = (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_VERIFY_PHASE, vin)] as? String)
+        ?.let { runCatching { VerificationPhase.valueOf(it) }.getOrNull() }
 
-    fun isWaiting(prefs: SharedPreferences, vin: String): Boolean =
-        phaseOf(prefs, vin) == VerificationPhase.WAITING
+    fun isWaiting(prefs: SharedPreferences, vin: String): Boolean = phaseOf(prefs, vin) == VerificationPhase.WAITING
 
     /** 裁决出终态：只更新**同一条** label，迟到的裁决不能覆盖刚发出的下一条。 */
     fun markResult(context: Context, label: String, phase: VerificationPhase, vin: String) {

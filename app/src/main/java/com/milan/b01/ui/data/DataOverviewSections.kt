@@ -23,7 +23,7 @@ import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanTextSize
 
-/**
+/*
  * 首页数据卡：综合能耗 + 两段里程，以及加载 / 失败 / 空态。
  *
  * 全屏数据页已删除，周趋势与图表也一起下线；这里只服务首页「用车数据」折叠卡。

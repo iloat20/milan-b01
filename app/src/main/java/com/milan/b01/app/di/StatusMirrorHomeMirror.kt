@@ -23,6 +23,5 @@ internal class StatusMirrorHomeMirror(context: Context) : HomeMirror {
 
     override fun clearControlMessage(vin: String) = StatusMirror.clearControlMessage(appContext, vin)
 
-    override fun clearVerification(label: String, vin: String) =
-        StatusMirror.clearVerification(appContext, label, vin)
+    override fun clearVerification(label: String, vin: String) = StatusMirror.clearVerification(appContext, label, vin)
 }

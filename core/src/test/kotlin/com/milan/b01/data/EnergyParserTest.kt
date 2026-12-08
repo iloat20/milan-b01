@@ -112,7 +112,7 @@ class EnergyParserTest {
     @Test
     fun `只有驱动字段时不拿部分和冒充整车`() {
         val report = EnergyParser.parse(
-            composition = JSONObject("""{"data":{"driverEC":"52.6"}}""" ),
+            composition = JSONObject("""{"data":{"driverEC":"52.6"}}"""),
         )
 
         assertEquals(52.6, report.driveEnergyKwh!!, 1e-6)

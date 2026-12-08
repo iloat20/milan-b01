@@ -16,7 +16,7 @@ import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSpacing
 import com.milan.b01.ui.theme.MilanTertiary
 
-/**
+/*
  * DEBUG-only 控车指令时间线（计划 8.4）：列出 submit→claim→send→ack→effect→verify
  * 六阶段的相邻毫秒差，排查指令卡在发送还是卡在回执。
  *

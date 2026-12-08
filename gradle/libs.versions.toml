@@ -1,5 +1,6 @@
 [versions]
 agp = "9.6.0-alpha07"
+detekt = "2.0.0-alpha.7"
 kotlin = "2.5.0-RC2"
 ksp = "2.3.14"
 coreKtx = "1.20.0-alpha01"
@@ -69,6 +70,7 @@ androidx-tracing = { module = "androidx.tracing:tracing", version.ref = "tracing
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-test = { id = "com.android.test", version.ref = "agp" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

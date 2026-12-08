@@ -32,5 +32,4 @@ interface HomeMirror {
  * 可能触发磁盘加载。这个调用发生在 Main 上，必须挪到 IO；首页其他同步读保持原样，
  * 因为那些路径在已有帧里、且需要和当前状态同帧比较。
  */
-internal suspend fun HomeMirror.peekOnIo(): StatusSnapshot? =
-    withContext(Dispatchers.IO) { peek() }
+internal suspend fun HomeMirror.peekOnIo(): StatusSnapshot? = withContext(Dispatchers.IO) { peek() }

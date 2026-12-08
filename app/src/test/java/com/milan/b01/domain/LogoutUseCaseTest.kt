@@ -69,7 +69,8 @@ class LogoutUseCaseTest {
         session = SessionRepository(context, MemoryCipher)
         session.clear()
         opPassword = OpPasswordStore(context, MemoryCipher)
-        opPassword.clear()    }
+        opPassword.clear()
+    }
 
     @After
     fun tearDown() = runBlocking {

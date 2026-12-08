@@ -45,7 +45,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
+import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanBorder
+import com.milan.b01.ui.theme.MilanDangerContainer
+import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanPrimary
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
@@ -54,9 +57,6 @@ import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
-import com.milan.b01.ui.theme.MilanBackground
-import com.milan.b01.ui.theme.MilanDangerContainer
-import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanTextSize
 
 /**

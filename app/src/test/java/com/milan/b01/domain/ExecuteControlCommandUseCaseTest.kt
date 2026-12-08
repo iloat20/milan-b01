@@ -4,14 +4,14 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.milan.b01.app.di.StatusMirrorControlMirror
+import com.milan.b01.data.ConfirmationSource
 import com.milan.b01.data.ControlEventOutcome
 import com.milan.b01.data.ControlEventStore
-import com.milan.b01.data.ControlQueue
-import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureKind
+import com.milan.b01.data.ControlQueue
+import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlReceipt
-import com.milan.b01.data.ConfirmationSource
 import com.milan.b01.data.MilanDatabase
 import com.milan.b01.data.OpPasswordStore
 import com.milan.b01.data.SessionRepository
@@ -95,34 +95,33 @@ class ExecuteControlCommandUseCaseTest {
     private fun buildUseCase(
         admissionQueue: SerialQueue,
         sendQueue: SerialQueue = SerialQueue("control-send"),
-    ): ExecuteControlCommandUseCase =
-        ExecuteControlCommandUseCase(
-            mirror = StatusMirrorControlMirror(context),
-            session = session,
-            vehicles = VehicleRepository(session),
-            opPassword = OpPasswordStore(context, MemoryCipher),
-            queue = queue,
-            admissionQueue = admissionQueue,
-            sendQueue = sendQueue,
-            backgroundTasks = object : BackgroundTasks {
-                override fun enqueueControl(pendingId: Long, label: String) = Unit
-                override fun cancelAllControl() = Unit
-                override fun cancelStatusRefresh() = Unit
-                override fun refreshStatusNow() = Unit
-                override fun refreshStatusSoon(delayMs: Long) = Unit
-                override fun applyStatusSchedule() = Unit
-            },
-            sender = ControlSender { _, _, _, _ ->
-                senderCalls++
-                senderStarted?.complete(Unit)
-                senderGate?.await()
-                nextError?.let { throw it }
-                nextReceipt
-            },
-            // Robolectric 里 Glance 的 updateAll 会挂起：桌面刷新不是本测试要验证的东西。
-            events = ControlEventStore(context, database),
-            capabilities = capabilities,
-        )
+    ): ExecuteControlCommandUseCase = ExecuteControlCommandUseCase(
+        mirror = StatusMirrorControlMirror(context),
+        session = session,
+        vehicles = VehicleRepository(session),
+        opPassword = OpPasswordStore(context, MemoryCipher),
+        queue = queue,
+        admissionQueue = admissionQueue,
+        sendQueue = sendQueue,
+        backgroundTasks = object : BackgroundTasks {
+            override fun enqueueControl(pendingId: Long, label: String) = Unit
+            override fun cancelAllControl() = Unit
+            override fun cancelStatusRefresh() = Unit
+            override fun refreshStatusNow() = Unit
+            override fun refreshStatusSoon(delayMs: Long) = Unit
+            override fun applyStatusSchedule() = Unit
+        },
+        sender = ControlSender { _, _, _, _ ->
+            senderCalls++
+            senderStarted?.complete(Unit)
+            senderGate?.await()
+            nextError?.let { throw it }
+            nextReceipt
+        },
+        // Robolectric 里 Glance 的 updateAll 会挂起：桌面刷新不是本测试要验证的东西。
+        events = ControlEventStore(context, database),
+        capabilities = capabilities,
+    )
 
     @After
     fun tearDown() {

@@ -112,14 +112,17 @@ class ControlRunService : Service() {
     private fun notifySyncing(id: Int) {
         ignoreFailure {
             val manager = getSystemService(NotificationManager::class.java)
-            manager.notify(id, NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_tesla_car)
-                .setContentTitle("正在同步车辆状态")
-                .setPriority(NotificationCompat.PRIORITY_MIN)
-                .setOnlyAlertOnce(true)
-                .setSilent(true)
-                .setOngoing(true)
-                .build())
+            manager.notify(
+                id,
+                NotificationCompat.Builder(this, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_tesla_car)
+                    .setContentTitle("正在同步车辆状态")
+                    .setPriority(NotificationCompat.PRIORITY_MIN)
+                    .setOnlyAlertOnce(true)
+                    .setSilent(true)
+                    .setOngoing(true)
+                    .build(),
+            )
         }
     }
 
@@ -151,8 +154,10 @@ class ControlRunService : Service() {
         private const val EXTRA_PENDING_ID = "pending_id"
         private const val EXTRA_LABEL = "label"
         private const val STATUS_REFRESH_TIMEOUT_MS = 6_000L
+
         /** 第一段补拉：车端刚写完指令、遥测开始翻面的最早窗口。 */
         private const val FIRST_STATUS_LAG_MS = 2_000L
+
         /** 第二段补拉：接在第一段之后 6 秒，覆盖仍滞后的慢遥测（总计约 8 秒）。 */
         private const val SECOND_STATUS_LAG_MS = 6_000L
 

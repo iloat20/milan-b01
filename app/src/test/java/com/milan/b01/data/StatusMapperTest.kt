@@ -367,21 +367,27 @@ class StatusMapperTest {
     fun `charging commands flip the optimistic charge state both ways`() {
         val started = StatusMapper.optimisticSignals(emptyMap(), "开始充电")
         assertEquals("1", started["chargeState"])
-        assertEquals(true, StatusMapper.map(
-            vin = "VIN",
-            capturedAtMs = 0L,
-            signals = started,
-            capturedAtSource = CapturedAtSource.SERVER,
-        ).isCharging)
+        assertEquals(
+            true,
+            StatusMapper.map(
+                vin = "VIN",
+                capturedAtMs = 0L,
+                signals = started,
+                capturedAtSource = CapturedAtSource.SERVER,
+            ).isCharging,
+        )
 
         val stopped = StatusMapper.optimisticSignals(mapOf("chargeState" to "1"), "停止充电")
         assertEquals("0", stopped["chargeState"])
-        assertEquals(false, StatusMapper.map(
-            vin = "VIN",
-            capturedAtMs = 0L,
-            signals = stopped,
-            capturedAtSource = CapturedAtSource.SERVER,
-        ).isCharging)
+        assertEquals(
+            false,
+            StatusMapper.map(
+                vin = "VIN",
+                capturedAtMs = 0L,
+                signals = stopped,
+                capturedAtSource = CapturedAtSource.SERVER,
+            ).isCharging,
+        )
     }
 
     @Test

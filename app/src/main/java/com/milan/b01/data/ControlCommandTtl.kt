@@ -23,8 +23,7 @@ object ControlCommandTtl {
     const val CLIMATE_TTL_MS = 10L * 60 * 1000
     const val DEFAULT_TTL_MS = 5L * 60 * 1000
 
-    fun expiresAt(commandLabel: String, enqueuedAtMs: Long): Long =
-        enqueuedAtMs + ttlMs(commandLabel)
+    fun expiresAt(commandLabel: String, enqueuedAtMs: Long): Long = enqueuedAtMs + ttlMs(commandLabel)
 
     fun expiresAt(key: CommandKey, enqueuedAtMs: Long): Long = enqueuedAtMs + ttlMs(key)
 
@@ -43,10 +42,12 @@ object ControlCommandTtl {
         CommandKey.Static.WINDOW_VENT,
         CommandKey.Static.WINDOW_HALF,
         CommandKey.Static.CHARGE_GUN_UNLOCK,
-        CommandKey.Static.SENTRY_OFF -> SENSITIVE_TTL_MS
+        CommandKey.Static.SENTRY_OFF,
+        -> SENSITIVE_TTL_MS
 
         CommandKey.Static.LOCK,
-        CommandKey.Static.WINDOW_CLOSE -> SAFE_DIRECTION_TTL_MS
+        CommandKey.Static.WINDOW_CLOSE,
+        -> SAFE_DIRECTION_TTL_MS
 
         CommandKey.Static.AC_ON,
         CommandKey.Static.AC_OFF,
@@ -58,7 +59,8 @@ object ControlCommandTtl {
         CommandKey.Static.BATTERY_PREHEAT_ON,
         CommandKey.Static.BATTERY_PREHEAT_OFF,
         CommandKey.Static.CHARGE_START,
-        CommandKey.Static.CHARGE_STOP -> CLIMATE_TTL_MS
+        CommandKey.Static.CHARGE_STOP,
+        -> CLIMATE_TTL_MS
 
         // 参数化的精确空调不在静态表里，但属于座舱舒适动作，给同一个 10 分钟窗口。
         is CommandKey.Climate -> CLIMATE_TTL_MS
@@ -68,7 +70,8 @@ object ControlCommandTtl {
         CommandKey.Static.HONK,
         CommandKey.Static.SHADE_OPEN,
         CommandKey.Static.SHADE_CLOSE,
-        CommandKey.Static.SENTRY_ON -> DEFAULT_TTL_MS
+        CommandKey.Static.SENTRY_ON,
+        -> DEFAULT_TTL_MS
 
         // 旧版本留下、当前指令表不认识的指令：保守默认。
         is CommandKey.Legacy -> DEFAULT_TTL_MS

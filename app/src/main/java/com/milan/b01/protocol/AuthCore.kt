@@ -213,9 +213,13 @@ internal class AuthCore(
         val message = response.string("msg") ?: response.string("message").orEmpty()
         return when {
             "临时管制" in message -> "登录触发安全风控临时管制，请稍后重试"
+
             "验证码" in message && ("过期" in message || "失效" in message) -> "验证码已失效，请重新获取"
+
             "验证码" in message && ("错误" in message || "不正确" in message) -> "验证码错误，请检查后重试"
+
             "频繁" in message -> "请求过于频繁，请稍后重试"
+
             // 服务端拒绝时保留原始 msg 的前 80 字，否则只能看到“服务端拒绝请求”，
             // 无法区分是签名、参数、权限还是车辆不存在。控制字符先清掉。
             else -> message.filterNot { it.isISOControl() }.take(80).trim()
@@ -225,10 +229,14 @@ internal class AuthCore(
 }
 
 internal fun findObject(value: Any?, predicate: (JSONObject) -> Boolean): JSONObject? = when (value) {
-    is JSONObject -> if (predicate(value)) value else {
+    is JSONObject -> if (predicate(value)) {
+        value
+    } else {
         value.keys().asSequence().mapNotNull { findObject(value.opt(it), predicate) }.firstOrNull()
     }
+
     is JSONArray -> (0 until value.length()).firstNotNullOfOrNull { findObject(value.opt(it), predicate) }
+
     else -> null
 }
 

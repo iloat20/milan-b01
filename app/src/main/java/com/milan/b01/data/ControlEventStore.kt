@@ -71,18 +71,17 @@ class ControlEventStore(
     }
 
     /** 某个统计窗口内的控车事件，新到旧。 */
-    suspend fun since(vin: String, sinceMs: Long): List<ControlEventView> =
-        dao.since(vin, sinceMs).map { event ->
-            ControlEventView(
-                pendingId = event.pendingId,
-                commandType = event.commandType,
-                // 数据库里是字符串；损坏/旧值时退回 OTHER，不让一条脏记录把整页统计打崩。
-                energyKind = runCatching { ControlEnergyKind.valueOf(event.energyKind) }
-                    .getOrDefault(ControlEnergyKind.OTHER),
-                outcome = event.outcome,
-                atMs = event.atMs,
-            )
-        }
+    suspend fun since(vin: String, sinceMs: Long): List<ControlEventView> = dao.since(vin, sinceMs).map { event ->
+        ControlEventView(
+            pendingId = event.pendingId,
+            commandType = event.commandType,
+            // 数据库里是字符串；损坏/旧值时退回 OTHER，不让一条脏记录把整页统计打崩。
+            energyKind = runCatching { ControlEnergyKind.valueOf(event.energyKind) }
+                .getOrDefault(ControlEnergyKind.OTHER),
+            outcome = event.outcome,
+            atMs = event.atMs,
+        )
+    }
 
     /**
      * 证据保留期必须**长于**统计窗口（本地窗口 30 天、用户可选 90 天）。

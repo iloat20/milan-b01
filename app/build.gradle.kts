@@ -6,6 +6,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.ksp)
     alias(libs.plugins.androidx.baselineprofile)
+    alias(libs.plugins.detekt)
 }
 
 val localProperties = Properties().apply {
@@ -155,14 +156,14 @@ kotlin {
     }
 }
 
-/**
+/*
  * Room schema 导出：`exportSchema = true` 后由 KSP 写到这里，发版前可 diff 迁移文件。
  */
 ksp {
     arg("room.schemaLocation", "$projectDir/schemas")
 }
 
-/**
+/*
  * Baseline Profile：采集在设备上跑 Macrobenchmark，产物回写源码集后参与打包。
  *
  * - `automaticGenerationDuringBuild` 由 `-PbpAuto` 控制（默认关，原因见 [bpAutoGenerationEnabled]）。
@@ -179,6 +180,19 @@ baselineProfile {
     automaticGenerationDuringBuild = bpAutoGenerationEnabled
     saveInSrc = true
     dexLayoutOptimization = true
+}
+
+detekt {
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    buildUponDefaultConfig = false
+}
+
+// detekt 的 classpath 会读 KSP 生成的 Room/Glance 符号，显式声明顺序依赖，
+// 避免 Gradle 报 implicit dependency（detekt 插件尚未自动接线）。
+tasks.configureEach {
+    if (this is dev.detekt.gradle.Detekt && name == "detektDebug") {
+        dependsOn("kspDebugKotlin")
+    }
 }
 
 dependencies {
@@ -228,5 +242,3 @@ dependencies {
     // 生成器模块：Baseline Profile 插件从这里取"采集脚本"（:benchmark 是 com.android.test，不进包）
     baselineProfile(project(":benchmark"))
 }
-
-

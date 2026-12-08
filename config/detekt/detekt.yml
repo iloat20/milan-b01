@@ -1,0 +1,26 @@
+# 只做“死代码 + 不可达代码”门禁，复杂度/风格交给 ktlint 与后续独立评审。
+# 未列出的规则在无 buildUponDefaultConfig 时保持关闭，避免一次引入数百条既有告警。
+config:
+  validation: true
+  warningsAsErrors: true
+  checkExhaustiveness: false
+
+style:
+  active: true
+  UnusedImport:
+    active: true
+  UnusedPrivateClass:
+    active: true
+  UnusedPrivateFunction:
+    active: true
+  UnusedPrivateProperty:
+    active: true
+  UnusedVariable:
+    active: true
+
+potential-bugs:
+  active: true
+  UnreachableCode:
+    active: true
+  UnreachableCatchBlock:
+    active: true

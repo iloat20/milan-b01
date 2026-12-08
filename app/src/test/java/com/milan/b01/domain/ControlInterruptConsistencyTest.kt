@@ -155,15 +155,19 @@ class ControlInterruptConsistencyTest {
         val id = queue.enqueue(command, VIN, sessionEpoch = 1L)
         when (stage) {
             Stage.QUEUED -> Unit
+
             Stage.RUNNING -> queue.markRunning(id)
+
             Stage.UNCERTAIN -> {
                 queue.markRunning(id)
                 queue.markUncertain(id)
             }
+
             Stage.SENT -> {
                 queue.markRunning(id)
                 queue.markSentUnconfirmed(id)
             }
+
             Stage.TERMINAL -> {
                 queue.markRunning(id)
                 queue.markFinished(id, randomTerminal(random))
@@ -174,7 +178,9 @@ class ControlInterruptConsistencyTest {
 
     private fun applyCorruption(corruption: Corruption, rowId: Long, random: Random) {
         when (corruption) {
-            Corruption.CLEAN_MIRROR -> Unit // 镜像无残留，正常路径已写好的槽位被清掉前的干净态
+            Corruption.CLEAN_MIRROR -> Unit
+
+            // 镜像无残留，正常路径已写好的槽位被清掉前的干净态
             // 独立注入“写过又被清掉”：先落一份在途槽位，再走孤儿清理把槽位与 activeId 一起抹掉。
             // 与空镜基线的区别是 activeId 归零后，重建必须从 DB 行把 id 重新钉回去；
             // 只跑空镜基线时这一步永远由 queue()/begin() 的首次写入顺带完成，测不到。
@@ -182,7 +188,9 @@ class ControlInterruptConsistencyTest {
                 staleSlot(random, rowId, otherLabel = false)
                 StatusMirror.clearTransient(context, VIN, "test:missing-slot")
             }
+
             Corruption.STALE_OTHER_LABEL -> staleSlot(random, rowId, otherLabel = true)
+
             Corruption.STALE_PREVIOUS_PHASE -> staleSlot(random, rowId, otherLabel = false)
         }
     }

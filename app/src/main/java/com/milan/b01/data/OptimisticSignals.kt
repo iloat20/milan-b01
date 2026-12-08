@@ -2,9 +2,9 @@ package com.milan.b01.data
 
 import com.milan.b01.data.StatusMapper.WINDOW_PERCENT_KEYS
 import com.milan.b01.data.StatusMapper.WINDOW_STATUS_KEYS
-import com.milan.b01.protocol.CommandKey
 import com.milan.b01.protocol.ClimateMode
 import com.milan.b01.protocol.ClimateSpec
+import com.milan.b01.protocol.CommandKey
 
 /**
  * 指令 → 乐观信号补丁。
@@ -23,16 +23,21 @@ object OptimisticSignals {
         is CommandKey.Climate -> of(key.spec)
 
         CommandKey.Static.WINDOW_VENT -> windows(percent = "15")
+
         CommandKey.Static.WINDOW_HALF -> windows(percent = "50")
+
         CommandKey.Static.WINDOW_CLOSE -> windows(percent = "0", open = false)
 
         CommandKey.Static.SENTRY_ON -> mapOf("sentryMode" to "1")
+
         CommandKey.Static.SENTRY_OFF -> mapOf("sentryMode" to "0")
 
         CommandKey.Static.AC_ON,
         CommandKey.Static.QUICK_COOL,
         CommandKey.Static.QUICK_HEAT,
-        CommandKey.Static.QUICK_VENT -> mapOf("acSwitch" to "1")
+        CommandKey.Static.QUICK_VENT,
+        -> mapOf("acSwitch" to "1")
+
         CommandKey.Static.AC_OFF -> mapOf("acSwitch" to "0")
 
         // 除霜：拉起空调并把风量推到最大；除味写命名值 out/nohotcold
@@ -42,6 +47,7 @@ object OptimisticSignals {
             "windshieldDefrost" to "1",
             "acAirVolume" to "5",
         )
+
         CommandKey.Static.AIR_REFRESH -> mapOf(
             "acSwitch" to "1",
             "recirculationMode" to "out",
@@ -50,23 +56,29 @@ object OptimisticSignals {
 
         // 遮阳帘只有全开/全关两档：乐观值直接写 100/0，与 1724 的 0..100 语义一致。
         CommandKey.Static.SHADE_OPEN -> mapOf("roofOpening" to "100")
+
         CommandKey.Static.SHADE_CLOSE -> mapOf("roofOpening" to "0")
 
         CommandKey.Static.BATTERY_PREHEAT_ON -> mapOf("batteryThermalRequest" to "4")
+
         CommandKey.Static.BATTERY_PREHEAT_OFF -> mapOf("batteryThermalRequest" to "0")
 
         CommandKey.Static.TRUNK_OPEN -> mapOf("bbcmBackDoorStatus" to "1")
+
         CommandKey.Static.TRUNK_CLOSE -> mapOf("bbcmBackDoorStatus" to "0")
 
         CommandKey.Static.CHARGE_START -> mapOf("chargeState" to "${ChargeState.CHARGING}")
+
         CommandKey.Static.CHARGE_STOP -> mapOf("chargeState" to "${ChargeState.IDLE}")
 
         CommandKey.Static.LOCK -> mapOf("driverDoorLockStatus" to "1")
+
         CommandKey.Static.UNLOCK -> mapOf("driverDoorLockStatus" to "0")
 
         // 鸣笛（瞬时）与充电枪解锁（不一定上报）没有可乐观改写的信号。
         CommandKey.Static.HONK,
-        CommandKey.Static.CHARGE_GUN_UNLOCK -> null
+        CommandKey.Static.CHARGE_GUN_UNLOCK,
+        -> null
 
         // 旧版本留下、当前指令表不认识的指令：不改任何信号。
         is CommandKey.Legacy -> null
@@ -96,7 +108,6 @@ object OptimisticSignals {
      * 车端只回报开/关，百分比由本地下发值推定：通风=15%、半开=50%、
      * 全关时把百分比一并写 0，否则残留的旧百分比会让“已关闭”被判成开着。
      */
-    private fun windows(percent: String, open: Boolean = true): Map<String, String> =
-        WINDOW_STATUS_KEYS.associateWith { if (open) "1" else "0" } +
-            WINDOW_PERCENT_KEYS.associateWith { percent }
+    private fun windows(percent: String, open: Boolean = true): Map<String, String> = WINDOW_STATUS_KEYS.associateWith { if (open) "1" else "0" } +
+        WINDOW_PERCENT_KEYS.associateWith { percent }
 }

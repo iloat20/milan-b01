@@ -60,11 +60,9 @@ internal object HomePollPolicy {
         return baseMs
     }
 
-    private fun intervalMs(pollSeconds: Int): Long =
-        pollSeconds.coerceIn(5, 600) * 1000L
+    private fun intervalMs(pollSeconds: Int): Long = pollSeconds.coerceIn(5, 600) * 1000L
 
-    private fun ageMs(nowMs: Long, updatedAtMs: Long): Long =
-        (nowMs - updatedAtMs).coerceAtLeast(0L)
+    private fun ageMs(nowMs: Long, updatedAtMs: Long): Long = (nowMs - updatedAtMs).coerceAtLeast(0L)
 }
 
 /**

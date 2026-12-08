@@ -50,8 +50,11 @@ enum class UnconfirmedReason {
  */
 fun ControlReceipt.toQueueStatus(): String = when (this) {
     is ControlReceipt.Confirmed ->
-        if (source == ConfirmationSource.GATEWAY) ControlQueueStatus.SUCCEEDED
-        else ControlQueueStatus.EXECUTED
+        if (source == ConfirmationSource.GATEWAY) {
+            ControlQueueStatus.SUCCEEDED
+        } else {
+            ControlQueueStatus.EXECUTED
+        }
 
     is ControlReceipt.AcceptedUnconfirmed -> ControlQueueStatus.SENT_UNCONFIRMED
 

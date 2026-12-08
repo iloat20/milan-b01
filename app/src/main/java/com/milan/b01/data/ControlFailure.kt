@@ -221,11 +221,9 @@ object ControlFailureClassifier {
         )
     }
 
-    private fun failure(kind: ControlFailureKind, message: String, detail: String?) =
-        ControlFailure(kind = kind, userMessage = message, detail = detail)
+    private fun failure(kind: ControlFailureKind, message: String, detail: String?) = ControlFailure(kind = kind, userMessage = message, detail = detail)
 
-    private fun containsAny(text: String, patterns: List<String>): Boolean =
-        patterns.any { text.contains(it) }
+    private fun containsAny(text: String, patterns: List<String>): Boolean = patterns.any { text.contains(it) }
 
     /** 从 `上锁失败(2): 车辆已休眠` 里取服务端那半句，截断避免把整段协议串铺到界面。 */
     private fun serverReason(raw: String): String {

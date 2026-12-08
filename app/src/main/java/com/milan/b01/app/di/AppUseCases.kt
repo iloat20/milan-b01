@@ -23,9 +23,9 @@ import com.milan.b01.domain.ControlCompletionUseCase
 import com.milan.b01.domain.ControlMirror
 import com.milan.b01.domain.ExecuteControlCommandUseCase
 import com.milan.b01.domain.LogoutUseCase
+import com.milan.b01.domain.ReconcileControlPhasesUseCase
 import com.milan.b01.domain.RefreshEnergyReportUseCase
 import com.milan.b01.domain.RefreshVehicleStatusUseCase
-import com.milan.b01.domain.ReconcileControlPhasesUseCase
 import com.milan.b01.domain.ReplayPendingCommandsUseCase
 import com.milan.b01.domain.SerialQueue
 import com.milan.b01.domain.SurfaceEvent
@@ -57,9 +57,11 @@ class AppUseCases private constructor(private val application: Application) {
 
     val session: SessionRepository by lazy { SessionRepository(application) }
     val settings: SettingsRepository by lazy { SettingsRepository(application) }
+
     /** 产品通知：只由成功车况刷新触发，按 VIN 去重。 */
     private val vehicleAlerts: VehicleAlertNotifier by lazy { VehicleAlertNotifier(application, settings) }
     val history: HistoryRepository by lazy { HistoryRepository(application) }
+
     /** 车辆能力/权限按账号 + VIN 缓存，供小组件/磁贴入队时同步读取。 */
     val vehicleCapabilities: VehicleCapabilityStore by lazy { VehicleCapabilityStore(application) }
     val vehicles: VehicleRepository by lazy {
@@ -217,21 +219,20 @@ class AppUseCases private constructor(private val application: Application) {
      * 没变化就不重建 RemoteViews），后台 Worker 每次都推。
      * 去重器则固定共用 [statusDedupe]，节流与单飞是两件事，不能一起按实例隔离。
      */
-    fun createStatusRefresh(throttle: SurfacePushThrottle): RefreshVehicleStatusUseCase =
-        RefreshVehicleStatusUseCase(
-            controlMirror,
-            session,
-            vehicles,
-            statusCache,
-            history,
-            adjudicateUncertainCommands,
-            surfaceNotifier,
-            throttle,
-            reconcileControlPhases,
-            alerts = vehicleAlerts,
-            capabilities = vehicleCapabilities,
-            dedupe = statusDedupe,
-        )
+    fun createStatusRefresh(throttle: SurfacePushThrottle): RefreshVehicleStatusUseCase = RefreshVehicleStatusUseCase(
+        controlMirror,
+        session,
+        vehicles,
+        statusCache,
+        history,
+        adjudicateUncertainCommands,
+        surfaceNotifier,
+        throttle,
+        reconcileControlPhases,
+        alerts = vehicleAlerts,
+        capabilities = vehicleCapabilities,
+        dedupe = statusDedupe,
+    )
 
     /**
      * 停掉进程级后台收集器。

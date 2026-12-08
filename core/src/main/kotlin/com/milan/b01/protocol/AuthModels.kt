@@ -83,8 +83,7 @@ class ApiException(
     val businessCode: String? = null,
 ) : Exception(message)
 
-class GeetestChallengeRequiredException(val challenge: GeetestChallenge) :
-    Exception("登录需要完成极验安全验证")
+class GeetestChallengeRequiredException(val challenge: GeetestChallenge) : Exception("登录需要完成极验安全验证")
 
 class DeviceFingerprintException(message: String) : Exception(message)
 

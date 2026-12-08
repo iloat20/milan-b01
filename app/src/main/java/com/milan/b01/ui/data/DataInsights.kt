@@ -1,11 +1,10 @@
 package com.milan.b01.ui.data
 
 import com.milan.b01.data.DrivingRecordRange
-import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import java.time.Instant
 
-/**
+/*
  * 首页数据卡的“口径层”：只判断车端近 7 天里程是否真的覆盖最近 7 个自然日，
  * 不补缺失点、不跨口径。周趋势图与环比结论已随全屏数据页删除。
  */
@@ -28,8 +27,6 @@ internal fun isRecentSevenDayMileage(report: EnergyReport, nowMs: Long): Boolean
     }
 }
 
-internal fun mileageWindowTitle(report: EnergyReport, nowMs: Long): String =
-    if (isRecentSevenDayMileage(report, nowMs)) "近 7 天里程" else "最近记录里程"
+internal fun mileageWindowTitle(report: EnergyReport, nowMs: Long): String = if (isRecentSevenDayMileage(report, nowMs)) "近 7 天里程" else "最近记录里程"
 
-internal fun mileageWindowHeroLabel(report: EnergyReport, nowMs: Long): String =
-    if (isRecentSevenDayMileage(report, nowMs)) "近 7 天里程" else "最近记录里程"
+internal fun mileageWindowHeroLabel(report: EnergyReport, nowMs: Long): String = if (isRecentSevenDayMileage(report, nowMs)) "近 7 天里程" else "最近记录里程"

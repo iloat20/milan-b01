@@ -536,4 +536,3 @@ class ControlQueueTest {
         val AC_ON = ControlCommands.byLabel("开空调")!!
     }
 }
-

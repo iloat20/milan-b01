@@ -23,7 +23,10 @@ class AdjudicatedTelemetryConfirmationTest {
         val snapshots = listOf(car(issuedAt - 100, locked = false), car(issuedAt + 100, locked = true))
         var calls = 0
         val confirmation = AdjudicatedTelemetryConfirmation(
-            loadStatus = { calls++; snapshots[calls.coerceAtMost(snapshots.size) - 1] },
+            loadStatus = {
+                calls++
+                snapshots[calls.coerceAtMost(snapshots.size) - 1]
+            },
             budgetMs = 100,
             firstDelayMs = 1,
             intervalMs = 1,
@@ -40,7 +43,10 @@ class AdjudicatedTelemetryConfirmationTest {
     fun `does not read telemetry when pre-state is not a mismatch`() = runBlocking {
         var calls = 0
         val confirmation = AdjudicatedTelemetryConfirmation(
-            loadStatus = { calls++; car(2_000L, locked = true) },
+            loadStatus = {
+                calls++
+                car(2_000L, locked = true)
+            },
             budgetMs = 100,
         )
 
@@ -63,7 +69,10 @@ class AdjudicatedTelemetryConfirmationTest {
     @Test
     fun `returns at the wall-clock budget even when a status read is stuck`() = runBlocking {
         val confirmation = AdjudicatedTelemetryConfirmation(
-            loadStatus = { delay(10_000); car(2_000L, locked = true) },
+            loadStatus = {
+                delay(10_000)
+                car(2_000L, locked = true)
+            },
             budgetMs = 20,
             firstDelayMs = 1,
             intervalMs = 1,

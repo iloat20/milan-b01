@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,11 +17,10 @@ import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
+import com.milan.b01.ui.theme.MilanText
 import com.milan.b01.ui.theme.MilanWarningText
 import java.util.Locale
-import com.milan.b01.ui.theme.MilanText
 
 /**
  * 四轮胎压：一行四个读数，不再用 2×2 深色格子。
@@ -54,6 +52,7 @@ internal fun TyreSummary(status: VehicleStatus, modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MilanWarningText,
                 )
+
                 // 4/4 是数据完整度，不是健康结论；完整时不占一行，缺项时才提示。
                 summary != "4/4 已上报" -> Text(
                     summary,

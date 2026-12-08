@@ -35,15 +35,14 @@ private const val SESSION_KEY_ALIAS = "milan_session"
  */
 private val sessionStores = mutableMapOf<File, DataStore<Preferences>>()
 
-private fun sessionStore(file: File): DataStore<Preferences> =
-    synchronized(sessionStores) {
-        sessionStores.getOrPut(file) {
-            PreferenceDataStoreFactory.create(
-                corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                produceFile = { file },
-            )
-        }
+private fun sessionStore(file: File): DataStore<Preferences> = synchronized(sessionStores) {
+    sessionStores.getOrPut(file) {
+        PreferenceDataStoreFactory.create(
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            produceFile = { file },
+        )
     }
+}
 
 private val Context.sessionDataStore: DataStore<Preferences>
     get() = sessionStore(preferencesDataStoreFile("milan_session"))
@@ -93,12 +92,17 @@ internal object SessionSecretCodec {
 
     private fun legacyPlaintext(value: String, kind: SessionSecretKind): String = when (kind) {
         SessionSecretKind.PHONE -> value.takeIf { PHONE.matches(it) }.orEmpty()
+
         SessionSecretKind.ACCOUNT -> value.takeIf { ACCOUNT.matches(it) }.orEmpty()
+
         SessionSecretKind.VIN -> value.takeIf { VIN.matches(it) }.orEmpty()
+
         SessionSecretKind.ACCESS_TOKEN -> value.takeIf { JWT.matches(it) }.orEmpty()
+
         SessionSecretKind.SIGN_KEY -> value.takeIf {
             runCatching { Base64.getDecoder().decode(it).size == 32 }.getOrDefault(false)
         }.orEmpty()
+
         // 旧链路 token/refresh 可能是 JWT，也可能是短 opaque 串；只接受有明确边界的长度。
         SessionSecretKind.OLD_TOKEN,
         SessionSecretKind.OLD_REFRESH,
@@ -159,8 +163,7 @@ class SessionRepository(
      * Preferences DataStore 本身是明文文件，放在应用私有目录只能挡住"正常读"，root 或调试机
      * 可直接读走 token。新增密文带 `enc:v1:` 前缀；加密失败不再回退明文，避免安全承诺失效。
      */
-    private fun seal(value: String): String =
-        if (value.isBlank()) "" else ENC_PREFIX + cipher.encrypt(value)
+    private fun seal(value: String): String = if (value.isBlank()) "" else ENC_PREFIX + cipher.encrypt(value)
 
     /**
      * 解密；新格式失败一律返回空（session 会判未登录），不再把密文当 token。
@@ -168,8 +171,7 @@ class SessionRepository(
      * 兼容历史数据：没有前缀的值先尝试解密，失败后按字段格式决定是否接受旧明文。
      * 具体边界在 [SessionSecretCodec]，不在所有字段上统一 fail-open。
      */
-    private fun open(value: String, kind: SessionSecretKind): String =
-        SessionSecretCodec.open(value, kind, cipher)
+    private fun open(value: String, kind: SessionSecretKind): String = SessionSecretCodec.open(value, kind, cipher)
 
     private object Keys {
         val phone = stringPreferencesKey("phone")

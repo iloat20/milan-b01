@@ -7,9 +7,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
-import androidx.glance.ColorFilter
 import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
@@ -24,7 +24,6 @@ import androidx.glance.appwidget.SizeMode
 import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
 import androidx.glance.background
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
@@ -55,7 +54,6 @@ import com.milan.b01.ui.control.ControlFeedbackPhase
 import com.milan.b01.ui.control.controlFeedback
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.icons.actionSurfaceImageRes
-import com.milan.b01.work.ControlWorker
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -105,7 +103,6 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
         // 已发出但车辆没确认：确定发出过，同样不能允许再点。
         val verification = snapshot?.verification?.takeIf { it.phase == VerificationPhase.WAITING }
         val lockCommand = ControlWidgetCopy.lockCommandLabel(locked)
-        val charging = snapshot?.charging == true
         val acCommand = when (snapshot?.acOn) {
             true -> "关空调"
             false -> "开空调"
@@ -391,8 +388,7 @@ class ControlWidget : GlanceAppWidget(R.layout.widget_error) {
  * 固定高度小组件的字号反算：fontScale > 1 时缩小 sp，让物理字号保持 1.0 基准；
  * fontScale < 1 时不反向放大，保留用户主动缩小字号的意图。
  */
-internal fun widgetFontSize(base: Float, fontScale: Float): Float =
-    base / fontScale.coerceAtLeast(1f)
+internal fun widgetFontSize(base: Float, fontScale: Float): Float = base / fontScale.coerceAtLeast(1f)
 
 internal object ControlWidgetCopy {
 
@@ -489,4 +485,3 @@ internal val KEY_COMMAND = ActionParameters.Key<String>("command")
 class ControlWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ControlWidget()
 }
-

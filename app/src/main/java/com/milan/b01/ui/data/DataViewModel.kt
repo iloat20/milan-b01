@@ -4,16 +4,15 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.tracing.trace
+import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.data.EnergyDataQuality
 import com.milan.b01.data.EnergyReport
-import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.EnergyReportResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -156,6 +155,7 @@ class DataViewModel internal constructor(
     private val useCases = AppUseCases.of(application)
     private val session = useCases.session
     private var signedOut = false
+
     /** 当前会话选中的 VIN；用于识别“车已切换但旧报表还新鲜”的情况。 */
     private var selectedVin = ""
     private var selectedEpoch = -1L

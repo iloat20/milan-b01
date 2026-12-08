@@ -113,12 +113,11 @@ class HomePollPolicyTest {
         assertNull(gate.end())
     }
 
-    private fun delay(pollSeconds: Int, failures: Int): Long =
-        HomePollPolicy.delayMs(
-            nowMs = 100_000L,
-            updatedAtMs = 1_000L,
-            pollSeconds = pollSeconds,
-            cloudStatus = true,
-            failures = failures,
-        )
+    private fun delay(pollSeconds: Int, failures: Int): Long = HomePollPolicy.delayMs(
+        nowMs = 100_000L,
+        updatedAtMs = 1_000L,
+        pollSeconds = pollSeconds,
+        cloudStatus = true,
+        failures = failures,
+    )
 }

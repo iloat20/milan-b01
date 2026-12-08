@@ -7,8 +7,7 @@ import org.junit.Test
 /** 充电会话重建：连续充电样本成一段，间隔超 30 分钟断开；只保留 SOC 与时间。 */
 class ChargeSessionBuilderTest {
 
-    private fun sample(atMs: Long, soc: Double, charging: Boolean = true) =
-        Sample(vin = VIN, atMs = atMs, soc = soc, charging = charging, rangeKm = null, odometerKm = null)
+    private fun sample(atMs: Long, soc: Double, charging: Boolean = true) = Sample(vin = VIN, atMs = atMs, soc = soc, charging = charging, rangeKm = null, odometerKm = null)
 
     @Test
     fun `single continuous charge becomes one session`() {

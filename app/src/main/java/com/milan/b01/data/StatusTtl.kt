@@ -8,6 +8,5 @@ package com.milan.b01.data
  * 这里把“时间戳在未来”当作不可信，直接判过期。
  */
 internal object StatusTtl {
-    fun isFresh(nowMs: Long, atMs: Long, ttlMs: Long): Boolean =
-        atMs > 0L && nowMs >= atMs && nowMs - atMs <= ttlMs
+    fun isFresh(nowMs: Long, atMs: Long, ttlMs: Long): Boolean = atMs > 0L && nowMs >= atMs && nowMs - atMs <= ttlMs
 }

@@ -17,12 +17,10 @@ import android.content.SharedPreferences
  */
 internal object ControlPhaseIdentity {
 
-    fun activeId(prefs: SharedPreferences, vin: String): Long =
-        prefs.getLong(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_ACTIVE_ID, vin), 0L)
+    fun activeId(prefs: SharedPreferences, vin: String): Long = prefs.getLong(StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_ACTIVE_ID, vin), 0L)
 
     /** 从一次 `SharedPreferences.all` 快照读取，避免小组件整帧重画时再触发单键 JNI。 */
-    internal fun activeId(values: Map<String, *>, vin: String): Long =
-        (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_ACTIVE_ID, vin)] as? Long) ?: 0L
+    internal fun activeId(values: Map<String, *>, vin: String): Long = (values[StatusMirrorKeys.controlKey(StatusMirrorKeys.KEY_ACTIVE_ID, vin)] as? Long) ?: 0L
 
     fun canClear(prefs: SharedPreferences, vin: String, pendingId: Long?): Boolean {
         if (pendingId == null || pendingId <= 0L) return true

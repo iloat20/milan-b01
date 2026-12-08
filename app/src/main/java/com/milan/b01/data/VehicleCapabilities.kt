@@ -68,11 +68,10 @@ data class VehicleCapabilities(
             }
         }
 
-        private fun normalize(vararg groups: Set<String>): List<String> =
-            groups.asSequence()
-                .flatten()
-                .map { it.trim().lowercase() }
-                .filter { it.isNotEmpty() }
-                .toList()
+        private fun normalize(vararg groups: Set<String>): List<String> = groups.asSequence()
+            .flatten()
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() }
+            .toList()
     }
 }

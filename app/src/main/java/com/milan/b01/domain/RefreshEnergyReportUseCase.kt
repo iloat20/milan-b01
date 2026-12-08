@@ -126,6 +126,5 @@ class RefreshEnergyReportUseCase(
     }
 
     /** 取消不是失败：切页/退出导致的取消继续向上抛，其余异常折叠成结果里的一条文案。 */
-    private inline fun <T> capture(block: () -> T): Result<T> =
-        runCatching(block).onFailure { if (it is CancellationException) throw it }
+    private inline fun <T> capture(block: () -> T): Result<T> = runCatching(block).onFailure { if (it is CancellationException) throw it }
 }

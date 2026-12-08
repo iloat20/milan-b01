@@ -57,6 +57,7 @@ object VehicleParser {
     private fun collectFlags(value: Any?, out: MutableSet<String>) {
         when (value) {
             is JSONArray -> (0 until value.length()).forEach { collectFlags(value.opt(it), out) }
+
             is JSONObject -> {
                 // 对象既可能用键表达能力，也可能用 name/code 等字段表达。
                 // `id` 可能是纯数字权限位，不能当成语义能力名，否则会误判“已知且不支持”。
@@ -67,13 +68,16 @@ object VehicleParser {
                     if (key.isNumericToken() || key == "id") return@forEach
                     when (val flag = value.opt(key)) {
                         is Boolean -> if (flag) out += key
+
                         is Number -> if (flag.toInt() != 0) out += key
+
                         is String -> {
                             if (flag.equals("true", true) || flag == "1") out += key
                         }
                     }
                 }
             }
+
             is String -> value.split(',', ';', '|')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() && !it.isNumericToken() }
@@ -92,6 +96,7 @@ object VehicleParser {
                     if (predicate(value)) out += value
                     value.keys().forEach { walk(value.opt(it)) }
                 }
+
                 is JSONArray -> (0 until value.length()).forEach { walk(value.opt(it)) }
             }
         }

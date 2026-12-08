@@ -25,17 +25,13 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
 
     override fun activeEffectBoundId(vin: String?): Long = StatusMirror.activeEffectBoundId(context, vin)
 
-    override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) =
-        StatusMirror.queueControl(context, label, vin, ttlMs, pendingId)
+    override fun queue(label: String, vin: String, ttlMs: Long, pendingId: Long?) = StatusMirror.queueControl(context, label, vin, ttlMs, pendingId)
 
-    override fun begin(label: String, vin: String, pendingId: Long?, issuedAtMs: Long) =
-        StatusMirror.beginControl(context, label, vin, pendingId, issuedAtMs)
+    override fun begin(label: String, vin: String, pendingId: Long?, issuedAtMs: Long) = StatusMirror.beginControl(context, label, vin, pendingId, issuedAtMs)
 
-    override fun preview(label: String, vin: String, pendingId: Long?) =
-        StatusMirror.previewControl(context, label, vin, pendingId)
+    override fun preview(label: String, vin: String, pendingId: Long?) = StatusMirror.previewControl(context, label, vin, pendingId)
 
-    override fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long?) =
-        StatusMirror.finishControl(context, message, failed, vin, pendingId)
+    override fun finish(message: String?, vin: String, failed: Boolean, pendingId: Long?) = StatusMirror.finishControl(context, message, failed, vin, pendingId)
 
     override fun settle(
         message: String?,
@@ -46,11 +42,9 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
         issuedAtMs: Long,
     ) = StatusMirror.settleControl(context, message, failed, effectLabel, vin, pendingId, issuedAtMs)
 
-    override fun noteSuccess(label: String, vin: String, pendingId: Long?) =
-        StatusMirror.noteSuccess(context, label, vin, pendingId)
+    override fun noteSuccess(label: String, vin: String, pendingId: Long?) = StatusMirror.noteSuccess(context, label, vin, pendingId)
 
-    override fun markUncertain(label: String, vin: String, pendingId: Long?) =
-        StatusMirror.markUncertain(context, label, vin, pendingId)
+    override fun markUncertain(label: String, vin: String, pendingId: Long?) = StatusMirror.markUncertain(context, label, vin, pendingId)
 
     override fun markSentUnconfirmed(
         label: String,
@@ -60,14 +54,11 @@ class StatusMirrorControlMirror(private val context: Context) : ControlMirror {
         issuedAtMs: Long,
     ) = StatusMirror.markSentUnconfirmed(context, label, reason, vin, pendingId, issuedAtMs)
 
-    override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) =
-        StatusMirror.markVerificationResult(context, label, phase, vin)
+    override fun markVerificationResult(label: String, phase: VerificationPhase, vin: String) = StatusMirror.markVerificationResult(context, label, phase, vin)
 
     override fun resolveUncertain(vin: String) = StatusMirror.resolveUncertain(context, vin)
 
-    override fun clearVerification(label: String?, vin: String) =
-        StatusMirror.clearVerification(context, label, vin)
+    override fun clearVerification(label: String?, vin: String) = StatusMirror.clearVerification(context, label, vin)
 
-    override fun clearTransient(vin: String, reason: String) =
-        StatusMirror.clearTransient(context, vin, reason)
+    override fun clearTransient(vin: String, reason: String) = StatusMirror.clearTransient(context, vin, reason)
 }

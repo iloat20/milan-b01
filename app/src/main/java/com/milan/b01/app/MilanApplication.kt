@@ -2,11 +2,11 @@ package com.milan.b01.app
 
 import android.app.Application
 import android.content.ComponentCallbacks2
-import android.util.Log
 import android.os.StrictMode
+import android.util.Log
 import com.milan.b01.BuildConfig
-import com.milan.b01.data.StatusMirror
 import com.milan.b01.app.di.AppUseCases
+import com.milan.b01.data.StatusMirror
 import com.milan.b01.map.AmapClient
 import com.milan.b01.protocol.ProtocolConfig
 import com.milan.b01.protocol.ProtocolEnvironment

@@ -32,7 +32,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,16 +40,16 @@ import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
-import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanMotion
+import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
 import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
-import com.milan.b01.ui.theme.MilanWarning
 import com.milan.b01.ui.theme.MilanText
-import com.milan.b01.ui.theme.MilanWarningText
 import com.milan.b01.ui.theme.MilanTextSize
+import com.milan.b01.ui.theme.MilanWarning
+import com.milan.b01.ui.theme.MilanWarningText
 
 /**
  * 首页基础卡片（状态 Hero、徽章、原始信号）。
@@ -67,7 +66,7 @@ internal fun StatusHero(status: VehicleStatus, pendingVerification: Boolean = fa
     // 只把 State 交给绘制阶段读取：动画每帧只触发重绘，不再重组整张状态卡。
     val fraction = animateFloatAsState(
         targetValue = target,
-        animationSpec = tween(MilanMotion.ValueMs),
+        animationSpec = tween(MilanMotion.VALUE_MS),
         label = "soc",
     )
     val minFraction = if (soc != null) 0.02f else 0f
@@ -194,7 +193,6 @@ internal fun HeroBadge(
     }
 }
 
-
 /** 原始信号只做核对入口：不在这里重复解释，避免和上方卡片争夺视觉层级。 */
 @Composable
 internal fun RawSignals(status: VehicleStatus) {
@@ -243,5 +241,4 @@ internal fun RawSignals(status: VehicleStatus) {
     }
 }
 
-private fun signalDump(signals: Map<String, String>): String =
-    signals.entries.joinToString("\n") { "${it.key} = ${it.value}" }
+private fun signalDump(signals: Map<String, String>): String = signals.entries.joinToString("\n") { "${it.key} = ${it.value}" }

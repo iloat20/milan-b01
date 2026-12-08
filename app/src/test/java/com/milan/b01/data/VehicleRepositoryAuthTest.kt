@@ -23,7 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
-/**
+/*
  * 网关 token 续期的回归测试。
  *
  * 曾经的写法在 `attempt` 里刷新凭证后重试时仍用**旧** accessToken（闭包捕获），

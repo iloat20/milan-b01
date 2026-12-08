@@ -75,19 +75,27 @@ data class ControlFeedback(
     val stage: ControlStage
         get() = when (phase) {
             ControlFeedbackPhase.QUEUED -> ControlStage.QUEUED
+
             ControlFeedbackPhase.RUNNING -> ControlStage.DISPATCHING
+
             ControlFeedbackPhase.UNCERTAIN,
-            ControlFeedbackPhase.UNCONFIRMED -> ControlStage.AWAITING
+            ControlFeedbackPhase.UNCONFIRMED,
+            -> ControlStage.AWAITING
+
             ControlFeedbackPhase.CONFIRMED -> ControlStage.DONE
+
             ControlFeedbackPhase.PARTIAL ->
                 if (targets.all { it.phase == ControlTargetPhase.CONFIRMED }) {
                     ControlStage.DONE
                 } else {
                     ControlStage.AWAITING
                 }
+
             ControlFeedbackPhase.FAILED,
             ControlFeedbackPhase.VERIFICATION_FAILED,
-            ControlFeedbackPhase.VERIFICATION_UNVERIFIED -> ControlStage.FAILED
+            ControlFeedbackPhase.VERIFICATION_UNVERIFIED,
+            -> ControlStage.FAILED
+
             ControlFeedbackPhase.INFO -> ControlStage.IDLE
         }
 }
@@ -118,8 +126,11 @@ fun controlFeedback(
             label = running,
             startedAtMs = startedAtMs,
         )
+
         queued != null -> ControlFeedback(ControlFeedbackPhase.QUEUED, label = queued)
+
         uncertain != null -> ControlFeedback(ControlFeedbackPhase.UNCERTAIN, label = uncertain)
+
         verification != null -> ControlFeedback(
             phase = when (verification.phase) {
                 VerificationPhase.WAITING -> ControlFeedbackPhase.UNCONFIRMED
@@ -131,14 +142,17 @@ fun controlFeedback(
             extraCount = extraCount,
             startedAtMs = verification.sinceMs,
         )
+
         extraCount > 0 -> ControlFeedback(
             phase = ControlFeedbackPhase.UNCONFIRMED,
             extraCount = extraCount,
         )
+
         !message.isNullOrBlank() -> ControlFeedback(
             phase = if (failed) ControlFeedbackPhase.FAILED else ControlFeedbackPhase.INFO,
             message = message,
         )
+
         else -> null
     }
 }
@@ -156,13 +170,12 @@ fun StatusSnapshot.controlFeedback(): ControlFeedback? = controlFeedback(
 )
 
 /** 把一个待确认记录转成反馈；首页文案适配层用。 */
-fun verificationFeedback(verification: VerificationState): ControlFeedback =
-    controlFeedback(verification = verification) ?: ControlFeedback(
-        phase = ControlFeedbackPhase.UNCONFIRMED,
-        label = verification.label,
-        reason = verification.reason,
-        startedAtMs = verification.sinceMs,
-    )
+fun verificationFeedback(verification: VerificationState): ControlFeedback = controlFeedback(verification = verification) ?: ControlFeedback(
+    phase = ControlFeedbackPhase.UNCONFIRMED,
+    label = verification.label,
+    reason = verification.reason,
+    startedAtMs = verification.sinceMs,
+)
 
 /**
  * 多目标汇总：每个目标一条结果，允许“目标 A 已确认、目标 B 待确认、目标 C 未下发”。

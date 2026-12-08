@@ -23,8 +23,7 @@ enum class DeviceSecurityFailure(val userMessage: String) {
     DEVICE_ID_CANCELLED("设备安全信息获取已取消，请重新点击登录"),
 }
 
-class DeviceSecurityException(val failure: DeviceSecurityFailure) :
-    IllegalStateException(failure.userMessage)
+class DeviceSecurityException(val failure: DeviceSecurityFailure) : IllegalStateException(failure.userMessage)
 
 /** 把 assets 中的 dex 复制到可加载目录，并做 SHA-256 完整性校验与只读保护。 */
 internal object VerifiedDexAsset {
@@ -65,8 +64,7 @@ internal object VerifiedDexAsset {
         if (!file.setReadOnly()) throw DeviceSecurityException(DeviceSecurityFailure.ASSET_READ_ONLY_FAILED)
     }
 
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 }
 
 /** 校验随包分发的 so 与当前进程 ABI 一致。 */
@@ -98,8 +96,11 @@ internal object DeviceIdCallbackBridge {
         val future = FutureTask<Unit> {
             try {
                 request { id ->
-                    val result = if (id.isNullOrBlank()) Outcome(failure = DeviceSecurityFailure.DEVICE_ID_EMPTY)
-                    else Outcome(deviceId = id)
+                    val result = if (id.isNullOrBlank()) {
+                        Outcome(failure = DeviceSecurityFailure.DEVICE_ID_EMPTY)
+                    } else {
+                        Outcome(deviceId = id)
+                    }
                     if (outcome.compareAndSet(null, result)) signal.countDown()
                 }
             } catch (_: Throwable) {

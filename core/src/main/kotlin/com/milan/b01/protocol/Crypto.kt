@@ -27,8 +27,7 @@ object Crypto {
 
     fun randomNonce(): String = (10_000 + secureRandom.nextInt(10_000_000)).toString()
 
-    fun md5Hex(input: String): String =
-        MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8)).toHex()
+    fun md5Hex(input: String): String = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8)).toHex()
 
     /**
      * 旧链路 signStr：MD5 大写十六进制截取 [8, 24)。
@@ -46,12 +45,10 @@ object Crypto {
      */
     fun md5ShortLower(input: String): String = md5HexLower(input).substring(8, 24)
 
-    fun md5HexLower(input: String): String =
-        MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+    fun md5HexLower(input: String): String = MessageDigest.getInstance("MD5").digest(input.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
 
-    fun sha256Hex(input: String): String =
-        MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).toHex()
+    fun sha256Hex(input: String): String = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8)).toHex()
 
     fun hmacSha256Hex(key: ByteArray, input: String): String {
         val mac = Mac.getInstance("HmacSHA256")

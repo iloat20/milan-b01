@@ -129,8 +129,7 @@ object ControlCatalog {
     }
 
     /** 系统入口（小组件/磁贴/Worker）只判能力/权限，不拿信号当拒绝理由。 */
-    fun blockReason(vehicle: Vehicle, command: ControlCommand): String? =
-        (decide(vehicle, null, command) as? ControlAvailability.Blocked)?.message
+    fun blockReason(vehicle: Vehicle, command: ControlCommand): String? = (decide(vehicle, null, command) as? ControlAvailability.Blocked)?.message
 
     /** 给 UI 用的快捷判断；`status == null` 时只看账号/车辆能力。 */
     fun isAllowed(vehicle: Vehicle?, status: VehicleStatus?, label: String): Boolean {

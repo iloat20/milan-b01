@@ -77,19 +77,23 @@ class ControlPhaseMachinePropertyTest {
                     assertEquals(EffectDirective.Keep, after.effect)
                 }
             }
+
             is ControlPhaseEvent.Succeed -> {
                 assertEquals("成功只写 effect，不改相位", before.state, state)
             }
+
             is ControlPhaseEvent.ClearMessage -> {
                 assertEquals(before.state.copy(message = null, failed = false), state)
                 assertEquals(EffectDirective.Keep, after.effect)
                 assertEquals(VerificationDirective.Keep, after.verification)
             }
+
             is ControlPhaseEvent.ResolveUncertain -> {
                 assertEquals(before.state.copy(uncertain = null), state)
                 assertEquals(EffectDirective.Keep, after.effect)
                 assertEquals(VerificationDirective.Keep, after.verification)
             }
+
             else -> Unit
         }
 
@@ -113,11 +117,13 @@ class ControlPhaseMachinePropertyTest {
             is ControlPhaseEvent.Queue -> {
                 if (before.canWriteFor(event)) assertEquals(EffectDirective.Clear, after.effect)
             }
+
             is ControlPhaseEvent.Preview -> {
                 if (before.canWriteFor(event) && event.hasDisplayEffect) {
                     assertEquals(EffectDirective.Set(event.label, event.nowMs), after.effect)
                 }
             }
+
             is ControlPhaseEvent.Begin -> {
                 if (before.canWriteFor(event)) {
                     val expected = if (event.hasDisplayEffect) {
@@ -128,11 +134,13 @@ class ControlPhaseMachinePropertyTest {
                     assertEquals(expected, after.effect)
                 }
             }
+
             is ControlPhaseEvent.Succeed -> {
                 if (before.canWriteFor(event)) {
                     assertEquals(EffectDirective.Set(event.label, event.nowMs), after.effect)
                 }
             }
+
             is ControlPhaseEvent.Finish -> {
                 if (before.canClearFor(event)) {
                     if (event.failed && before.effectMatchesFor(event)) {
@@ -142,6 +150,7 @@ class ControlPhaseMachinePropertyTest {
                     }
                 }
             }
+
             is ControlPhaseEvent.Uncertain -> {
                 if (before.canWriteFor(event)) {
                     val expected = if (before.effectMatchesFor(event)) {
@@ -152,6 +161,7 @@ class ControlPhaseMachinePropertyTest {
                     assertEquals(expected, after.effect)
                 }
             }
+
             is ControlPhaseEvent.SentUnconfirmed -> {
                 if (!before.canWriteFor(event)) return
                 val anotherWaiting = before.verifyLabel != null &&
@@ -164,12 +174,15 @@ class ControlPhaseMachinePropertyTest {
                         before.effectLabel == event.label &&
                             event.hasDisplayEffect &&
                             before.effectMatchesFor(event) -> EffectDirective.Renew(event.nowMs)
+
                         before.effectMatchesFor(event) -> EffectDirective.Clear
+
                         else -> EffectDirective.Keep
                     }
                 }
                 assertEquals(expected, after.effect)
             }
+
             else -> Unit
         }
     }
@@ -194,6 +207,7 @@ class ControlPhaseMachinePropertyTest {
                     )
                 }
             }
+
             is ControlPhaseEvent.Queue, is ControlPhaseEvent.Begin, is ControlPhaseEvent.Uncertain -> {
                 if (!before.canWriteFor(event)) return
                 val expected = if (before.verifyLabel != null &&
@@ -206,6 +220,7 @@ class ControlPhaseMachinePropertyTest {
                 }
                 assertEquals(expected, after.verification)
             }
+
             else -> Unit
         }
     }
@@ -295,10 +310,9 @@ class ControlPhaseMachinePropertyTest {
     }
 
     /** 生产事件不携带 pendingId；测试用 facts.pendingId 作为“本次事件的行 id”。 */
-    private fun ControlPhaseEvent.fixedPendingId(facts: ControlPhaseFacts): Long? =
-        if (this is ControlPhaseEvent.ClearMessage || this is ControlPhaseEvent.ResolveUncertain) {
-            null
-        } else {
-            facts.pendingId
-        }
+    private fun ControlPhaseEvent.fixedPendingId(facts: ControlPhaseFacts): Long? = if (this is ControlPhaseEvent.ClearMessage || this is ControlPhaseEvent.ResolveUncertain) {
+        null
+    } else {
+        facts.pendingId
+    }
 }

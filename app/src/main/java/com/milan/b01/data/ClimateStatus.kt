@@ -23,7 +23,11 @@ data class ClimateStatus(
     val line: String?
         get() = buildList {
             fanLevel?.let { add("风量 $it 档") }
-            if (auto == true) add("自动") else if (auto == false) add("手动")
+            if (auto == true) {
+                add("自动")
+            } else if (auto == false) {
+                add("手动")
+            }
             thermalLabel?.let { add(it) }
             recirculationLabel?.let { add(it) }
         }.joinToString(" · ").takeIf { it.isNotEmpty() }

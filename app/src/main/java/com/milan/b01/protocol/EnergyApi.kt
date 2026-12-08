@@ -1,6 +1,5 @@
 package com.milan.b01.protocol
 
-import okhttp3.MediaType.Companion.toMediaType
 import org.json.JSONObject
 
 /**
@@ -138,5 +137,4 @@ internal class EnergyApi(private val core: AuthCore) {
         linkedMapOf("carvin" to vin),
         old, gateway, deviceId, vin, carType, "energy_rank",
     )
-
 }

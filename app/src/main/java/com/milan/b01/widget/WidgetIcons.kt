@@ -18,8 +18,7 @@ internal object WidgetIcons {
      * 0.4.12 之前是反的（已上锁画开口锁），桌面看上去和车况相反：点了"解锁"之后
      * 锁反而画成闭合，用户以为没生效。
      */
-    fun lock(locked: Boolean?): MilanIconKind =
-        if (locked == false) MilanIconKind.Unlock else MilanIconKind.Lock
+    fun lock(locked: Boolean?): MilanIconKind = if (locked == false) MilanIconKind.Unlock else MilanIconKind.Lock
 
     /**
      * 点亮只认"开口锁"这一侧：闭锁是常态（灰），解锁才是刚生效的动作（绿）。
@@ -31,8 +30,7 @@ internal object WidgetIcons {
     val climate: MilanIconKind = MilanIconKind.Snowflake
 
     /** 后备箱：与首页同一套开/合双态；未知按闭合画，不把"不知道"画成"已打开"。 */
-    fun trunk(open: Boolean?): MilanIconKind =
-        if (open == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed
+    fun trunk(open: Boolean?): MilanIconKind = if (open == true) MilanIconKind.Trunk else MilanIconKind.TrunkClosed
 
     /** 寻车：首页用 Horn（映射到实心老式喇叭 `ic_tesla_horn`）。 */
     val findCar: MilanIconKind = MilanIconKind.Horn

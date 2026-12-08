@@ -23,16 +23,13 @@ internal fun bodyChipText(status: VehicleStatus): String = when {
 }
 
 /** 只有四类开合都明确关闭时，状态卡才可以收起；任一未知仍展开。 */
-internal fun bodyAllClosed(status: VehicleStatus): Boolean =
-    doorsOpen(status) == false &&
-        hoodOpen(status) == false &&
-        status.windowOpen == false &&
-        StatusMapper.trunkOpen(status.signals) == false
+internal fun bodyAllClosed(status: VehicleStatus): Boolean = doorsOpen(status) == false &&
+    hoodOpen(status) == false &&
+    status.windowOpen == false &&
+    StatusMapper.trunkOpen(status.signals) == false
 
 /** 驻车定义：车速明确为 0，且挡位是 P。未知车速/挡位不压缩成“已驻车”。 */
-internal fun isParked(status: VehicleStatus): Boolean =
-    status.speedKmh == 0.0 && gearText(status.gear) == "P 挡"
+internal fun isParked(status: VehicleStatus): Boolean = status.speedKmh == 0.0 && gearText(status.gear) == "P 挡"
 
 /** 总里程带千位分隔；缺失保持占位符。 */
-internal fun odometerText(status: VehicleStatus): String =
-    status.odometerKm?.let { String.format(Locale.US, "%,d km", it.toInt()) } ?: "--"
+internal fun odometerText(status: VehicleStatus): String = status.odometerKm?.let { String.format(Locale.US, "%,d km", it.toInt()) } ?: "--"

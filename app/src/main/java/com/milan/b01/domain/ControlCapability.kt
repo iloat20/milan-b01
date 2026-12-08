@@ -16,10 +16,8 @@ object ControlCapability {
      * 遮阳帘：`roofOpening` 上报即可判断开度，也就说明车上有这套机构。
      * 如果云端已经给了 abilities，则先按 abilities 判；未知时仍回退到信号。
      */
-    fun sunshade(status: VehicleStatus, vehicle: Vehicle? = null): Boolean =
-        ControlCatalog.isAllowed(vehicle, status, "开遮阳帘")
+    fun sunshade(status: VehicleStatus, vehicle: Vehicle? = null): Boolean = ControlCatalog.isAllowed(vehicle, status, "开遮阳帘")
 
     /** 电池预热：`batteryThermalRequest` 上报才说明车端有热管理请求位；abilities 已知时优先。 */
-    fun batteryPreheat(status: VehicleStatus, vehicle: Vehicle? = null): Boolean =
-        ControlCatalog.isAllowed(vehicle, status, "开电池预热")
+    fun batteryPreheat(status: VehicleStatus, vehicle: Vehicle? = null): Boolean = ControlCatalog.isAllowed(vehicle, status, "开电池预热")
 }

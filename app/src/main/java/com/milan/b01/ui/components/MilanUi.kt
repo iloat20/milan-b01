@@ -46,21 +46,21 @@ import com.milan.b01.ui.icons.MilanCardIcon
 import com.milan.b01.ui.icons.MilanIcon
 import com.milan.b01.ui.icons.MilanIconKind
 import com.milan.b01.ui.theme.MilanBorder
+import com.milan.b01.ui.theme.MilanDangerContainer
+import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanError
 import com.milan.b01.ui.theme.MilanRadius
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanSuccess
+import com.milan.b01.ui.theme.MilanSuccessContainer
+import com.milan.b01.ui.theme.MilanSuccessText
 import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanSurfaceBottom
 import com.milan.b01.ui.theme.MilanSurfaceHigh
+import com.milan.b01.ui.theme.MilanSurfacePressed
 import com.milan.b01.ui.theme.MilanSurfaceTop
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
-import com.milan.b01.ui.theme.MilanDangerContainer
-import com.milan.b01.ui.theme.MilanDangerText
-import com.milan.b01.ui.theme.MilanSuccessContainer
-import com.milan.b01.ui.theme.MilanSuccessText
-import com.milan.b01.ui.theme.MilanSurfacePressed
 import com.milan.b01.ui.theme.MilanTextSize
 import com.milan.b01.ui.theme.MilanTopHighlight
 
@@ -271,7 +271,9 @@ fun ControlTile(
                 tint = when {
                     // 禁用只降图标：文字保持可读，否则 11sp 灰色再乘 0.4 会低于 4.5:1。
                     !enabled -> MilanSecondary.copy(alpha = 0.4f)
+
                     emphasized -> MilanText
+
                     else -> MilanSecondary
                 },
             )
@@ -390,6 +392,7 @@ fun BoxScope.MilanPullIndicator(isRefreshing: Boolean) {
         )
     }
 }
+
 /**
  * 是否使用宽屏排版。
  *

@@ -74,12 +74,10 @@ object AmapClient {
         addressCache.evictAll()
     }
 
-    fun imageCacheKey(latitude: Double, longitude: Double): String =
-        String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
+    fun imageCacheKey(latitude: Double, longitude: Double): String = String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
 
     /** 地址按约 11m 取整：停车时 GPS 抖动几米不该反复消耗逆地理配额。 */
-    fun addressCacheKey(latitude: Double, longitude: Double): String =
-        String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
+    fun addressCacheKey(latitude: Double, longitude: Double): String = String.format(Locale.US, "%.4f,%.4f", latitude, longitude)
 
     suspend fun staticMap(latitude: Double, longitude: Double): Bitmap? {
         if (!enabled || !AmapUrls.validCoordinate(latitude, longitude)) return null

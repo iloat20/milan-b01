@@ -1,6 +1,5 @@
 package com.milan.b01.ui.data
 
-import androidx.compose.ui.graphics.Color
 import com.milan.b01.ui.theme.MilanSecondary
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
@@ -18,8 +17,7 @@ internal val Accent = MilanText
 internal val Muted = MilanSecondary
 internal val Faint = MilanTertiary
 
-internal fun parseIsoDate(text: String): LocalDate? =
-    runCatching { LocalDate.parse(text.substringBefore('T').substringBefore(' ').trim()) }.getOrNull()
+internal fun parseIsoDate(text: String): LocalDate? = runCatching { LocalDate.parse(text.substringBefore('T').substringBefore(' ').trim()) }.getOrNull()
 
 internal fun formatNumber(value: Double, digits: Int? = null): String {
     if (!value.isFinite()) return "—"
@@ -33,5 +31,4 @@ internal fun formatNumber(value: Double, digits: Int? = null): String {
     }
 }
 
-internal fun formatKm(value: Double?): String =
-    if (value == null || !value.isFinite()) "—" else "${formatNumber(value)} km"
+internal fun formatKm(value: Double?): String = if (value == null || !value.isFinite()) "—" else "${formatNumber(value)} km"

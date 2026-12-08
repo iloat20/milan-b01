@@ -100,4 +100,3 @@ private fun vehicleSubtitle(status: VehicleStatus): String = buildString {
     append("胎压 ")
     append(tyreHealthSummary(status))
 }
-

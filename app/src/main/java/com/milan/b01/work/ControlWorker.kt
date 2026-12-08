@@ -3,6 +3,7 @@ package com.milan.b01.work
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
@@ -10,7 +11,6 @@ import com.milan.b01.data.ControlTimelineBus
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.Vehicle
-import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlAdjudication
 import com.milan.b01.domain.ControlCatalog
 import com.milan.b01.domain.ControlCompletionResult
@@ -52,6 +52,7 @@ class ControlWorker(
 
     private val app: AppUseCases by lazy { AppUseCases.of(applicationContext) }
     private val queue: ControlQueue by lazy { app.controlQueue }
+
     /**
      * 与首页 inline 共用的终态实现。Worker 只负责 claim、发送和把 [WorkAction]
      * 映射成 WorkManager 的结果；回执如何裁决、镜像何时收尾，全部在这里统一。

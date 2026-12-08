@@ -125,7 +125,9 @@ fun ControlFeedback.waitTier(nowMs: Long = System.currentTimeMillis()): ControlW
         val elapsed = if (startedAtMs > 0L) nowMs - startedAtMs else 0L
         ControlWaitWindows.tier(elapsed)
     }
+
     ControlFeedbackPhase.UNCONFIRMED -> ControlWaitTier.UNCONFIRMED
+
     else -> null
 }
 
@@ -159,5 +161,4 @@ fun ControlFeedback.surfaceCopy(nowMs: Long = System.currentTimeMillis()): Surfa
 }
 
 /** 快照 → 反馈 → 三处表面文案；小组件/磁贴/首页共用这一条推导链。 */
-fun StatusSnapshot.surfaceCopy(nowMs: Long = System.currentTimeMillis()): SurfaceCopy? =
-    controlFeedback()?.surfaceCopy(nowMs)
+fun StatusSnapshot.surfaceCopy(nowMs: Long = System.currentTimeMillis()): SurfaceCopy? = controlFeedback()?.surfaceCopy(nowMs)

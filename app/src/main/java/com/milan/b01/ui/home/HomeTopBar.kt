@@ -60,7 +60,8 @@ internal fun TopBar(
             }
         }
         MilanIconButton(
-            kind = MilanIconKind.Refresh, contentDescription = "刷新车况与用车数据",
+            kind = MilanIconKind.Refresh,
+            contentDescription = "刷新车况与用车数据",
             onClick = onRefresh,
             enabled = !refreshing,
         )

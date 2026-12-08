@@ -101,9 +101,8 @@ object ControlCommands {
      * 由 canonical label 还原出同一份 cmdid+state。label 必须能被
      * [climateSpec] 解析，否则返回 null，让调用方按“未知指令”结案。
      */
-    fun resolve(label: String): ControlCommand? =
-        byLabel(label)
-            ?: climateSpec(label)?.let { climate(it) }
+    fun resolve(label: String): ControlCommand? = byLabel(label)
+        ?: climateSpec(label)?.let { climate(it) }
 
     /**
      * 精确设定空调：温度 16..32°C、风量 1..7、模式自动/制冷/制热/通风。
@@ -143,8 +142,7 @@ object ControlCommands {
         return ClimateSpec(temperature, fan, mode)
     }
 
-    private fun climateLabel(spec: ClimateSpec): String =
-        "设定空调 ${spec.temperatureC}°C ${spec.fanLevel} 档 ${spec.mode.label}"
+    private fun climateLabel(spec: ClimateSpec): String = "设定空调 ${spec.temperatureC}°C ${spec.fanLevel} 档 ${spec.mode.label}"
 
     private val TEMPERATURE_RANGE = 16..32
     private val FAN_RANGE = 1..7

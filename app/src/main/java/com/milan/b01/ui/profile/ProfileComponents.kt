@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.maskPhone
@@ -33,7 +32,7 @@ import com.milan.b01.ui.theme.MilanSurfaceHigh
 import com.milan.b01.ui.theme.MilanTertiary
 import com.milan.b01.ui.theme.MilanText
 
-/**
+/*
  * 设置页的纯展示组件。
  *
  * 从 `ProfileScreen.kt` 拆出来的原因：页面本体负责状态与 UseCase 编排，账户卡/设置行

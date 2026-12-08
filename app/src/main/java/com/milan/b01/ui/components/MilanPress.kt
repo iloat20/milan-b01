@@ -15,14 +15,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.milan.b01.ui.theme.MilanMotion
 
 /**
- * 控车键的按压反馈：按下时整颗键缩到 [MilanMotion.PressScale]，松开回到原尺寸。
+ * 控车键的按压反馈：按下时整颗键缩到 [MilanMotion.PRESS_SCALE]，松开回到原尺寸。
  *
  * 0.4.59 之前快捷动作、圆形键、控制瓦片点下去只有一次"点击"事件，没有任何视觉或触觉回应：
  * 用户按下到车辆回报之间，屏幕上什么都不变，只能靠 spinner 猜"我到底点中了吗"。
  * 按压缩放解决的是**按下那一刻**的确认，spinner 解决的是"正在执行"，两者不能互相替代。
  *
  * 只缩不放大的理由：按压是"我压下去了"，不是"这个按钮更重要"，放大就成了强调。
- * 时长取 [MilanMotion.PressMs]（90ms）：再长就会在快速连按时显得粘手。
+ * 时长取 [MilanMotion.PRESS_MS]（90ms）：再长就会在快速连按时显得粘手。
  */
 fun Modifier.milanPressScale(
     interactionSource: MutableInteractionSource,
@@ -31,8 +31,8 @@ fun Modifier.milanPressScale(
     if (!enabled) return@composed this
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) MilanMotion.PressScale else 1f,
-        animationSpec = tween(MilanMotion.PressMs),
+        targetValue = if (pressed) MilanMotion.PRESS_SCALE else 1f,
+        animationSpec = tween(MilanMotion.PRESS_MS),
         label = "press",
     )
     graphicsLayer {

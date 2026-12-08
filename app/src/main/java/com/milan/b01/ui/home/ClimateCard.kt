@@ -23,8 +23,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.VehicleStatus
-import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.CommandKey
+import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.MilanCircleAction

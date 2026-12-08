@@ -7,8 +7,7 @@ class FreshnessRulesTest {
 
     private val now = 1_700_000_000_000L
 
-    private fun at(ageMs: Long, pollSeconds: Int = 30): Freshness =
-        FreshnessRules.of(now - ageMs, now, pollSeconds)
+    private fun at(ageMs: Long, pollSeconds: Int = 30): Freshness = FreshnessRules.of(now - ageMs, now, pollSeconds)
 
     @Test
     fun `没有快照时显示未同步`() {

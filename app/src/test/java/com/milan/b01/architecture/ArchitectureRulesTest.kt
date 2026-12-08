@@ -84,8 +84,10 @@ class ArchitectureRulesTest {
                 .filter { (_, line) -> !line.trimStart().let { it.startsWith("*") || it.startsWith("//") } }
                 .filter { (_, line) ->
                     line.trimStart().startsWith("import ") &&
-                        forbiddenImports.any { prefix -> line.startsWith("import $prefix") } ||
-                        forbiddenCode.containsMatchIn(line)
+                        (
+                            forbiddenImports.any { prefix -> line.startsWith("import $prefix") } ||
+                                forbiddenCode.containsMatchIn(line)
+                            )
                 }
                 .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
         }
@@ -271,9 +273,7 @@ class ArchitectureRulesTest {
         return dir.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
     }
 
-    private fun allKtFiles(): List<File> =
-        sourceRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
+    private fun allKtFiles(): List<File> = sourceRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
-    private fun rel(file: File): String =
-        file.relativeTo(sourceRoot).path.replace('\\', '/')
+    private fun rel(file: File): String = file.relativeTo(sourceRoot).path.replace('\\', '/')
 }

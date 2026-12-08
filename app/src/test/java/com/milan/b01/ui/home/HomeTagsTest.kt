@@ -11,8 +11,7 @@ import org.junit.Test
  */
 class HomeTagsTest {
 
-    private fun status(signals: Map<String, String> = emptyMap()) =
-        StatusMapper.map(vin = "VIN-TEST", capturedAtMs = 1_000L, signals = signals)
+    private fun status(signals: Map<String, String> = emptyMap()) = StatusMapper.map(vin = "VIN-TEST", capturedAtMs = 1_000L, signals = signals)
 
     @Test
     fun `charging splits fast and slow but stays silent when unobserved`() {

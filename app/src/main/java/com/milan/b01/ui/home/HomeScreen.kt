@@ -31,8 +31,8 @@ import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
 import com.milan.b01.ui.components.MilanCard
 import com.milan.b01.ui.components.MilanNoticeCard
-import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.MilanPullIndicator
+import com.milan.b01.ui.components.OpPasswordDialog
 import com.milan.b01.ui.components.StatusBanner
 import com.milan.b01.ui.components.rememberWideLayout
 import com.milan.b01.ui.control.ControlFeedbackCopy
@@ -106,153 +106,153 @@ fun HomeScreen(
                         .fillMaxWidth()
                         .align(Alignment.CenterHorizontally),
                 ) {
-                TopBar(
-                    title = state.vehicle?.nickname?.ifBlank { DEFAULT_TITLE } ?: DEFAULT_TITLE,
-                    updatedAtMs = state.updatedAtMs,
-                    source = state.statusSource.takeIf { state.status != null },
-                    pollSeconds = state.pollSeconds,
-                    refreshing = state.refreshing,
-                    onRefresh = { refreshAll() },
-                )
-
-                // 数据旧只提示、不禁用控车：发一条指令本身就会唤醒车辆。
-                FreshnessNotice(
-                    capturedAtMs = state.updatedAtMs,
-                    pollSeconds = state.pollSeconds,
-                    onRefresh = { refreshAll() },
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-
-                // 控车反馈统一出口：提示条与持久卡片都从 ControlFeedbackCopy 取词，
-                // 不再让首页一套、小组件一套、磁贴一套。
-                ControlFeedbackCopy.banner(state.bannerFeedback())?.let { banner ->
-                    if (banner.autoDismiss) {
-                        LaunchedEffect(banner.message) {
-                            delay(4_000)
-                            viewModel.onIntent(HomeIntent.DismissControlMessage)
-                        }
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    StatusBanner(
-                        message = banner.message,
-                        failed = banner.failed,
-                        onDismiss = { viewModel.onIntent(HomeIntent.DismissControlMessage) },
-                        dismissible = banner.dismissible,
+                    TopBar(
+                        title = state.vehicle?.nickname?.ifBlank { DEFAULT_TITLE } ?: DEFAULT_TITLE,
+                        updatedAtMs = state.updatedAtMs,
+                        source = state.statusSource.takeIf { state.status != null },
+                        pollSeconds = state.pollSeconds,
+                        refreshing = state.refreshing,
+                        onRefresh = { refreshAll() },
                     )
-                }
 
-                // "已发出，待车辆确认"不是成功、也不是失败：持久卡片，不自动消失。
-                ControlFeedbackCopy.notice(state.noticeFeedback())?.let { notice ->
-                    Spacer(Modifier.height(10.dp))
-                    MilanNoticeCard(
-                        title = notice.title,
-                        description = notice.description,
-                        actionLabel = notice.actionLabel,
-                        onAction = {
-                            if (notice.refresh) {
-                                viewModel.onIntent(HomeIntent.Refresh)
-                            } else {
-                                viewModel.onIntent(HomeIntent.DismissVerification)
-                            }
-                        },
-                        emphasized = notice.emphasized,
+                    // 数据旧只提示、不禁用控车：发一条指令本身就会唤醒车辆。
+                    FreshnessNotice(
+                        capturedAtMs = state.updatedAtMs,
+                        pollSeconds = state.pollSeconds,
+                        onRefresh = { refreshAll() },
+                        modifier = Modifier.padding(top = 8.dp),
                     )
-                }
 
-                val status = state.status
-                Spacer(Modifier.height(12.dp))
-
-                if (status == null) {
-                    if (state.loading) {
-                        SkeletonHome(extraWide = extraWide)
-                    } else {
-                        MilanNoticeCard(
-                            title = "还没读到车辆状态",
-                            description = state.error ?: "下拉刷新试一次。",
-                            actionLabel = "重新连接",
-                            onAction = { refreshAll() },
-                        )
-                    }
-                } else {
-                    if (extraWide) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            verticalAlignment = Alignment.Top,
-                        ) {
-                            Box(Modifier.weight(1f)) {
-                                StatusHero(
-                                    status,
-                                    pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
-                                        state.verificationExtraCount > 0,
-                                )
-                            }
-                            MilanCard(
-                                modifier = Modifier.weight(0.72f),
-                                padding = HomeDensity.card,
-                            ) {
-                                HomeCardHead(icon = MilanIconKind.Lock, title = "快捷控制")
-                                Spacer(Modifier.height(8.dp))
-                                QuickControls(
-                                    status = status,
-                                    // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
-                                    gate = controlGate(state),
-                                    uncertain = state.uncertainCommand,
-                                    verification = state.verification,
-                                    verificationExtraCount = state.verificationExtraCount,
-                                    onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
-                                )
+                    // 控车反馈统一出口：提示条与持久卡片都从 ControlFeedbackCopy 取词，
+                    // 不再让首页一套、小组件一套、磁贴一套。
+                    ControlFeedbackCopy.banner(state.bannerFeedback())?.let { banner ->
+                        if (banner.autoDismiss) {
+                            LaunchedEffect(banner.message) {
+                                delay(4_000)
+                                viewModel.onIntent(HomeIntent.DismissControlMessage)
                             }
                         }
-                    } else {
-                        StatusHero(
-                            status,
-                            pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
-                                state.verificationExtraCount > 0,
-                        )
                         Spacer(Modifier.height(10.dp))
+                        StatusBanner(
+                            message = banner.message,
+                            failed = banner.failed,
+                            onDismiss = { viewModel.onIntent(HomeIntent.DismissControlMessage) },
+                            dismissible = banner.dismissible,
+                        )
+                    }
 
-                        QuickControls(
+                    // "已发出，待车辆确认"不是成功、也不是失败：持久卡片，不自动消失。
+                    ControlFeedbackCopy.notice(state.noticeFeedback())?.let { notice ->
+                        Spacer(Modifier.height(10.dp))
+                        MilanNoticeCard(
+                            title = notice.title,
+                            description = notice.description,
+                            actionLabel = notice.actionLabel,
+                            onAction = {
+                                if (notice.refresh) {
+                                    viewModel.onIntent(HomeIntent.Refresh)
+                                } else {
+                                    viewModel.onIntent(HomeIntent.DismissVerification)
+                                }
+                            },
+                            emphasized = notice.emphasized,
+                        )
+                    }
+
+                    val status = state.status
+                    Spacer(Modifier.height(12.dp))
+
+                    if (status == null) {
+                        if (state.loading) {
+                            SkeletonHome(extraWide = extraWide)
+                        } else {
+                            MilanNoticeCard(
+                                title = "还没读到车辆状态",
+                                description = state.error ?: "下拉刷新试一次。",
+                                actionLabel = "重新连接",
+                                onAction = { refreshAll() },
+                            )
+                        }
+                    } else {
+                        if (extraWide) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Box(Modifier.weight(1f)) {
+                                    StatusHero(
+                                        status,
+                                        pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
+                                            state.verificationExtraCount > 0,
+                                    )
+                                }
+                                MilanCard(
+                                    modifier = Modifier.weight(0.72f),
+                                    padding = HomeDensity.card,
+                                ) {
+                                    HomeCardHead(icon = MilanIconKind.Lock, title = "快捷控制")
+                                    Spacer(Modifier.height(8.dp))
+                                    QuickControls(
+                                        status = status,
+                                        // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
+                                        gate = controlGate(state),
+                                        uncertain = state.uncertainCommand,
+                                        verification = state.verification,
+                                        verificationExtraCount = state.verificationExtraCount,
+                                        onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                                    )
+                                }
+                            }
+                        } else {
+                            StatusHero(
+                                status,
+                                pendingVerification = state.verification?.phase == VerificationPhase.WAITING ||
+                                    state.verificationExtraCount > 0,
+                            )
+                            Spacer(Modifier.height(10.dp))
+
+                            QuickControls(
+                                status = status,
+                                // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
+                                gate = controlGate(state),
+                                uncertain = state.uncertainCommand,
+                                verification = state.verification,
+                                verificationExtraCount = state.verificationExtraCount,
+                                onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+
+                        HomeSections(
                             status = status,
-                            // 手指按下即进入 busy：读密码/启动下发的空窗不能再表现为“点了没反应”。
+                            vehicle = state.vehicle,
                             gate = controlGate(state),
-                            uncertain = state.uncertainCommand,
-                            verification = state.verification,
-                            verificationExtraCount = state.verificationExtraCount,
+                            wide = wide,
                             onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
                         )
                     }
+
+                    // 数据与「我的」不依赖车况：车辆状态读取失败时，设置入口仍要可达。
                     Spacer(Modifier.height(12.dp))
-
-                    HomeSections(
-                        status = status,
-                        vehicle = state.vehicle,
-                        gate = controlGate(state),
-                        wide = wide,
-                        onControl = { viewModel.onIntent(HomeIntent.Control(it)) },
+                    HomeMoreSections(
+                        dataState = dataState,
+                        onOpenData = { dataViewModel.onIntent(DataIntent.Refresh) },
+                        onRefreshData = { dataViewModel.onIntent(DataIntent.ForceRefresh) },
                     )
-                }
 
-                // 数据与「我的」不依赖车况：车辆状态读取失败时，设置入口仍要可达。
-                Spacer(Modifier.height(12.dp))
-                HomeMoreSections(
-                    dataState = dataState,
-                    onOpenData = { dataViewModel.onIntent(DataIntent.Refresh) },
-                    onRefreshData = { dataViewModel.onIntent(DataIntent.ForceRefresh) },
-                )
-
-                state.error?.let { error ->
-                    if (status != null) {
-                        Spacer(Modifier.height(10.dp))
-                        MilanNoticeCard(
-                            title = "本次刷新失败",
-                            description = error,
-                            actionLabel = "重试",
-                            onAction = { refreshAll() },
-                            emphasized = true,
-                        )
+                    state.error?.let { error ->
+                        if (status != null) {
+                            Spacer(Modifier.height(10.dp))
+                            MilanNoticeCard(
+                                title = "本次刷新失败",
+                                description = error,
+                                actionLabel = "重试",
+                                onAction = { refreshAll() },
+                                emphasized = true,
+                            )
+                        }
                     }
-                }
                 }
             }
         }
@@ -271,11 +271,9 @@ fun HomeScreen(
 
 // ------------------------------------------------------------------ 状态派生
 
-internal fun acOn(status: VehicleStatus): Boolean? =
-    StatusMapper.parseBool(status.signals["acSwitch"])
+internal fun acOn(status: VehicleStatus): Boolean? = StatusMapper.parseBool(status.signals["acSwitch"])
 
-internal fun acTemp(status: VehicleStatus): Double? =
-    status.signals["acSetting"]?.trim()?.toDoubleOrNull()?.takeIf { it in 10.0..40.0 }
+internal fun acTemp(status: VehicleStatus): Double? = status.signals["acSetting"]?.trim()?.toDoubleOrNull()?.takeIf { it in 10.0..40.0 }
 
 internal fun acSummary(status: VehicleStatus): String {
     val defrost = StatusMapper.climate(status.signals).defrost == true
@@ -292,6 +290,7 @@ internal fun acSummary(status: VehicleStatus): String {
         }.joinToString(" · ")
 
         false -> listOfNotNull("已关闭", if (defrost) "除霜中" else null, cabin).joinToString(" · ")
+
         null -> listOfNotNull("状态未知", cabin).joinToString(" · ")
     }
 }
@@ -312,7 +311,9 @@ internal fun chargeDetail(status: VehicleStatus): String {
     return when {
         status.isCharging && remain != null ->
             "预计${remainText(remain)}后充满（${etaText(remain)}）"
+
         status.isCharging -> "充电中 · 插枪中"
+
         else -> status.chargeLabel
     }
 }
@@ -335,8 +336,10 @@ internal fun bodySummary(status: VehicleStatus): String {
         // openPanels 返回的每一项已经自带“未关”（后备箱未关 / 前舱未关），
         // 这里再拼一个“未关”会变成“后备箱未关未关”。只负责用顿号连接。
         panels.isNotEmpty() -> panels.joinToString("、")
+
         // 缓存快照没有车门/前舱信号：没有证据就不能报“全部关闭”。
         !windowsTrunkKnown || !doorsKnown || !hoodKnown -> "部分状态未知"
+
         else -> "全部关闭"
     }
 }
@@ -345,10 +348,10 @@ internal fun windowOpen(status: VehicleStatus): Boolean? = status.windowOpen
 
 internal fun openPanels(status: VehicleStatus): List<String> {
     val signals = status.signals
+
     // 与 StatusMapper 用同一套归一：信号值可能带空格/大小写（"1 "、"True"），
     // 以前这里直接和 "1" 比较，未关的舱门会被漏报。
-    fun isOpen(vararg keys: String): Boolean =
-        keys.any { StatusMapper.parseBool(signals[it]) == true }
+    fun isOpen(vararg keys: String): Boolean = keys.any { StatusMapper.parseBool(signals[it]) == true }
     return buildList {
         if (isOpen("lbcmDriverDoorStatus", "rbcmDriverDoorStatus", "lbcmLeftRearDoorStatus", "rbcmRightRearDoorStatus")) {
             add("车门未关")
@@ -385,5 +388,3 @@ internal fun gearText(gear: String?): String = when (gear?.trim()?.uppercase()) 
 private val CLOCK_FORMAT = SimpleDateFormat("HH:mm", Locale.US)
 
 private const val DEFAULT_TITLE = "我的 B01"
-
-

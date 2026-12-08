@@ -22,8 +22,7 @@ object FreshnessRules {
     const val SLEEPING_AFTER_MS = 15 * 60_000L
 
     /** "滞后"的阈值 = 两倍轮询间隔；轮询调成 120 秒时，2 分钟仍算正常。 */
-    fun staleAfterMs(pollSeconds: Int): Long =
-        maxOf(MIN_STALE_AFTER_MS, pollSeconds.coerceIn(5, 600).toLong() * 1_000L * 2)
+    fun staleAfterMs(pollSeconds: Int): Long = maxOf(MIN_STALE_AFTER_MS, pollSeconds.coerceIn(5, 600).toLong() * 1_000L * 2)
 
     fun of(capturedAtMs: Long, nowMs: Long, pollSeconds: Int): Freshness {
         if (capturedAtMs <= 0L) return Freshness(FreshnessLevel.UNKNOWN, "未同步")

@@ -2,14 +2,12 @@ package com.milan.b01.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.data.AppSettings
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StatusOptimism
 import com.milan.b01.data.Vehicle
-import com.milan.b01.data.VehicleStatus
 import com.milan.b01.data.VerificationPhase
-import com.milan.b01.data.VerificationState
-import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.domain.ControlOutcome
 import com.milan.b01.domain.SurfacePushThrottle
 import com.milan.b01.domain.VehicleStatusResult
@@ -22,7 +20,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -321,9 +318,14 @@ class HomeViewModel(
         when (done) {
             ControlOutcome.Completed ->
                 viewModelScope.launch { if (!signedOut && epoch == sessionEpoch) load(false) }
+
             is ControlOutcome.Unconfirmed ->
                 // 遥测佐证后补拉一次，让裁决结案；点击时翻过去的状态先保留。
-                viewModelScope.launch { delay(3_000); if (!signedOut && epoch == sessionEpoch) load(false) }
+                viewModelScope.launch {
+                    delay(3_000)
+                    if (!signedOut && epoch == sessionEpoch) load(false)
+                }
+
             else -> Unit
         }
         // 控车后只更新控制字段；SOC/续航/位置仍由 start() 的轮询和用户下拉刷新。
@@ -340,6 +342,7 @@ class HomeViewModel(
         val label = _state.value.verification?.label
         when {
             label == null -> _state.update { it.copy(verification = null) }
+
             else -> {
                 // 只清当前这条：若还有另一条 WAITING 藏在附加集合里，StatusMirror 会把它顶上来。
                 // 以前无参 clear 会把整组待确认标记一起清掉，后台第二指令的结论就再也画不出来。
@@ -442,18 +445,19 @@ class HomeViewModel(
         val mirrorSnapshot = mirror.peek()
         when (result) {
             is VehicleStatusResult.Loaded -> consecutiveFailures = 0
+
             is VehicleStatusResult.Failed ->
                 consecutiveFailures = (consecutiveFailures + 1).coerceAtMost(MAX_TRACKED_FAILURES)
+
             else -> consecutiveFailures = 0
         }
         _state.update { it.afterStatusResult(result, mirrorSnapshot) }
     }
 
     /** 进入页面读一次轮询间隔；之后只由 settings 流更新。 */
-    private suspend fun pollIntervalSeconds(): Int =
-        runCatching { useCases.settings.snapshot().pollSeconds }
-            .getOrDefault(AppSettings.DEFAULT_POLL_SECONDS)
-            .coerceIn(5, 600)
+    private suspend fun pollIntervalSeconds(): Int = runCatching { useCases.settings.snapshot().pollSeconds }
+        .getOrDefault(AppSettings.DEFAULT_POLL_SECONDS)
+        .coerceIn(5, 600)
 
     private companion object {
         /** 即使车况没变化，也至少这个间隔把时间戳推给小组件/磁贴一次。 */

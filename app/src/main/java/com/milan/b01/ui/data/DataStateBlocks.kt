@@ -18,14 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.milan.b01.ui.theme.MilanRadius
-import com.milan.b01.ui.theme.MilanSurface
 import com.milan.b01.ui.theme.MilanDangerContainer
 import com.milan.b01.ui.theme.MilanDangerText
 import com.milan.b01.ui.theme.MilanDangerTextSoft
+import com.milan.b01.ui.theme.MilanRadius
+import com.milan.b01.ui.theme.MilanSurface
 
 /**
  * 数据页的加载 / 失败 / 空态块。

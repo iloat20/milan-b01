@@ -115,9 +115,8 @@ class ControlQueue(
      * 墙钟回拨后 `nowMs < createdAt`：这行在“未来”入队，按正常 TTL 永远不会过期，
      * 却也不该再被 claim，因此立即视为过期，交给 [expirePending] 收口。
      */
-    fun isExpired(row: PendingControlCommand, nowMs: Long = System.currentTimeMillis()): Boolean =
-        row.status == ControlQueueStatus.PENDING &&
-            (nowMs < row.createdAt || row.expiresAtMs <= nowMs)
+    fun isExpired(row: PendingControlCommand, nowMs: Long = System.currentTimeMillis()): Boolean = row.status == ControlQueueStatus.PENDING &&
+        (nowMs < row.createdAt || row.expiresAtMs <= nowMs)
 
     /**
      * 把单条已过期的 PENDING 行转 EXPIRED。
@@ -155,12 +154,10 @@ class ControlQueue(
      * [beforeMs] 是进程启动时刻；只恢复在那之前已经开始的行，避免把本进程刚拉起、
      * 正在正常执行的 Worker 误标成 UNCERTAIN。
      */
-    suspend fun recoverRunningOnProcessStart(beforeMs: Long = System.currentTimeMillis()): Int =
-        dao.recoverRunningOnProcessStart(beforeMs)
+    suspend fun recoverRunningOnProcessStart(beforeMs: Long = System.currentTimeMillis()): Int = dao.recoverRunningOnProcessStart(beforeMs)
 
     /** 与 [recoverRunningOnProcessStart] 同一筛选：启动恢复前先取回这些行，用于同步展示镜像。 */
-    suspend fun runningStartedBefore(beforeMs: Long): List<PendingControlCommand> =
-        dao.runningStartedBefore(beforeMs)
+    suspend fun runningStartedBefore(beforeMs: Long): List<PendingControlCommand> = dao.runningStartedBefore(beforeMs)
 
     /**
      * 尝试把行收口到终态。
@@ -202,16 +199,14 @@ class ControlQueue(
      *
      * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
-    suspend fun markUncertain(id: Long): Boolean =
-        if (id > 0 && transitionAllowed(id, ControlQueueStatus.UNCERTAIN, "markUncertain")) {
-            dao.setStatusIfActive(id, ControlQueueStatus.UNCERTAIN) > 0
-        } else {
-            false
-        }
+    suspend fun markUncertain(id: Long): Boolean = if (id > 0 && transitionAllowed(id, ControlQueueStatus.UNCERTAIN, "markUncertain")) {
+        dao.setStatusIfActive(id, ControlQueueStatus.UNCERTAIN) > 0
+    } else {
+        false
+    }
 
     /** 待裁决的行（按车架号过滤，按入队顺序）。 */
-    suspend fun uncertain(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
-        dao.uncertain(vin, limit)
+    suspend fun uncertain(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> = dao.uncertain(vin, limit)
 
     suspend fun uncertainCount(vin: String): Int = dao.uncertainCount(vin)
 
@@ -224,16 +219,14 @@ class ControlQueue(
      *
      * @return 是否真正从 PENDING/RUNNING 迁入；终态行返回 false，调用方不得再写事件账本。
      */
-    suspend fun markSentUnconfirmed(id: Long): Boolean =
-        if (id > 0 && transitionAllowed(id, ControlQueueStatus.SENT_UNCONFIRMED, "markSentUnconfirmed")) {
-            dao.setStatusIfActive(id, ControlQueueStatus.SENT_UNCONFIRMED) > 0
-        } else {
-            false
-        }
+    suspend fun markSentUnconfirmed(id: Long): Boolean = if (id > 0 && transitionAllowed(id, ControlQueueStatus.SENT_UNCONFIRMED, "markSentUnconfirmed")) {
+        dao.setStatusIfActive(id, ControlQueueStatus.SENT_UNCONFIRMED) > 0
+    } else {
+        false
+    }
 
     /** 全部待裁决的行：UNCERTAIN + SENT_UNCONFIRMED（按车架号过滤）。 */
-    suspend fun awaitingAdjudication(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> =
-        dao.awaitingAdjudication(vin, limit)
+    suspend fun awaitingAdjudication(vin: String, limit: Int = MAX_ADJUDICATE_PER_RUN): List<PendingControlCommand> = dao.awaitingAdjudication(vin, limit)
 
     suspend fun awaitingAdjudicationCount(vin: String): Int = dao.awaitingAdjudicationCount(vin)
 

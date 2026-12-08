@@ -141,9 +141,13 @@ object SignalTable {
         val name = MAP[key]
         when {
             name != null -> out.putIfAbsent(name, value)
+
             !key.all { it.isDigit() } -> out.putIfAbsent(key, value)
+
             key == VERIFIED_LONGITUDE_SIGNAL -> out.putIfAbsent("longitude", value)
+
             key == VERIFIED_LATITUDE_SIGNAL -> out.putIfAbsent("latitude", value)
+
             // 未登记的数字信号原样保留：SOH、循环次数、单体温度如果真在 payload 里，
             // 不能因为还没映射就从诊断入口消失；界面按数字 ID 展示。
             else -> out.putIfAbsent(key, value)

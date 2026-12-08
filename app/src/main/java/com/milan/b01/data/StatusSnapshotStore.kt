@@ -311,11 +311,9 @@ internal object StatusSnapshotStore {
 
     private fun Map<String, *>.long(key: String, fallback: Long): Long = (this[key] as? Long) ?: fallback
 
-    private fun Map<String, *>.bool(key: String, fallback: Boolean): Boolean =
-        (this[key] as? Boolean) ?: fallback
+    private fun Map<String, *>.bool(key: String, fallback: Boolean): Boolean = (this[key] as? Boolean) ?: fallback
 
-    private fun Map<String, *>.stringSet(key: String): Set<String>? =
-        (this[key] as? Set<*>)?.mapNotNull { it as? String }?.toSet()
+    private fun Map<String, *>.stringSet(key: String): Set<String>? = (this[key] as? Set<*>)?.mapNotNull { it as? String }?.toSet()
 
     /**
      * 这条指令是否会让展示快照翻到目标一侧（即 [ControlEffects] 里有可写字段）。
@@ -323,6 +321,5 @@ internal object StatusSnapshotStore {
      * 鸣笛、解锁充电枪这类没有可回读状态的指令不该留下 effect——它们翻不出任何字段，
      * 只会让"待确认/已发送"的判定多背一个幽灵状态。
      */
-    fun hasDisplayEffect(label: String): Boolean =
-        ControlEffects.of(label)?.hasSnapshotField == true
+    fun hasDisplayEffect(label: String): Boolean = ControlEffects.of(label)?.hasSnapshotField == true
 }

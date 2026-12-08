@@ -49,9 +49,15 @@ class RefreshDedupeTest {
     fun `同车窗口内复用上一次结果`() = runTest {
         val gate = dedupe()
         var calls = 0
-        val first = gate.run(vin = "V1", force = false) { calls++; failed("a") }
+        val first = gate.run(vin = "V1", force = false) {
+            calls++
+            failed("a")
+        }
         nowMs = 1_000
-        val second = gate.run(vin = "V1", force = false) { calls++; failed("b") }
+        val second = gate.run(vin = "V1", force = false) {
+            calls++
+            failed("b")
+        }
         assertEquals(1, calls)
         assertSame(first, second)
     }
@@ -60,8 +66,14 @@ class RefreshDedupeTest {
     fun `换车不命中缓存`() = runTest {
         val gate = dedupe()
         var calls = 0
-        gate.run(vin = "V1", force = false) { calls++; failed("a") }
-        gate.run(vin = "V2", force = false) { calls++; failed("b") }
+        gate.run(vin = "V1", force = false) {
+            calls++
+            failed("a")
+        }
+        gate.run(vin = "V2", force = false) {
+            calls++
+            failed("b")
+        }
         assertEquals(2, calls)
     }
 
@@ -69,9 +81,15 @@ class RefreshDedupeTest {
     fun `窗口耗尽后重新取数`() = runTest {
         val gate = dedupe(1_500L)
         var calls = 0
-        gate.run(vin = "V1", force = false) { calls++; failed("a") }
+        gate.run(vin = "V1", force = false) {
+            calls++
+            failed("a")
+        }
         nowMs = 1_501
-        gate.run(vin = "V1", force = false) { calls++; failed("b") }
+        gate.run(vin = "V1", force = false) {
+            calls++
+            failed("b")
+        }
         assertEquals(2, calls)
     }
 
@@ -79,12 +97,21 @@ class RefreshDedupeTest {
     fun `下拉刷新强制穿透并把窗口起点推到本次`() = runTest {
         val gate = dedupe(1_500L)
         var calls = 0
-        gate.run(vin = "V1", force = false) { calls++; failed("a") }
+        gate.run(vin = "V1", force = false) {
+            calls++
+            failed("a")
+        }
         nowMs = 500
-        gate.run(vin = "V1", force = true) { calls++; failed("b") }
+        gate.run(vin = "V1", force = true) {
+            calls++
+            failed("b")
+        }
         // 强制这次刷新了窗口起点：再过 800ms 的轮询仍被去重。
         nowMs = 1_300
-        gate.run(vin = "V1", force = false) { calls++; failed("c") }
+        gate.run(vin = "V1", force = false) {
+            calls++
+            failed("c")
+        }
         assertEquals(2, calls)
     }
 
@@ -93,7 +120,12 @@ class RefreshDedupeTest {
         val gate = dedupe(1_500L)
         var calls = 0
         val results = List(4) {
-            async { gate.run(vin = "V1", force = false) { calls++; failed("a") } }
+            async {
+                gate.run(vin = "V1", force = false) {
+                    calls++
+                    failed("a")
+                }
+            }
         }.awaitAll()
         assertEquals(1, calls)
         results.forEach { assertSame(results.first(), it) }

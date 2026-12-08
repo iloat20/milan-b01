@@ -146,23 +146,31 @@ data class ControlPhaseTransition(
 
 object ControlPhaseMachine {
 
-    fun reduce(facts: ControlPhaseFacts, event: ControlPhaseEvent): ControlPhaseTransition =
-        when (event) {
-            is ControlPhaseEvent.Queue -> queue(facts, event)
-            is ControlPhaseEvent.Preview -> preview(facts, event)
-            is ControlPhaseEvent.Begin -> begin(facts, event)
-            is ControlPhaseEvent.Finish -> finish(facts, event)
-            ControlPhaseEvent.ClearMessage -> unchanged(facts).copy(
-                state = facts.state.copy(message = null, failed = false),
-            )
-            is ControlPhaseEvent.Uncertain -> uncertain(facts, event)
-            ControlPhaseEvent.ResolveUncertain -> unchanged(facts).copy(
-                state = facts.state.copy(uncertain = null),
-            )
-            is ControlPhaseEvent.SentUnconfirmed -> sentUnconfirmed(facts, event)
-            is ControlPhaseEvent.Succeed -> succeed(facts, event)
-            is ControlPhaseEvent.Settled -> settled(facts, event)
-        }
+    fun reduce(facts: ControlPhaseFacts, event: ControlPhaseEvent): ControlPhaseTransition = when (event) {
+        is ControlPhaseEvent.Queue -> queue(facts, event)
+
+        is ControlPhaseEvent.Preview -> preview(facts, event)
+
+        is ControlPhaseEvent.Begin -> begin(facts, event)
+
+        is ControlPhaseEvent.Finish -> finish(facts, event)
+
+        ControlPhaseEvent.ClearMessage -> unchanged(facts).copy(
+            state = facts.state.copy(message = null, failed = false),
+        )
+
+        is ControlPhaseEvent.Uncertain -> uncertain(facts, event)
+
+        ControlPhaseEvent.ResolveUncertain -> unchanged(facts).copy(
+            state = facts.state.copy(uncertain = null),
+        )
+
+        is ControlPhaseEvent.SentUnconfirmed -> sentUnconfirmed(facts, event)
+
+        is ControlPhaseEvent.Succeed -> succeed(facts, event)
+
+        is ControlPhaseEvent.Settled -> settled(facts, event)
+    }
 
     private fun queue(
         facts: ControlPhaseFacts,
@@ -290,6 +298,7 @@ object ControlPhaseMachine {
                 facts.effectMatches() -> EffectDirective.Renew(anchor(event.issuedAtMs, event.nowMs))
 
             facts.effectMatches() -> EffectDirective.Clear
+
             else -> EffectDirective.Keep
         }
         return ControlPhaseTransition(
@@ -324,8 +333,10 @@ object ControlPhaseMachine {
         val text = event.message?.takeIf { it.isNotBlank() }
         val effect = when {
             event.failed && facts.effectMatches() -> EffectDirective.Clear
+
             !event.failed && event.effectLabel != null ->
                 EffectDirective.Set(event.effectLabel, anchor(event.issuedAtMs, event.nowMs))
+
             else -> EffectDirective.Keep
         }
         return ControlPhaseTransition(
@@ -341,11 +352,9 @@ object ControlPhaseMachine {
     }
 
     /** effect 锚点：优先指令下发时刻 issuedAtMs；缺失时回退事件墙钟。 */
-    private fun anchor(issuedAtMs: Long, nowMs: Long): Long =
-        issuedAtMs.takeIf { it > 0L } ?: nowMs
+    private fun anchor(issuedAtMs: Long, nowMs: Long): Long = issuedAtMs.takeIf { it > 0L } ?: nowMs
 
-    private fun unchanged(facts: ControlPhaseFacts): ControlPhaseTransition =
-        ControlPhaseTransition(facts.state)
+    private fun unchanged(facts: ControlPhaseFacts): ControlPhaseTransition = ControlPhaseTransition(facts.state)
 
     /** 新指令写入：只允许覆盖更老的 id，拒绝被更老的迟到写入盖住。 */
     private fun ControlPhaseFacts.canWrite(): Boolean {
@@ -376,10 +385,9 @@ object ControlPhaseMachine {
      */
     private fun ControlPhaseFacts.verificationForNewCommand(
         label: String,
-    ): VerificationDirective =
-        if (verifyLabel != null && verifyLabel != label && verifyWaiting) {
-            VerificationDirective.Keep
-        } else {
-            VerificationDirective.Clear
-        }
+    ): VerificationDirective = if (verifyLabel != null && verifyLabel != label && verifyWaiting) {
+        VerificationDirective.Keep
+    } else {
+        VerificationDirective.Clear
+    }
 }

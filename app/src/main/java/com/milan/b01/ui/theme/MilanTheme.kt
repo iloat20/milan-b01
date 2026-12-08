@@ -1,10 +1,10 @@
 package com.milan.b01.ui.theme
 
+import androidx.compose.animation.core.spring
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +77,7 @@ object MilanTextSize {
     val MetricLarge = 34.sp
     val Title = 30.sp
     val Value = 28.sp
+
     /**
      * 卡片里的**次级数值**（同一张卡里比主数字低一档、但仍要能一眼读出的数）。
      *
@@ -144,16 +145,16 @@ object MilanMotion {
     val expand = spring<Float>(dampingRatio = 0.86f, stiffness = 420f)
 
     /** 展开内容淡入淡出：比高度变化略短，避免内容先淡出再被裁掉。 */
-    const val ExpandFadeMs = 180
+    const val EXPAND_FADE_MS = 180
 
     /** 控车键按下：按下立刻到位，松开不回弹。 */
-    const val PressMs = 90
+    const val PRESS_MS = 90
 
     /** 按下时缩到多少：0.96 只传达"按住了"，再小就像按钮坏了。 */
-    const val PressScale = 0.96f
+    const val PRESS_SCALE = 0.96f
 
     /** 电量、续航这类连续数值的过渡。 */
-    const val ValueMs = 600
+    const val VALUE_MS = 600
 }
 
 /**

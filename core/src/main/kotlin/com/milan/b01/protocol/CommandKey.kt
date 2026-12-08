@@ -15,14 +15,30 @@ package com.milan.b01.protocol
  */
 sealed interface CommandKey {
     enum class Static : CommandKey {
-        LOCK, UNLOCK, HONK,
-        TRUNK_OPEN, TRUNK_CLOSE,
-        WINDOW_CLOSE, WINDOW_VENT, WINDOW_HALF,
-        AC_ON, AC_OFF, QUICK_COOL, QUICK_HEAT, QUICK_VENT, DEFROST, AIR_REFRESH,
-        SHADE_OPEN, SHADE_CLOSE,
-        BATTERY_PREHEAT_ON, BATTERY_PREHEAT_OFF,
-        SENTRY_ON, SENTRY_OFF,
-        CHARGE_START, CHARGE_STOP, CHARGE_GUN_UNLOCK,
+        LOCK,
+        UNLOCK,
+        HONK,
+        TRUNK_OPEN,
+        TRUNK_CLOSE,
+        WINDOW_CLOSE,
+        WINDOW_VENT,
+        WINDOW_HALF,
+        AC_ON,
+        AC_OFF,
+        QUICK_COOL,
+        QUICK_HEAT,
+        QUICK_VENT,
+        DEFROST,
+        AIR_REFRESH,
+        SHADE_OPEN,
+        SHADE_CLOSE,
+        BATTERY_PREHEAT_ON,
+        BATTERY_PREHEAT_OFF,
+        SENTRY_ON,
+        SENTRY_OFF,
+        CHARGE_START,
+        CHARGE_STOP,
+        CHARGE_GUN_UNLOCK,
     }
 
     data class Climate(val spec: ClimateSpec) : CommandKey
@@ -30,10 +46,9 @@ sealed interface CommandKey {
     data class Legacy(val label: String) : CommandKey
 
     companion object {
-        fun parse(label: String): CommandKey =
-            ControlCommands.byLabel(label)?.key
-                ?: ControlCommands.climateSpec(label)?.let(::Climate)
-                ?: Legacy(label)
+        fun parse(label: String): CommandKey = ControlCommands.byLabel(label)?.key
+            ?: ControlCommands.climateSpec(label)?.let(::Climate)
+            ?: Legacy(label)
     }
 
     /**

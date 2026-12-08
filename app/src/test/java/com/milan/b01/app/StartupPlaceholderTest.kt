@@ -1,7 +1,6 @@
 package com.milan.b01.app
 
 import android.app.Application
-import android.graphics.Color as AndroidColor
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -14,6 +13,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import android.graphics.Color as AndroidColor
 
 /**
  * 启动/退出那一帧"闪一下"的两个来源，各钉一条：

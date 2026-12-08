@@ -49,7 +49,7 @@ object ProtocolConfig {
     /** 服务端充电历史（按日分页）；与能耗同属旧业务网关 carownerservice。 */
     const val CHARGE_HISTORY_PATH = "/carownerservice/charge/daily/detail/page"
 
-    /**
+    /*
      * CN 逐段行程不走分页路径：中国网关没有公开的 `mileage/daily/detail/page`
      * （实测只到鉴权层，业务层回 result=-1）。逐条记录由
      * [ENERGY_DETAIL_PATH] 的 `detail[].drivingRecordList` 携带。
@@ -83,15 +83,14 @@ object ProtocolConfig {
     val rsaPublicKey: String
         get() = environment.rsaPublicKey.trim().ifEmpty { DEFAULT_RSA_PUBLIC_KEY }
 
-    fun appUserHeaders(deviceId: String, token: String? = null): Map<String, String> =
-        linkedMapOf<String, String>(
-            "User-Agent" to "okhttp/4.9.3",
-            "APPPlatform" to "Android",
-            "APPVersion" to appVersion,
-            "APPImei" to deviceId,
-            "C-VERSIONS" to "APP",
-            "XFX-CDN-VRS" to "v4",
-        ).apply {
-            if (!token.isNullOrBlank()) this["XFX-CDN-CROSS-NODE"] = token
-        }
+    fun appUserHeaders(deviceId: String, token: String? = null): Map<String, String> = linkedMapOf<String, String>(
+        "User-Agent" to "okhttp/4.9.3",
+        "APPPlatform" to "Android",
+        "APPVersion" to appVersion,
+        "APPImei" to deviceId,
+        "C-VERSIONS" to "APP",
+        "XFX-CDN-VRS" to "v4",
+    ).apply {
+        if (!token.isNullOrBlank()) this["XFX-CDN-CROSS-NODE"] = token
+    }
 }

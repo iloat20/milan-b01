@@ -68,7 +68,8 @@ internal class VehicleApi(private val core: AuthCore) {
     }
 
     /** 车况原始响应里 signalMap 的位置随车型变化，按结构嗅探。 */
-    private fun findSignalMapObject(value: Any?): JSONObject? {        val direct = when (value) {
+    private fun findSignalMapObject(value: Any?): JSONObject? {
+        val direct = when (value) {
             is JSONObject -> value.optJSONObject("signalMap") ?: value.optJSONObject("data")?.optJSONObject("signalMap")
             else -> null
         }

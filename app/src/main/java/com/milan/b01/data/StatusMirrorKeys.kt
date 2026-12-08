@@ -77,8 +77,10 @@ internal object StatusMirrorKeys {
     const val KEY_EFFECT_VIN = "control_effect_vin"
     const val KEY_LAST_CONTROL_AT = "last_control_at"
     const val KEY_UPDATED = "updated_at"
+
     /** 本机收到这帧遥测的墙钟；用于抵消服务端时钟差，不参与“车况 HH:mm”显示。 */
     const val KEY_RECEIVED = "received_at"
+
     /** [KEY_UPDATED] 是否来自服务端；缺失按 SERVER 兼容旧快照。 */
     const val KEY_CAPTURED_SOURCE = "captured_at_source"
     const val KEY_ERROR = "error"
@@ -89,6 +91,7 @@ internal object StatusMirrorKeys {
     const val KEY_QUEUED_AT = "control_queued_at"
     const val KEY_CONTROL_MESSAGE = "control_message"
     const val KEY_CONTROL_FAILED = "control_failed"
+
     /**
      * 当前展示相位对应的队列行 id。
      *
@@ -126,14 +129,12 @@ internal object StatusMirrorKeys {
         KEY_VERIFY_PENDING,
     )
 
-    fun prefs(context: Context): SharedPreferences =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
      * 控制文案按 VIN 分槽。空 VIN 保留旧的无后缀 key，供没有车辆上下文的单测/旧数据使用。
      */
-    fun controlKey(base: String, vin: String): String =
-        if (vin.isBlank()) base else "$base@$vin"
+    fun controlKey(base: String, vin: String): String = if (vin.isBlank()) base else "$base@$vin"
 
     /**
      * 调用方没带 VIN 时（旧入口、测试、后台恢复）用当前快照 VIN 作为槽位。

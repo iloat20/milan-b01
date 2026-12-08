@@ -58,12 +58,10 @@ class AuthApi(
     // ------------------------------------------------------------ 新网关
 
     /** 用旧 token 换取新网关 accessToken/signKey。 */
-    suspend fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth =
-        session.exchangeGateway(old, deviceId)
+    suspend fun exchangeGateway(old: OldAuth, deviceId: String): GatewayAuth = session.exchangeGateway(old, deviceId)
 
     /** 网关 token 续期。 */
-    suspend fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth =
-        session.refreshGateway(old, gateway, deviceId)
+    suspend fun refreshGateway(old: OldAuth, gateway: GatewayAuth, deviceId: String): GatewayAuth = session.refreshGateway(old, gateway, deviceId)
 
     /** 车辆列表（网关链路）。 */
     suspend fun listVehicles(
@@ -181,5 +179,4 @@ class AuthApi(
         vin: String,
         carType: String,
     ): JSONObject = energy.weeklyRank(old, gateway, deviceId, vin, carType)
-
 }

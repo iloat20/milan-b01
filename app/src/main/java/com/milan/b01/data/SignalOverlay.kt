@@ -49,8 +49,7 @@ internal class SignalOverlay(
 
     override fun containsValue(value: String): Boolean = merged.containsValue(value)
 
-    override fun get(key: String): String? =
-        if (patch.containsKey(key)) patch[key] else base[key]
+    override fun get(key: String): String? = if (patch.containsKey(key)) patch[key] else base[key]
     companion object {
         /**
          * 小表直接复制：一次分配比多一层间接寻址更便宜；大表才用 overlay。
@@ -60,7 +59,6 @@ internal class SignalOverlay(
          */
         private const val COPY_THRESHOLD = 32
 
-        fun merge(base: Map<String, String>, patch: Map<String, String>): Map<String, String> =
-            if (base.size < COPY_THRESHOLD) base + patch else SignalOverlay(base, patch)
+        fun merge(base: Map<String, String>, patch: Map<String, String>): Map<String, String> = if (base.size < COPY_THRESHOLD) base + patch else SignalOverlay(base, patch)
     }
 }

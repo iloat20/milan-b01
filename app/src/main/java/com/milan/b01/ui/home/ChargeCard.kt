@@ -1,7 +1,6 @@
 package com.milan.b01.ui.home
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,8 +29,8 @@ import com.milan.b01.data.ChargeState
 import com.milan.b01.data.Vehicle
 import com.milan.b01.data.VehicleStatus
 import com.milan.b01.domain.ControlCapability
-import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.CommandKey
+import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.ui.components.ControlTile
 import com.milan.b01.ui.components.Metric
@@ -69,8 +68,7 @@ internal fun chargePrimaryLabel(chargeState: Int?): String = when {
 }
 
 /** 详情只在“插着枪/刚充满/故障/预约/暂停”时出现；纯未充电不占一张卡。 */
-internal fun shouldShowChargeDetail(chargeState: Int?): Boolean =
-    chargeState != null && chargeState != ChargeState.IDLE
+internal fun shouldShowChargeDetail(chargeState: Int?): Boolean = chargeState != null && chargeState != ChargeState.IDLE
 
 /**
  * 充电进度条：和 Hero 的电量条同一套画法，去掉 Material 默认进度条末端的停靠点。

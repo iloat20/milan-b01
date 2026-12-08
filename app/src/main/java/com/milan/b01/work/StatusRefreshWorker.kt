@@ -76,12 +76,10 @@ class StatusRefreshWorker(
          * 升级后首次启动例外：周期请求规格（本轮新增网络约束）变了，必须 `UPDATE` 一次，
          * 否则 `KEEP` 会把旧规格一直留在 WorkManager 里。
          */
-        fun schedulePeriodic(context: Context) =
-            enqueuePeriodic(context, ExistingPeriodicWorkPolicy.KEEP)
+        fun schedulePeriodic(context: Context) = enqueuePeriodic(context, ExistingPeriodicWorkPolicy.KEEP)
 
         /** 按设置重新应用后台刷新计划；关闭时取消调度。 */
-        fun applySchedule(context: Context) =
-            enqueuePeriodic(context, ExistingPeriodicWorkPolicy.UPDATE)
+        fun applySchedule(context: Context) = enqueuePeriodic(context, ExistingPeriodicWorkPolicy.UPDATE)
 
         private fun enqueuePeriodic(context: Context, policy: ExistingPeriodicWorkPolicy) {
             // 这里必须自己兜异常：以前是裸 `CoroutineScope(Dispatchers.Default).launch`，
@@ -203,15 +201,13 @@ internal object StatusRefreshSchedule {
     fun effectivePolicy(
         requested: ExistingPeriodicWorkPolicy,
         storedSpecVersion: Int,
-    ): ExistingPeriodicWorkPolicy =
-        if (requested == ExistingPeriodicWorkPolicy.KEEP && storedSpecVersion != SPEC_VERSION) {
-            ExistingPeriodicWorkPolicy.UPDATE
-        } else {
-            requested
-        }
+    ): ExistingPeriodicWorkPolicy = if (requested == ExistingPeriodicWorkPolicy.KEEP && storedSpecVersion != SPEC_VERSION) {
+        ExistingPeriodicWorkPolicy.UPDATE
+    } else {
+        requested
+    }
 
-    fun storedSpecVersion(context: Context): Int =
-        prefs(context).getInt(KEY_SPEC_VERSION, 0)
+    fun storedSpecVersion(context: Context): Int = prefs(context).getInt(KEY_SPEC_VERSION, 0)
 
     /** 只在 enqueue 成功后写；写失败最多导致下次启动再 UPDATE 一次，不会漏调度。 */
     fun markSpecVersion(context: Context) {
@@ -222,18 +218,15 @@ internal object StatusRefreshSchedule {
      * 周期刷新只做网络取数；离线时不应被 WorkManager 唤醒后再重试两次。
      * 电量低时也不该为了刷新车况反复唤醒——用户主动下拉/点小组件仍会立即刷新。
      */
-    fun periodicConstraints(): Constraints =
-        Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .setRequiresBatteryNotLow(true)
-            .build()
+    fun periodicConstraints(): Constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .setRequiresBatteryNotLow(true)
+        .build()
 
     /** 手动刷新：只在离线时等，电量低也必须执行（用户当场点了刷新）。 */
-    fun manualConstraints(): Constraints =
-        Constraints.Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
+    fun manualConstraints(): Constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
 
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private fun prefs(context: Context) = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 }

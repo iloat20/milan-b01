@@ -41,21 +41,33 @@ object ControlEffects {
      */
     fun of(key: CommandKey): ControlEffect? = when (key) {
         CommandKey.Static.WINDOW_VENT, CommandKey.Static.WINDOW_HALF -> ControlEffect(windowOpen = true)
+
         CommandKey.Static.WINDOW_CLOSE -> ControlEffect(windowOpen = false)
+
         CommandKey.Static.SENTRY_ON -> ControlEffect(sentryOn = true)
+
         CommandKey.Static.SENTRY_OFF -> ControlEffect(sentryOn = false)
+
         CommandKey.Static.AC_ON,
         CommandKey.Static.QUICK_COOL,
         CommandKey.Static.QUICK_HEAT,
         CommandKey.Static.QUICK_VENT,
         CommandKey.Static.DEFROST,
-        CommandKey.Static.AIR_REFRESH -> ControlEffect(acOn = true)
+        CommandKey.Static.AIR_REFRESH,
+        -> ControlEffect(acOn = true)
+
         CommandKey.Static.AC_OFF -> ControlEffect(acOn = false)
+
         CommandKey.Static.TRUNK_OPEN -> ControlEffect(trunkOpen = true)
+
         CommandKey.Static.TRUNK_CLOSE -> ControlEffect(trunkOpen = false)
+
         CommandKey.Static.CHARGE_START -> ControlEffect(charging = true, chargeState = ChargeState.CHARGING)
+
         CommandKey.Static.CHARGE_STOP -> ControlEffect(charging = false, chargeState = ChargeState.IDLE)
+
         CommandKey.Static.LOCK -> ControlEffect(locked = true)
+
         CommandKey.Static.UNLOCK -> ControlEffect(locked = false)
 
         // 遮阳帘/电池预热没有展示字段（只有 signals 消费者），effect 为空。
@@ -65,9 +77,11 @@ object ControlEffects {
         CommandKey.Static.BATTERY_PREHEAT_OFF,
         // 瞬间动作：没有可回读状态。
         CommandKey.Static.HONK,
-        CommandKey.Static.CHARGE_GUN_UNLOCK -> null
+        CommandKey.Static.CHARGE_GUN_UNLOCK,
+        -> null
 
         is CommandKey.Climate -> null
+
         is CommandKey.Legacy -> null
     }
 

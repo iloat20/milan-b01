@@ -4,7 +4,8 @@ package com.milan.b01.data
 enum class ControlEnergyKind {
     CLIMATE,
     SENTRY,
-    OTHER;
+    OTHER,
+    ;
 
     companion object {
         /** 指令名来自 [com.milan.b01.protocol.ControlCommands] 的 label。 */
@@ -19,6 +20,7 @@ enum class ControlEnergyKind {
                 commandType.contains("极速通风") -> CLIMATE
 
             commandType.contains("哨兵") -> SENTRY
+
             else -> OTHER
         }
     }

@@ -44,7 +44,7 @@ object AmapUrls {
         val lon = format(longitude)
         val lat = format(latitude)
         // 不要高德自带图钉：它会跟着蒙层一起变灰，位置徽标改由 Compose 叠在地图上方。
-        return "$STATIC_MAP_ENDPOINT?location=$lon,$lat&zoom=$ZOOM&size=${width}*$height&scale=$SCALE" +
+        return "$STATIC_MAP_ENDPOINT?location=$lon,$lat&zoom=$ZOOM&size=$width*$height&scale=$SCALE" +
             "&key=$apiKey"
     }
 

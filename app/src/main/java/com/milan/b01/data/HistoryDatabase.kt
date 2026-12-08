@@ -103,7 +103,6 @@ interface ControlEventDao {
     version = 10,
     exportSchema = true,
 )
-
 abstract class MilanDatabase : RoomDatabase() {
 
     abstract fun samples(): StatusSampleDao
@@ -327,14 +326,13 @@ abstract class MilanDatabase : RoomDatabase() {
                 MIGRATION_9_10,
             )
 
-        fun get(context: Context): MilanDatabase =
-            instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    MilanDatabase::class.java,
-                    "milan_history.db",
-                ).addMigrations(*MIGRATIONS)
-                    .build().also { instance = it }
-            }
+        fun get(context: Context): MilanDatabase = instance ?: synchronized(this) {
+            instance ?: Room.databaseBuilder(
+                context.applicationContext,
+                MilanDatabase::class.java,
+                "milan_history.db",
+            ).addMigrations(*MIGRATIONS)
+                .build().also { instance = it }
+        }
     }
 }
