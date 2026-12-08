@@ -54,7 +54,9 @@ jobs:
 
   mutation:
     name: core mutation score
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    # push 也跑，和 verify 并行：墙钟时间仍由 verify 决定，只多花 runner 分钟。
+    # PR 不跑，避免外部贡献在没审过核心逻辑时消耗 45 分钟配额。
+    if: github.event_name != 'pull_request'
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
