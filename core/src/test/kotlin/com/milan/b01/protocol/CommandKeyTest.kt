@@ -40,6 +40,7 @@ class CommandKeyTest {
         val key = CommandKey.parse("旧版本才有的指令")
         assertTrue(key is CommandKey.Legacy)
         assertEquals("旧版本才有的指令", (key as CommandKey.Legacy).label)
+        assertEquals("旧版本才有的指令", key.wireLabel)
     }
 
     @Test

@@ -17,6 +17,7 @@ class ControlTimelineTest {
         timeline.mark(7L, "上锁", ControlStage.VERIFY, 2_000L)
 
         val entry = timeline.snapshot().single()
+        assertEquals("上锁", entry.label)
         assertEquals(100L, entry.submitAtMs)
         assertEquals(110L, entry.claimAtMs)
         assertEquals(120L, entry.sendAtMs)

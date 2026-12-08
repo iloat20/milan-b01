@@ -52,6 +52,71 @@ class ControlEffectArbitrationTest {
     }
 
     @Test
+    fun `effect exactly at ttl boundary is still fresh`() {
+        val atTtl = boundEffect().copy(nowMs = issuedAt + ttlMs)
+        assertFalse(
+            ControlEffectArbitration.telemetryWins(
+                atTtl,
+                ControlEffectArbitration.Telemetry(dataAtMs = 15_000L, sameVin = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `effect exactly at issue time is fresh`() {
+        val atIssue = boundEffect().copy(nowMs = issuedAt)
+        assertFalse(
+            ControlEffectArbitration.telemetryWins(
+                atIssue,
+                ControlEffectArbitration.Telemetry(dataAtMs = 15_000L, sameVin = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `bound effect without issued anchor is not fresh`() {
+        val noAnchor = boundEffect().copy(issuedAtMs = 0L)
+        assertTrue(
+            ControlEffectArbitration.telemetryWins(
+                noAnchor,
+                ControlEffectArbitration.Telemetry(dataAtMs = 15_000L, sameVin = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `legacy effect at exact telemetry timestamp keeps effect`() {
+        val legacy = ControlEffectArbitration.Effect(
+            boundId = 0L,
+            issuedAtMs = 2_000L,
+            nowMs = now,
+            ttlMs = ttlMs,
+        )
+        assertFalse(
+            ControlEffectArbitration.telemetryWins(
+                legacy,
+                ControlEffectArbitration.Telemetry(dataAtMs = 2_000L, sameVin = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `legacy effect without issued timestamp ignores newer telemetry`() {
+        val legacy = ControlEffectArbitration.Effect(
+            boundId = 0L,
+            issuedAtMs = 0L,
+            nowMs = now,
+            ttlMs = ttlMs,
+        )
+        assertFalse(
+            ControlEffectArbitration.telemetryWins(
+                legacy,
+                ControlEffectArbitration.Telemetry(dataAtMs = 3_000L, sameVin = true),
+            ),
+        )
+    }
+
+    @Test
     fun `telemetry wins after TTL expiry hands back real status`() {
         val expired = boundEffect().copy(nowMs = issuedAt + ttlMs + 1L)
         val telemetry = ControlEffectArbitration.Telemetry(dataAtMs = 15_000L, sameVin = true)
