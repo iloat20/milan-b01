@@ -4,6 +4,13 @@
 
 版本、APK 指纹与测试结果以 [当前状态](docs/status.md) 为准；该表由 `tools/status.ps1` 生成，不手写。
 
+## 下载
+
+- [MILAN-B01-0.4.70-release.apk](dist/MILAN-B01-0.4.70-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
+- 本版事实见 [0.4.70 发布清单](docs/releases/0.4.70.md)。
+
+0.4.70 把控车链路收成一套：乐观状态按 `pendingId` 在 TTL 内锁定，失败或取消立即撤掉，到期交还真实遥测；终态收口一次写入相位与 effect；FGS 存活时在服务内做 2s/6s 两段补拉，起不来才交给 WorkManager；指令身份从中文文案换成 `CommandKey`，四张规则表改成穷举 `when`；新增六阶段控车时间线，卡在哪一段可直接从 logcat 单行读出。首页、小组件、磁贴的等待文案也统一到同一份分级词表。
+
 ## 现在是什么
 
 登录后的主界面是**单页首页**，没有底部 Tab，也没有独立的全屏数据页：
@@ -32,7 +39,7 @@
 仓库已带 wrapper；依赖走默认 `%USERPROFILE%\.gradle`，仓库内不保留 Gradle 用户目录（脚本按 `$env:GRADLE_USER_HOME` 回退到默认路径）。
 
 - 提交门禁：`pwsh tools/verify.ps1`（`:core` + `:app` 单测、lint、文档契约）。
-- 发布：`pwsh tools/release.ps1 -Version x.y.z`（要求工作区干净、versionCode 单调前进、tag 尚不存在）。
+- 发布：`pwsh tools/release.ps1 -Version x.y.z`（要求工作区干净、versionCode 单调前进、tag 尚不存在）；`dist/` 里的 APK 与 `.sha256` 随发布提交入库，上面的下载链接直接指向它。
 
 ## 已知边界
 
