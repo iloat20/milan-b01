@@ -50,6 +50,8 @@ try {
         [pscustomobject]@{
             Errors   = @($issues | Where-Object { $_.severity -in @('Error', 'Fatal') }).Count
             Warnings = @($issues | Where-Object { $_.severity -eq 'Warning' }).Count
+            Detail   = @($issues | Where-Object { $_.severity -in @('Error', 'Fatal', 'Warning') } |
+                ForEach-Object { "$($_.severity) $($_.id) @ $($_.location.file):$($_.location.line) — $($_.message)" })
         }
     }
 
@@ -77,6 +79,7 @@ try {
     if (-not $SkipLint) {
         $lint = Read-Lint
         if ($lint.Errors -gt 0 -or $lint.Warnings -gt 0) {
+            $lint.Detail | ForEach-Object { Write-Host "  $_" -ForegroundColor Yellow }
             throw "verify: lint 未通过（$($lint.Errors) error / $($lint.Warnings) warning）"
         }
     }

@@ -100,7 +100,11 @@ class KeystoreCipher internal constructor(
     private fun invalidateKey() {
         synchronized(KEY_LOCK) {
             cachedKeys.remove(keyAlias)
-            runCatching { keySource.delete(keyAlias) }
+            try {
+                keySource.delete(keyAlias)
+            } catch (_: Exception) {
+                // 删不掉就留着，下次加载时再试；清理失败不能打断登出。
+            }
         }
     }
 
