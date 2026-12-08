@@ -40,7 +40,7 @@
 
 - 提交门禁：`pwsh tools/verify.ps1`（ktlint 格式、`:core`/`:app` detekt 死代码、单测、lint、文档契约）。
 - CI：GitHub Actions [verify](.github/workflows/verify.yml) 在 push / PR 上跑同一套门禁；每周一 02:00（北京时间）另跑 `:core:pitest`。
-- 发布：`pwsh tools/release.ps1 -Version x.y.z`（要求工作区干净、versionCode 单调前进、tag 尚不存在）；`dist/` 里的 APK 与 `.sha256` 随发布提交入库，上面的下载链接直接指向它。
+- 发布：`pwsh tools/release.ps1 -Version x.y.z`（要求工作区干净、versionCode 单调前进、tag 尚不存在）；`dist/` 里的 APK 与 `.sha256` 随发布**同一 commit** 提交入库，上面的下载链接直接指向它。
 
 ## 已知边界
 

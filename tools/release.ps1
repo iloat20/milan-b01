@@ -9,7 +9,8 @@
       - -Version 等于 app/build.gradle.kts 的 versionName
       - versionCode 大于 docs/status.md 里的上一版
       - v<version> tag 尚不存在
-    任一不满足即失败。产物只写 dist/（已 gitignore）和 docs/releases/<version>.md。
+    任一不满足即失败。产物写 dist/（默认 gitignore，需 git add -f）和 docs/releases/<version>.md；
+    发布清单 / status / APK / .sha256 必须同一 commit 提交，否则 CI docs-check R3 会因 README 链接断链失败。
 
 .EXAMPLE
     pwsh tools/release.ps1 -Version 0.3.91
@@ -120,8 +121,8 @@ try {
     Write-Host "  tests  $($tests.Passed) passed / $($tests.Failures) failed" -ForegroundColor Green
     Write-Host "  lint   $($facts.Lint.Errors) error / $($facts.Lint.Warnings) warning" -ForegroundColor Green
     Write-Host ''
-    Write-Host '下一步：' -ForegroundColor Yellow
-    Write-Host "  git add docs/status.md docs/releases/$Version.md"
+    Write-Host '下一步（必须同一 commit，否则 README 的 APK 链接会在 CI docs-check R3 断链）：' -ForegroundColor Yellow
+    Write-Host "  git add -f docs/status.md docs/releases/$Version.md dist/$outName dist/$outName.sha256"
     Write-Host "  git commit -m 'release: $Version'"
     if (-not $tagExists) {
         Write-Host "  git tag -a v$Version -m '$Version'"

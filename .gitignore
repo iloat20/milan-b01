@@ -33,7 +33,7 @@ keystore/
 *.jks
 *.keystore
 
-# 发布产物与归档只留在本机 dist，不进仓库
+# 发布产物默认不进仓库；正式版 APK 与 .sha256 由 release 流程 git add -f 入库（与文档同一 commit）
 MILAN-B01-*.apk
 dist/
 
