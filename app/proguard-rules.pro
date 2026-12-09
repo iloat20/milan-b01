@@ -1,8 +1,4 @@
 -keepattributes *Annotation*, InnerClasses
--dontnote kotlinx.serialization.**
--keepclassmembers class kotlinx.serialization.json.** {
-    *** Companion;
-}
 # data/protocol 内无 Class.forName/反射、无 @Serializable、无 Gson/Moshi/Jackson/kxml、
 # 无自有 JNI；只保留类名，未被引用的成员允许裁剪（枚举 name/valueOf 依赖见下方兜底）。
 -keepnames class com.milan.b01.protocol.**
