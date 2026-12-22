@@ -228,7 +228,10 @@ class RefreshVehicleStatusUseCaseBusTest {
         val adjudicate = AdjudicateUncertainCommandsUseCase(StatusMirrorControlMirror(context), queue)
         return RefreshVehicleStatusUseCase(
             mirror = StatusMirrorControlMirror(context),
-            sessionSnapshot = { onSnapshot(); session.snapshot() },
+            sessionSnapshot = {
+                onSnapshot()
+                session.snapshot()
+            },
             sessionSelectVehicle = { vin, carType, nickname ->
                 session.selectVehicle(vin, carType, nickname)
             },

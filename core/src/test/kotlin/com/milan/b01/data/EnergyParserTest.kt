@@ -60,7 +60,6 @@ class EnergyParserTest {
 
         // 综合能耗不再由"累计 ÷ 里程"推算，直接用周能耗接口的 rankResult。
         assertEquals(12.4, report.averageConsumption!!, 1e-6)
-        assertEquals("31%", report.rankLabel)
         assertEquals(771.4, report.cumulativeEnergyKwh!!, 1e-6)
         assertEquals(6105.0, report.totalMileageKm!!, 1e-6)
         assertEquals(183, report.deliveryDays)
@@ -76,16 +75,6 @@ class EnergyParserTest {
         assertEquals("2026-11-11", report.mileageTrend.first().label)
         assertEquals("2026-11-17", report.mileageTrend.last().label)
         assertEquals(0.0 + 23.4 + 18.7 + 31.1 + 44.2 + 34.5 + 52.1, report.recentMileageKm!!, 1e-6)
-    }
-
-    @Test
-    fun `周趋势来自 weeklyEC 且带上周区间`() {
-        val report = EnergyParser.parse(weekly = weeklyResponse())
-
-        assertEquals(6, report.weeklyTrend.size)
-        assertEquals("2026-11-09", report.weeklyTrend.last().label)
-        assertEquals("2026-11-15", report.weeklyTrend.last().endLabel)
-        assertEquals(12.4, report.weeklyTrend.last().value, 1e-6)
     }
 
     @Test
@@ -117,62 +106,5 @@ class EnergyParserTest {
         )
 
         assertTrue(report.isEmpty)
-    }
-
-    /** 2026-11-17 12:00 Asia/Shanghai。 */
-    private val nov17Noon: Long =
-        java.time.Instant.parse("2026-11-17T04:00:00Z").toEpochMilli()
-
-    @Test
-    fun `当天里程与逐日能耗只认 day 等于今天的那一行`() {
-        val response = JSONObject(
-            """
-            {"code":0,"data":{
-              "detail":[
-                {"day":"2026-11-16","accumulatedMileage":34.5},
-                {"day":"2026-11-17","accumulatedMileage":12.4,"accumulatedEnergy":2.1},
-                {"day":"2026-11-18","accumulatedMileage":99.0}
-              ]
-            }}
-            """.trimIndent(),
-        )
-
-        val report = EnergyParser.parse(recentMileage = response, nowMs = nov17Noon)
-
-        // 今天用 2026-11-17 那行，不拿"最后一行"（11-18，还是明天）冒充今天。
-        assertEquals(12.4, report.todayMileageKm!!, 1e-6)
-        assertEquals(2.1, report.todayEnergyKwh!!, 1e-6)
-    }
-
-    @Test
-    fun `逐日能耗缺失时今日能耗保持空，不拿行程凑数`() {
-        // 行程整条链路已删除（国内云端不返回 drivingRecordList），这里只验证
-        // “没有逐日能耗字段就没有今日能耗”，不会退化成用行程合计冒充。
-        val response = JSONObject(
-            """
-            {"code":0,"data":{
-              "detail":[{"day":"2026-11-17","accumulatedMileage":20.0}],
-              "drivingRecordList":[
-                {"routeStartTs":1794897000000,"routeEndTs":1794898800000,"totalMileage":8.0,"totalEnergy":1.2},
-                {"routeStartTs":1794900600000,"routeEndTs":1794902400000,"totalMileage":12.0,"totalEnergy":1.8}
-              ]
-            }}
-            """.trimIndent(),
-        )
-        val report = EnergyParser.parse(recentMileage = response, nowMs = nov17Noon)
-        assertEquals(20.0, report.todayMileageKm!!, 1e-6)
-        assertNull(report.todayEnergyKwh)
-    }
-
-    @Test
-    fun `没有今天的行就不编一个当天里程`() {
-        val report = EnergyParser.parse(
-            recentMileage = JSONObject(
-                """{"code":0,"data":{"detail":[{"day":"2026-11-15","accumulatedMileage":34.5}]}}""",
-            ),
-            nowMs = nov17Noon,
-        )
-        assertNull(report.todayMileageKm)
-        assertNull(report.todayEnergyKwh)
     }
 }

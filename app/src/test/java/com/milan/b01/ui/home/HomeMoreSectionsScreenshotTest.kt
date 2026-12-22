@@ -48,8 +48,6 @@ class HomeMoreSectionsScreenshotTest {
             totalMileageKm = 9_800.0,
             deliveryDays = 128,
             recentMileageKm = 46.0,
-            todayMileageKm = 12.0,
-            todayEnergyKwh = 1.7,
             mileageTrend = listOf(
                 EnergyPoint("2026-11-24", 6.0),
                 EnergyPoint("2026-11-25", 8.0),
@@ -59,15 +57,6 @@ class HomeMoreSectionsScreenshotTest {
                 EnergyPoint("2026-11-29", 6.0),
                 EnergyPoint("2026-11-30", 5.0),
             ),
-            weeklyTrend = listOf(
-                EnergyPoint("2026-10-19", 13.8),
-                EnergyPoint("2026-10-26", 13.1),
-                EnergyPoint("2026-11-02", 14.2),
-                EnergyPoint("2026-11-09", 12.9),
-                EnergyPoint("2026-11-16", 13.4),
-                EnergyPoint("2026-11-23", 13.2),
-            ),
-            rankLabel = "31%",
             capturedAtMs = nowMs - 600_000L,
         )
         val state = DataUiState(
@@ -106,7 +95,6 @@ class HomeMoreSectionsScreenshotTest {
         var forces = 0
         val report = EnergyReport(
             averageConsumption = 13.2,
-            todayMileageKm = 12.0,
             capturedAtMs = 1_763_000_000_000L,
         )
         compose.setContent {

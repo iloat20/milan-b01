@@ -30,7 +30,7 @@ class ControlQueue(
     suspend fun enqueue(
         command: ControlCommand,
         vehicleId: String,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
         preState: String? = null,
         sessionEpoch: Long? = null,
     ): Long {
@@ -61,7 +61,7 @@ class ControlQueue(
      */
     suspend fun markRunning(
         id: Long,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
         preState: String? = null,
     ): Boolean {
         if (id <= 0) return false
@@ -115,7 +115,7 @@ class ControlQueue(
      * 墙钟回拨后 `nowMs < createdAt`：这行在“未来”入队，按正常 TTL 永远不会过期，
      * 却也不该再被 claim，因此立即视为过期，交给 [expirePending] 收口。
      */
-    fun isExpired(row: PendingControlCommand, nowMs: Long = System.currentTimeMillis()): Boolean = row.status == ControlQueueStatus.PENDING &&
+    fun isExpired(row: PendingControlCommand, nowMs: Long = MonotonicWallClock.system.nowMs()): Boolean = row.status == ControlQueueStatus.PENDING &&
         (nowMs < row.createdAt || row.expiresAtMs <= nowMs)
 
     /**
@@ -124,7 +124,7 @@ class ControlQueue(
      * 使用条件 UPDATE，而不是无条件 `markFinished`：如果 Worker 刚好在同一时刻 claim 成
      * RUNNING，这里必须放弃，不能把一条可能已下发的指令改成“过期未下发”。
      */
-    suspend fun expireIfPending(id: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+    suspend fun expireIfPending(id: Long, nowMs: Long = MonotonicWallClock.system.nowMs()): Boolean {
         if (id <= 0) return false
         if (!transitionAllowed(id, ControlQueueStatus.EXPIRED, "expireIfPending")) return false
         val changed = dao.expireIfPending(id, nowMs) > 0
@@ -138,7 +138,7 @@ class ControlQueue(
      * 调用方清镜像时必须带其中最后一条 id：收口与清镜像之间用户可能又排了新指令，
      * 不带 id 的 finish 会把新相位一起擦掉。
      */
-    suspend fun expirePending(vin: String, nowMs: Long = System.currentTimeMillis()): List<Long> {
+    suspend fun expirePending(vin: String, nowMs: Long = MonotonicWallClock.system.nowMs()): List<Long> {
         val rows = dao.expiredPending(vin, nowMs)
         val expired = mutableListOf<Long>()
         for (row in rows) {
@@ -154,7 +154,7 @@ class ControlQueue(
      * [beforeMs] 是进程启动时刻；只恢复在那之前已经开始的行，避免把本进程刚拉起、
      * 正在正常执行的 Worker 误标成 UNCERTAIN。
      */
-    suspend fun recoverRunningOnProcessStart(beforeMs: Long = System.currentTimeMillis()): Int = dao.recoverRunningOnProcessStart(beforeMs)
+    suspend fun recoverRunningOnProcessStart(beforeMs: Long = MonotonicWallClock.system.nowMs()): Int = dao.recoverRunningOnProcessStart(beforeMs)
 
     /** 与 [recoverRunningOnProcessStart] 同一筛选：启动恢复前先取回这些行，用于同步展示镜像。 */
     suspend fun runningStartedBefore(beforeMs: Long): List<PendingControlCommand> = dao.runningStartedBefore(beforeMs)
@@ -239,7 +239,7 @@ class ControlQueue(
     suspend fun markRetry(
         id: Long,
         maxRetry: Int = MAX_RETRY,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): Boolean {
         if (id <= 0) return true
         val updated = dao.markRetry(id, maxRetry, nowMs)
@@ -266,7 +266,7 @@ class ControlQueue(
         vin: String,
         expectedEpoch: Long,
         maxRetry: Int = MAX_RETRY,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): List<Long> {
         val rows = dao.exhaustedPending(vin, maxRetry, nowMs)
         val failed = mutableListOf<Long>()
@@ -285,12 +285,12 @@ class ControlQueue(
         vin: String,
         maxRetry: Int = MAX_RETRY,
         limit: Int = 1,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): List<PendingControlCommand> = dao.pendingForReplay(vin, maxRetry, limit, nowMs)
 
     suspend fun activeCount(
         vin: String,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): Int = dao.activeCount(vin, nowMs, unresolvedCutoff(nowMs))
 
     /** 后入队的 Worker 是否必须给更早的活动行让路；已过期的 PENDING 不算活动行。 */
@@ -298,7 +298,7 @@ class ControlQueue(
         vin: String,
         id: Long,
         createdAt: Long,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): Int = dao.earlierActiveCount(vin, id, createdAt, nowMs, unresolvedCutoff(nowMs))
 
     /**
@@ -307,7 +307,7 @@ class ControlQueue(
      */
     suspend fun inFlightCount(
         vin: String,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): Int = dao.inFlightCount(vin, nowMs, unresolvedCutoff(nowMs))
 
     /**
@@ -319,7 +319,7 @@ class ControlQueue(
      */
     suspend fun activeRow(
         vin: String,
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
     ): PendingControlCommand? = dao.activeRow(vin, nowMs, unresolvedCutoff(nowMs))
 
     private fun unresolvedCutoff(nowMs: Long): Long = nowMs - UNRESOLVED_ACTIVE_WINDOW_MS
@@ -327,7 +327,7 @@ class ControlQueue(
     suspend fun all(): List<PendingControlCommand> = dao.all()
 
     /** 终态行只留 [FINISHED_TTL_MS]，超期清掉，避免表随时间无限增长。 */
-    suspend fun prune(nowMs: Long = System.currentTimeMillis()) {
+    suspend fun prune(nowMs: Long = MonotonicWallClock.system.nowMs()) {
         dao.deleteFinishedBefore(nowMs - FINISHED_TTL_MS)
     }
 
@@ -336,7 +336,7 @@ class ControlQueue(
      * 首次调用与距上次超过 [PRUNE_INTERVAL_MS] 才真正清；终态 TTL 是 7 天，一天一次足够。
      */
     suspend fun pruneIfDue(
-        nowMs: Long = System.currentTimeMillis(),
+        nowMs: Long = MonotonicWallClock.system.nowMs(),
         minIntervalMs: Long = PRUNE_INTERVAL_MS,
     ) {
         val last = lastPruneAtMs

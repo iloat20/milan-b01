@@ -277,16 +277,15 @@ class ArchitectureRulesTest {
      * 命中禁用法则的行：import/package 行按 contains 匹配；其余代码行剥掉注释与字符串后，
      * 再按全限定名前缀匹配内联引用。
      */
-    private fun findForbiddenLines(file: File, forbidden: List<String>): List<String> =
-        SourceCodeScanner.strip(file.readLines())
-            .filter { line ->
-                if (SourceCodeScanner.isDeclaration(line.raw)) {
-                    forbidden.any { line.raw.contains(it) }
-                } else {
-                    SourceCodeScanner.matchedPrefix(line.code, forbidden) != null
-                }
+    private fun findForbiddenLines(file: File, forbidden: List<String>): List<String> = SourceCodeScanner.strip(file.readLines())
+        .filter { line ->
+            if (SourceCodeScanner.isDeclaration(line.raw)) {
+                forbidden.any { line.raw.contains(it) }
+            } else {
+                SourceCodeScanner.matchedPrefix(line.code, forbidden) != null
             }
-            .map { line -> "${rel(file)}:${line.number}: ${line.raw.trim()}" }
+        }
+        .map { line -> "${rel(file)}:${line.number}: ${line.raw.trim()}" }
 
     @Test
     fun `scanner excludes comments strings declarations but catches inline fqn`() {

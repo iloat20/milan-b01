@@ -207,6 +207,16 @@ class ControlQueueTest {
     }
 
     @Test
+    fun `just queued pending is still active one second later`() = runBlocking {
+        val id = queue.enqueue(LOCK, VIN, nowMs = 1_000L)
+        val row = queue.find(id)!!
+
+        // 单调校准时钟只往前走 1s；刚入队 1s 的 PENDING 不能被误判过期。
+        assertFalse(queue.isExpired(row, nowMs = 1_001L))
+        assertTrue(queue.pendingForReplay(VIN, nowMs = 1_001L).isNotEmpty())
+    }
+
+    @Test
     fun `process start recovery leaves a worker started after the cutoff alone`() = runBlocking {
         // Application.onCreate 的恢复是异步的；同一进程随后拉起的 Worker 可能已经
         // 把行标成 RUNNING。恢复只能用进程启动前的 startedAtMs，不能误伤正在执行的这条。

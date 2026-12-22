@@ -41,10 +41,7 @@ class EnergyDataQualityTest {
 
     @Test
     fun `remote without core fields is partial`() {
-        val report = EnergyReport(
-            weeklyTrend = listOf(EnergyPoint("2026-11-09", 12.4, "2026-11-15")),
-            rankLabel = "超过 62% 车主",
-        )
+        val report = EnergyReport()
         assertEquals(EnergyDataQuality.REMOTE_PARTIAL, energyDataQuality(report, snapshot(123.4)))
         assertFalse(EnergyDataQuality.REMOTE_PARTIAL.isLocalOnly)
     }

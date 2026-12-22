@@ -89,6 +89,5 @@ internal object SourceCodeScanner {
     }
 
     /** 在纯代码片段里返回第一个命中的禁用全限定名前缀；未命中返回 null。 */
-    fun matchedPrefix(code: String, forbidden: List<String>): String? =
-        forbidden.firstOrNull { code.contains(it) }
+    fun matchedPrefix(code: String, forbidden: List<String>): String? = forbidden.firstOrNull { code.contains(it) }
 }

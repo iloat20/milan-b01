@@ -121,6 +121,8 @@ class ExecuteControlCommandUseCase(
     private val sendQueue: SerialQueue = SerialQueue("control-send"),
     /** 按 VIN 缓存的能力/权限；系统入口不能等车辆列表网络往返。 */
     private val capabilities: VehicleCapabilityStore? = null,
+    /** 事件账本入窗/claim 时刻时钟；domain 不引 android，默认走墙钟，测试可注入假时钟。 */
+    private val nowMs: () -> Long = System::currentTimeMillis,
 ) {
 
     /** 镜像 + 队列的单飞判定；两个入口共用，避免同一组规则各写一份后走偏。 */
@@ -276,7 +278,7 @@ class ExecuteControlCommandUseCase(
                     )
                     ControlTimelineBus.mark(pendingId, command.label, ControlStage.SUBMIT)
                     // 事件账本按“真正开始下发”的墙钟入窗；否则今天才结案的旧指令会被算成最近一次。
-                    issuedAtMs = System.currentTimeMillis()
+                    issuedAtMs = nowMs()
                     if (!queue.markRunning(pendingId)) {
                         earlyOutcome = ControlOutcome.Ignored("这条指令已经被另一个入口接管")
                         return@run
@@ -356,7 +358,7 @@ class ExecuteControlCommandUseCase(
         (ControlCatalog.decide(vehicle, null, command) as? ControlAvailability.Blocked)?.let {
             return abandon(pendingId, row.vehicleId, it.message)
         }
-        val issuedAtMs = System.currentTimeMillis()
+        val issuedAtMs = nowMs()
         if (!queue.markRunning(pendingId, issuedAtMs, row.preState)) {
             return ControlOutcome.Ignored("已被另一入口接管")
         }

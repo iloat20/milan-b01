@@ -31,7 +31,7 @@ class ControlRequestTest {
         server.start()
         try {
             val api = apiPointingAt(server)
-            val msgId = api.sendControl(
+            val msgId = api.vehicle.sendControl(
                 old = OLD,
                 gateway = GATEWAY,
                 deviceId = "device-1",
@@ -66,7 +66,7 @@ class ControlRequestTest {
         try {
             val api = apiPointingAt(server)
             val error = runCatching {
-                api.sendControl(
+                api.vehicle.sendControl(
                     old = OLD,
                     gateway = GATEWAY,
                     deviceId = "device-1",
@@ -103,7 +103,7 @@ class ControlRequestTest {
         try {
             val api = apiPointingAt(server)
             val error = runCatching {
-                api.sendControl(
+                api.vehicle.sendControl(
                     old = OLD,
                     gateway = GATEWAY,
                     deviceId = "device-1",

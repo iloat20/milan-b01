@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.milan.b01.data.ChargeSession
 import com.milan.b01.data.EnergyDataQuality
-import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
 import com.milan.b01.data.HistorySnapshot
 import com.milan.b01.domain.EnergyReportResult
@@ -80,7 +79,6 @@ class DataViewModelIntentTest {
         averageConsumption = 12.0,
         cumulativeEnergyKwh = cumulative,
         totalMileageKm = 300.0,
-        weeklyTrend = listOf(EnergyPoint("2026-11-09", 12.5, "2026-11-15")),
     )
 
     private fun result(cumulative: Double = 300.0) = EnergyReportResult(

@@ -28,6 +28,7 @@ import com.milan.b01.protocol.ControlCommands
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
+import com.milan.b01.testutil.RecordingBackgroundTasks
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -103,14 +104,7 @@ class ExecuteControlCommandUseCaseTest {
         queue = queue,
         admissionQueue = admissionQueue,
         sendQueue = sendQueue,
-        backgroundTasks = object : BackgroundTasks {
-            override fun enqueueControl(pendingId: Long, label: String) = Unit
-            override fun cancelAllControl() = Unit
-            override fun cancelStatusRefresh() = Unit
-            override fun refreshStatusNow() = Unit
-            override fun refreshStatusSoon(delayMs: Long) = Unit
-            override fun applyStatusSchedule() = Unit
-        },
+        backgroundTasks = RecordingBackgroundTasks(),
         sender = ControlSender { _, _, _, _ ->
             senderCalls++
             senderStarted?.complete(Unit)

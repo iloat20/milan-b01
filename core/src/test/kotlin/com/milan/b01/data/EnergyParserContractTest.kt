@@ -10,7 +10,7 @@ import org.junit.Test
  * 解析契约测试：锁住「每段数据只来自它自己的接口」。
  *
  * fixture 按 leapauto 的接口契约构造：里程明细是 `day + accumulatedMileage`，
- * 周趋势是 `weeklyEC[weekStart/weekEnd/hundredKmEC]`。
+ * 周接口是 `rankResult.hundredKmEC`。
  * 换成抓包原文时断言不用改——只要字段路径还是这两个接口的写法。
  */
 class EnergyParserContractTest {
@@ -25,7 +25,6 @@ class EnergyParserContractTest {
         val report = EnergyParser.parse(recentMileage = mileage)
 
         assertEquals(7, report.mileageTrend.size)
-        assertTrue(report.weeklyTrend.isEmpty())
         assertNull(report.averageConsumption)
     }
 
@@ -49,8 +48,6 @@ class EnergyParserContractTest {
 
         val report = EnergyParser.parse(weekly = weekly)
 
-        assertEquals(2, report.weeklyTrend.size)
-        assertEquals("2026-11-09", report.weeklyTrend.last().label)
         assertEquals(12.4, report.averageConsumption!!, 1e-6)
     }
 
@@ -64,6 +61,5 @@ class EnergyParserContractTest {
 
         assertTrue(report.isEmpty)
         assertNull(report.averageConsumption)
-        assertTrue(report.weeklyTrend.isEmpty())
     }
 }

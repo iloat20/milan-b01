@@ -15,11 +15,8 @@ import com.milan.b01.util.ignoreFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/**
- * 控车磁贴共用脚手架：三闸口拦截与入队兜底。
- *
- * 各磁贴保留自己的 render/transient 展示与分支判断；这里只抽两份磁贴逐行一致的部分。
- */
+// 控车磁贴共用脚手架：三闸口拦截与入队兜底。
+// 各磁贴保留自己的 render/transient 展示与分支判断；这里只抽两份磁贴逐行一致的部分。
 
 /**
  * 三闸口拦截：在途待裁决 / 已发出待确认 / 未展示队列任一命中即拦截，

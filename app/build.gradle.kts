@@ -192,11 +192,11 @@ detekt {
 tasks.configureEach {
     if (this is dev.detekt.gradle.Detekt && name == "detektDebug") {
         dependsOn("kspDebugKotlin")
-        // BuildConfig 由 AGP javac 任务生成；detekt 分析 classpath（libraries，
-        // 映射为 --classpath）默认不含本模块 javac 产物，导致 BuildConfig 解析失败。
-        // 显式补入编译产物目录，只影响 detekt。
-        dependsOn("compileDebugJavaWithJavac")
-        libraries.from(layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes"))
+        // E-01 观察：把 javac 产物（BuildConfig.class）补进 detekt 的 libraries 能消掉 13 个
+        // “BuildConfig 无法解析”的编译器错误，但会让 detekt 2.0.0-alpha.7 的类型解析真正生效，
+        // 其 UnreachableCode 规则随即把 `if (cond) return` / `?: throw` 之后的正常代码误报为
+        // 不可达（实测 23 处误报 + 1 处误报 UnusedVariable，横跨 7 个既有文件），warningsAsErrors
+        // 会直接打断门禁。故本轮回退，等 detekt 稳定版或规则修复后再接。
     }
 }
 

@@ -8,6 +8,7 @@ import com.milan.b01.control.ControlStage
 import com.milan.b01.data.ControlQueue
 import com.milan.b01.data.ControlQueueStatus
 import com.milan.b01.data.ControlTimelineBus
+import com.milan.b01.data.MonotonicWallClock
 import com.milan.b01.data.StatusMapper
 import com.milan.b01.data.StoredSession
 import com.milan.b01.data.Vehicle
@@ -183,7 +184,7 @@ class ControlWorker(
         // 新鲜 RUNNING 仍直接退出，交给正在执行的那一条。
         if (row.status == ControlQueueStatus.RUNNING) {
             val startedAt = row.startedAtMs ?: row.createdAt
-            if (System.currentTimeMillis() - startedAt >= STALE_RUNNING_MS) {
+            if (MonotonicWallClock.system.nowMs() - startedAt >= STALE_RUNNING_MS) {
                 // 起跑时验证过一次；这里再读一次，避免刚好重登后把旧事件写进新会话。
                 if (!queuedSessionStillCurrent(queuedEpoch, row.vehicleId)) {
                     queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
@@ -251,7 +252,7 @@ class ControlWorker(
             if (live.selectedVin != row.vehicleId) {
                 return@run fail(pendingId, "车辆已切换，这条指令未下发", row.vehicleId)
             }
-            val startedAtMs = System.currentTimeMillis()
+            val startedAtMs = MonotonicWallClock.system.nowMs()
             issuedAtMs = startedAtMs
             // 等锁期间可能已经过了 TTL；必须在 claim 前再看一版最新行。
             val latestRow = queue.find(pendingId) ?: return@run Result.success()
@@ -288,7 +289,7 @@ class ControlWorker(
                 // claim 失败可能是被另一个 Worker 抢走，也可能是刚好过期。
                 // 只有后者可以转 EXPIRED；RUNNING 不能在这里被改成“未下发”。
                 val afterClaim = queue.find(pendingId)
-                if (afterClaim != null && queue.isExpired(afterClaim, System.currentTimeMillis())) {
+                if (afterClaim != null && queue.isExpired(afterClaim, MonotonicWallClock.system.nowMs())) {
                     finishExpired(pendingId, row.vehicleId)
                 }
                 return@run Result.success()

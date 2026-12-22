@@ -54,7 +54,7 @@ class VehicleRepository(
     /** 车辆列表，返回首台（多车按接口顺序）。 */
     suspend fun listVehicles(): List<Vehicle> {
         val body = attempt(refreshIfNeeded(credentials())) { c ->
-            api.listVehicles(c.old, c.gateway, c.stored.deviceId)
+            api.session.listVehicles(c.old, c.gateway, c.stored.deviceId)
         }
         return VehicleParser.parse(body)
     }
@@ -67,7 +67,7 @@ class VehicleRepository(
         val creds = refreshIfNeeded(credentials())
         val region = region(creds, vin, carType)
         val signals = attempt(creds) { c ->
-            api.querySignals(c.old, c.gateway, c.stored.deviceId, vin, carType, region)
+            api.vehicle.querySignals(c.old, c.gateway, c.stored.deviceId, vin, carType, region)
         }
         // capturedAt 必须是服务端快照时间；服务端没给时才退回接收时刻，并显式标记为不可裁决。
         // 以前这里永远用 System.currentTimeMillis()，请求完成在指令之后就把旧缓存当成新遥测。
@@ -126,7 +126,7 @@ class VehicleRepository(
                     val mainTask = async {
                         val recent = runCatchingCancellable {
                             attempt(creds) { c ->
-                                api.recentMileageEnergy(
+                                api.energy.recentMileageEnergy(
                                     old = c.old,
                                     gateway = c.gateway,
                                     deviceId = c.stored.deviceId,
@@ -142,7 +142,7 @@ class VehicleRepository(
                             detail = {
                                 runCatchingCancellable {
                                     attempt(creds) { c ->
-                                        api.energyDetail(
+                                        api.energy.energyDetail(
                                             old = c.old,
                                             gateway = c.gateway,
                                             deviceId = c.stored.deviceId,
@@ -161,7 +161,7 @@ class VehicleRepository(
                     val weeklyTask = async {
                         runCatchingCancellable {
                             attempt(creds) { c ->
-                                api.weeklyRank(c.old, c.gateway, c.stored.deviceId, vin, carType)
+                                api.energy.weeklyRank(c.old, c.gateway, c.stored.deviceId, vin, carType)
                             }
                         }.getOrNull()
                     }
@@ -244,7 +244,7 @@ class VehicleRepository(
         val msgId = attempt(creds, retryOnSoftAuthFailure = false) { c ->
             // 标记必须紧贴 api.sendControl：前面的凭证/region 失败都还没有产生网络下发。
             onSendStarted()
-            api.sendControl(
+            api.vehicle.sendControl(
                 old = c.old,
                 gateway = c.gateway,
                 deviceId = c.stored.deviceId,
@@ -281,7 +281,7 @@ class VehicleRepository(
                 delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
                 proof?.takeIf { it.isCompleted }?.await()?.let { return@coroutineScope it }
                 val outcome = runCatchingCancellable {
-                    api.queryControlResult(
+                    api.vehicle.queryControlResult(
                         old = pollCreds.old,
                         gateway = pollCreds.gateway,
                         deviceId = pollCreds.stored.deviceId,
@@ -322,7 +322,7 @@ class VehicleRepository(
         return regionMutex.withLock {
             cachedRegions[vin]?.takeIf { it.isNotBlank() } ?: run {
                 val resolved = attempt(creds) { c ->
-                    api.getCarRoute(c.old, c.gateway, c.stored.deviceId, vin, carType)
+                    api.vehicle.getCarRoute(c.old, c.gateway, c.stored.deviceId, vin, carType)
                 }
                 cachedRegions[vin] = resolved.appRegion
                 session.updateAppRegion(vin, resolved.appRegion)
@@ -375,7 +375,7 @@ class VehicleRepository(
         ) {
             return@withLock creds.copy(stored = latest, gateway = latest.toGatewayAuth())
         }
-        val renewed = api.refreshGateway(creds.old, creds.gateway, creds.stored.deviceId)
+        val renewed = api.session.refreshGateway(creds.old, creds.gateway, creds.stored.deviceId)
         session.updateGateway(renewed, expectedEpoch = creds.stored.sessionEpoch) // 同账号重登也必须换 epoch
         creds.copy(gateway = renewed)
     }

@@ -15,6 +15,9 @@ import com.milan.b01.data.VehicleCapabilityStore
 import com.milan.b01.protocol.GatewayAuth
 import com.milan.b01.protocol.OldAuth
 import com.milan.b01.security.StringCipher
+import com.milan.b01.testutil.RecordingBackgroundTasks
+import com.milan.b01.testutil.RecordingSurfaceNotifier
+import com.milan.b01.testutil.RecordingVehicleAlertSink
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -39,24 +42,6 @@ class LogoutUseCaseTest {
     private object MemoryCipher : StringCipher {
         override fun encrypt(plain: String): String = "memory:$plain"
         override fun decrypt(stored: String): String = stored.removePrefix("memory:")
-    }
-
-    private class FakeBackgroundTasks : BackgroundTasks {
-        var cancelledControl = false
-        var cancelledRefresh = false
-
-        override fun enqueueControl(pendingId: Long, label: String) = Unit
-        override fun cancelAllControl() {
-            cancelledControl = true
-        }
-
-        override fun cancelStatusRefresh() {
-            cancelledRefresh = true
-        }
-
-        override fun refreshStatusNow() = Unit
-        override fun refreshStatusSoon(delayMs: Long) = Unit
-        override fun applyStatusSchedule() = Unit
     }
 
     @Before
@@ -89,9 +74,9 @@ class LogoutUseCaseTest {
             nowMs = 1L,
         )
 
-        val background = FakeBackgroundTasks()
-        var surfaceRefreshed = false
-        var alertsCleared = 0
+        val background = RecordingBackgroundTasks()
+        val surfaceNotifier = RecordingSurfaceNotifier()
+        val alertSink = RecordingVehicleAlertSink()
         val capabilities = VehicleCapabilityStore(context)
         capabilities.save(
             "account-A",
@@ -111,17 +96,8 @@ class LogoutUseCaseTest {
             queue = queue,
             statusCache = StatusCache(context),
             backgroundTasks = background,
-            surfaceNotifier = object : SurfaceNotifier {
-                override suspend fun refresh() {
-                    surfaceRefreshed = true
-                }
-            },
-            alerts = object : VehicleAlertSink {
-                override suspend fun onStatus(status: com.milan.b01.data.VehicleStatus) = Unit
-                override fun clear() {
-                    alertsCleared++
-                }
-            },
+            surfaceNotifier = surfaceNotifier,
+            alerts = alertSink,
             capabilities = capabilities,
         )
 
@@ -134,8 +110,8 @@ class LogoutUseCaseTest {
         assertTrue("车辆能力缓存不能留给下一账号", capabilities.load("account-A", "LPAB1234567890626").known.not())
         assertTrue(background.cancelledControl)
         assertTrue(background.cancelledRefresh)
-        assertTrue(surfaceRefreshed)
-        assertEquals("通知去重状态必须随账号清掉", 1, alertsCleared)
+        assertTrue(surfaceNotifier.refreshed)
+        assertEquals("通知去重状态必须随账号清掉", 1, alertSink.clearedCount)
     }
 
     private fun oldAuth() = OldAuth(

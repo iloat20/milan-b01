@@ -80,7 +80,7 @@ class DefaultAuthRepository(
 
     override suspend fun sendSms(phone: String): AuthResult<Unit> = withContext(Dispatchers.IO) {
         try {
-            api.sendSms(phone, sessions.deviceId())
+            api.session.sendSms(phone, sessions.deviceId())
             AuthResult.Success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -97,8 +97,8 @@ class DefaultAuthRepository(
         try {
             val deviceId = sessions.deviceId()
             val smDeviceId = security.deviceFingerprint()
-            val old = api.login(phone, smsCode, deviceId, smDeviceId, captcha)
-            val gateway = api.exchangeGateway(old, deviceId)
+            val old = api.session.login(phone, smsCode, deviceId, smDeviceId, captcha)
+            val gateway = api.session.exchangeGateway(old, deviceId)
             // 只有旧 token + 网关 token 都拿到才落盘；否则登录页仍应停在未登录态。
             sessions.save(phone, old, gateway)
             readVehicleCount()
@@ -124,7 +124,7 @@ class DefaultAuthRepository(
             null
         } ?: return LoginResult.SignedIn(null, "本地会话写入后读取失败")
         return try {
-            val json = api.listVehicles(stored.toOldAuth(), stored.toGatewayAuth(), stored.deviceId)
+            val json = api.session.listVehicles(stored.toOldAuth(), stored.toGatewayAuth(), stored.deviceId)
             val vehicles = VehicleParser.parse(json)
             capabilityStore?.save(stored.accountId, vehicles)
             val count = vehicles.size.takeIf { it > 0 }

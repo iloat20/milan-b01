@@ -4,9 +4,9 @@ import com.milan.b01.data.AuthRepository
 import com.milan.b01.data.AuthResult
 import com.milan.b01.data.LoginResult
 import com.milan.b01.data.StoredSession
-import com.milan.b01.domain.BackgroundTasks
 import com.milan.b01.protocol.GeetestChallenge
 import com.milan.b01.protocol.GeetestResult
+import com.milan.b01.testutil.RecordingBackgroundTasks
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -112,7 +112,7 @@ class LoginViewModelTest {
     @Test
     fun `登录成功写入车辆数并排后台刷新`() {
         val auth = FakeAuthRepository(loginResult = LoginResult.SignedIn(2, null))
-        val background = FakeBackgroundTasks()
+        val background = RecordingBackgroundTasks()
         val viewModel = viewModel(auth, background)
 
         enterCredentials(viewModel)
@@ -191,7 +191,7 @@ class LoginViewModelTest {
 
     private fun viewModel(
         auth: FakeAuthRepository = FakeAuthRepository(),
-        background: FakeBackgroundTasks = FakeBackgroundTasks(),
+        background: RecordingBackgroundTasks = RecordingBackgroundTasks(),
     ): LoginViewModel = LoginViewModel(auth, background)
 
     private class FakeAuthRepository(
@@ -214,24 +214,5 @@ class LoginViewModelTest {
             smsCode: String,
             captcha: GeetestResult?,
         ): LoginResult = loginResult
-    }
-
-    private class FakeBackgroundTasks : BackgroundTasks {
-        var scheduleApplied = false
-            private set
-
-        override fun enqueueControl(pendingId: Long, label: String) = Unit
-
-        override fun cancelAllControl() = Unit
-
-        override fun cancelStatusRefresh() = Unit
-
-        override fun refreshStatusNow() = Unit
-
-        override fun refreshStatusSoon(delayMs: Long) = Unit
-
-        override fun applyStatusSchedule() {
-            scheduleApplied = true
-        }
     }
 }

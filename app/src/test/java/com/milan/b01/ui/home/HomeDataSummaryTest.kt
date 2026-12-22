@@ -16,7 +16,6 @@ class HomeDataSummaryTest {
         averageConsumption = 13.2,
         recentMileageKm = 46.0,
         totalMileageKm = 9_800.0,
-        todayMileageKm = 12.0,
         mileageTrend = listOf(
             EnergyPoint("2025-11-07", 5.0),
             EnergyPoint("2025-11-08", 8.0),
@@ -35,7 +34,6 @@ class HomeDataSummaryTest {
         cumulativeEnergyKwh = 122.5,
         totalMileageKm = 980.0,
         recentMileageKm = 46.0,
-        todayMileageKm = 12.0,
         mileageTrend = report.mileageTrend,
         capturedAtMs = capturedAtMs,
     )
