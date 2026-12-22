@@ -6,10 +6,10 @@
 
 ## 下载
 
-- [MILAN-B01-0.4.72-release.apk](dist/MILAN-B01-0.4.72-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
-- 本版事实见 [0.4.72 发布清单](docs/releases/0.4.72.md)。
+- [MILAN-B01-0.4.73-release.apk](dist/MILAN-B01-0.4.73-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
+- 本版事实见 [0.4.73 发布清单](docs/releases/0.4.73.md)。
 
-0.4.72 是第一性原理审查后的依赖升级与热路径清理版：Gradle 9.9.4 / Kotlin 2.5.0 / KSP 2.3.16 / Compose BOM 2026.12.00 / core-ktx 1.20.0；删掉首页从未消费的“上周构成”请求与 rawFields 扫描链，修复旧会话迟到回执占住控车单飞闸门的问题。审查结论与实测见 [2026-12-22 第一性原理审查](docs/review/2026-12-22-第一性原理审查与升级.md)。控车链路的改动见 [0.4.71 发布清单](docs/releases/0.4.71.md)。
+0.4.73 是遗留项全量修复版：首页镜像读取全部移出主线程（F8）、一轮车况刷新读会话从 4~6 次收到 3 次（F4）、回执轮询只在鉴权失败时重读凭证（F9）、相位读改写按 VIN 上锁（M-04）、边界门禁能抓内联全限定名（M-07）、`EnergyReport`/`DrivingRecordRange` 零消费字段全删、收口后跳过重叠的 0s 全量回拉（F6）、待下发队列换复合索引并迁移 v11（F7）、TTL/陈旧判定改用单调校准墙钟（M-03）、`AuthApi` 门面收敛为端口出口（R-05）。逐项结果与回退记录见 [2026-12-22 遗留项全量修复](docs/review/2026-12-22-遗留项全量修复.md)；上一轮见 [2026-12-22 第一性原理审查](docs/review/2026-12-22-第一性原理审查与升级.md)。
 
 ## 现在是什么
 
