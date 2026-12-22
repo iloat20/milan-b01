@@ -78,8 +78,14 @@ class ControlRunService : Service() {
                     app.executeControl.runQueued(pendingId, command)
                     // 控车后立刻换一份车况：续航、SOC、以及桌面右上角"车况 HH:mm"不能停在上一条。
                     // 这一遍的预算是 [STATUS_REFRESH_TIMEOUT_MS]；超时只放弃这一遍，
-                    // 不把已经生效的指令改成失败。
-                    withTimeoutOrNull(STATUS_REFRESH_TIMEOUT_MS) { app.statusRefresh.execute() }
+                    // 不把已经生效的指令改成失败。收口前的回执/遥测轮询若刚拉过同一台车的
+                    // 新鲜车况（3s 内），跳过这一遍全量回拉，+2s/+6s 兜底节奏不变。
+                    val activeVin = app.session.snapshot()?.selectedVin.orEmpty()
+                    val immediateFresh = activeVin.isNotBlank() &&
+                        app.vehicles.hasFreshStatus(activeVin)
+                    if (!immediateFresh) {
+                        withTimeoutOrNull(STATUS_REFRESH_TIMEOUT_MS) { app.statusRefresh.execute() }
+                    }
                     // 收口已完成：通知从"正在执行「label」"切到中性的"正在同步车辆状态"，
                     // 不让执行中文案跟着后面两遍补拉挂到十几秒。
                     notifySyncing(notificationId)

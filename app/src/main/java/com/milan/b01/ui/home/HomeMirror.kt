@@ -28,8 +28,7 @@ interface HomeMirror {
 }
 
 /**
- * 首帧 seed 专用：`StatusMirror.peek()` 读 SharedPreferences，首次 `getSharedPreferences`
- * 可能触发磁盘加载。这个调用发生在 Main 上，必须挪到 IO；首页其他同步读保持原样，
- * 因为那些路径在已有帧里、且需要和当前状态同帧比较。
+ * `StatusMirror.peek()` 读 SharedPreferences，首次 `getSharedPreferences`
+ * 可能触发磁盘加载。首页所有 peek 调用都必须经此口挪到 IO，不在主线程读。
  */
 internal suspend fun HomeMirror.peekOnIo(): StatusSnapshot? = withContext(Dispatchers.IO) { peek() }

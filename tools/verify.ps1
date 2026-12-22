@@ -55,11 +55,22 @@ try {
         }
     }
 
-    $tasks = @('ktlintCheck', ':core:detektMain', ':app:detektDebug', ':core:test', ':app:testDebugUnitTest')
-    if (-not $SkipLint) { $tasks += ':app:lintDebug' }
+    # 13.9GB 机器上一次 gradle 调用串起静态检查与单测会触发 daemon metaspace OOM；
+    # 拆成两批顺序执行：第一批静态检查，第二批测试（+lint），每批后立即检查退出码。
+    $staticTasks = @('ktlintCheck', ':core:detektMain', ':app:detektDebug')
+    $testTasks = @(':core:test', ':app:testDebugUnitTest')
+    if (-not $SkipLint) { $testTasks += ':app:lintDebug' }
 
-    Write-Host ("verify: " + ($tasks -join ' ')) -ForegroundColor Cyan
-    & .\gradlew.bat @tasks --console=plain
+    Write-Host ("verify: " + ($staticTasks -join ' ')) -ForegroundColor Cyan
+    & .\gradlew.bat @staticTasks --console=plain
+    $code = $LASTEXITCODE
+    if ($code -ne 0) {
+        Write-Host "verify: FAILED ($code)" -ForegroundColor Red
+        exit $code
+    }
+
+    Write-Host ("verify: " + ($testTasks -join ' ')) -ForegroundColor Cyan
+    & .\gradlew.bat @testTasks --console=plain
     $code = $LASTEXITCODE
     if ($code -ne 0) {
         Write-Host "verify: FAILED ($code)" -ForegroundColor Red

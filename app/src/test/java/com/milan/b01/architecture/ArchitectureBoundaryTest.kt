@@ -63,12 +63,17 @@ class ArchitectureBoundaryTest {
         val offenders = dir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { file ->
-                file.readLines()
-                    .asSequence()
-                    .map(String::trim)
-                    .filter { it.startsWith("import ") }
-                    .filter { line -> forbiddenPrefixes.any { line.startsWith("import $it") } }
-                    .map { "${file.relativeTo(sourceRoot).path}: $it" }
+                SourceCodeScanner.strip(file.readLines())
+                    .filter { line ->
+                        if (SourceCodeScanner.isDeclaration(line.raw)) {
+                            // import/package 行：按原有"import 前缀"规则匹配。
+                            forbiddenPrefixes.any { line.raw.trimStart().startsWith("import $it") }
+                        } else {
+                            // 内联全限定名引用：剥掉注释/字符串后再匹配。
+                            SourceCodeScanner.matchedPrefix(line.code, forbiddenPrefixes) != null
+                        }
+                    }
+                    .map { line -> "${file.relativeTo(sourceRoot).path}: ${line.raw.trim()}" }
             }
             .toList()
         assertTrue("依赖方向越界：\n${offenders.joinToString("\n")}", offenders.isEmpty())

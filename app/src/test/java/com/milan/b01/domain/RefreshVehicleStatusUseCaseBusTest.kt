@@ -31,6 +31,7 @@ import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,6 +165,23 @@ class RefreshVehicleStatusUseCaseBusTest {
         assertSame(first, second)
     }
 
+    @Test
+    fun `one refresh round reads session snapshot at most three times`() = runBlocking {
+        givenLoggedInSession()
+        server.enqueue(
+            MockResponse()
+                .setHeader("Content-Type", "application/json")
+                .setBody("""{"result":0,"data":{"signalMap":{"1":"55"},"collectTime":1700000000}}"""),
+        )
+
+        var snapshotCalls = 0
+        val useCase = buildCountingUseCase { snapshotCalls++ }
+        val result = useCase.execute(vehicle = Vehicle(VIN, CAR_TYPE, NICKNAME))
+
+        assertEquals(VehicleStatusResult.Loaded::class.java, result::class.java)
+        assertTrue("一轮 execute 内快照读取应 ≤3 次（取数前 1 + 取数后 1 + 写快照前栅栏 1）；实际=$snapshotCalls", snapshotCalls <= 3)
+    }
+
     private suspend fun givenLoggedInSession() {
         session.save(PHONE, oldAuth(), gatewayAuth())
         session.selectVehicle(VIN, CAR_TYPE, NICKNAME)
@@ -194,6 +212,33 @@ class RefreshVehicleStatusUseCaseBusTest {
             surfaceNotifier = notifier,
             throttle = SurfacePushThrottle(0L),
             dedupe = dedupe,
+        )
+    }
+
+    /** 注入计数会话端口：统计一轮 execute 内 use case 自己的 snapshot 读取次数。 */
+    private fun buildCountingUseCase(onSnapshot: () -> Unit): RefreshVehicleStatusUseCase {
+        val client = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val original = chain.request()
+                chain.proceed(original.newBuilder().url(server.url(original.url.encodedPath)).build())
+            }
+            .build()
+        val api = AuthApi(transport = HttpTransport(client), appVersion = "4.6.1")
+        val vehicles = VehicleRepository(session, api)
+        val adjudicate = AdjudicateUncertainCommandsUseCase(StatusMirrorControlMirror(context), queue)
+        return RefreshVehicleStatusUseCase(
+            mirror = StatusMirrorControlMirror(context),
+            sessionSnapshot = { onSnapshot(); session.snapshot() },
+            sessionSelectVehicle = { vin, carType, nickname ->
+                session.selectVehicle(vin, carType, nickname)
+            },
+            vehicles = vehicles,
+            cache = StatusCache(context),
+            history = HistoryRepository(context),
+            adjudicate = adjudicate,
+            surfaceNotifier = notifier,
+            throttle = SurfacePushThrottle(0L),
+            dedupe = RefreshDedupe(RefreshVehicleStatusUseCase.DEDUPE_WINDOW_MS),
         )
     }
 

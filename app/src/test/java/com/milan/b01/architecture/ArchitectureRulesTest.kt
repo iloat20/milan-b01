@@ -1,5 +1,8 @@
 package com.milan.b01.architecture
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -23,10 +26,7 @@ class ArchitectureRulesTest {
     @Test
     fun `domain 不依赖 Android 平台`() {
         val offenders = ktFiles("domain").flatMap { file ->
-            file.readLines()
-                .map(String::trim)
-                .filter { it.startsWith("import android.") }
-                .map { "${rel(file)}: $it" }
+            findForbiddenLines(file, listOf("android."))
         }
         assertTrue(
             "domain 出现 Android 依赖，UseCase 将无法在纯 JVM 上测试：\n${offenders.joinToString("\n")}",
@@ -138,12 +138,7 @@ class ArchitectureRulesTest {
     @Test
     fun `ui 不依赖后台调度实现`() {
         val forbidden = listOf("com.milan.b01.work.", "androidx.work.")
-        val offenders = ktFiles("ui").flatMap { file ->
-            file.readLines().withIndex()
-                .filter { (_, line) -> line.trimStart().startsWith("import ") }
-                .filter { (_, line) -> forbidden.any(line::contains) }
-                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
-        }
+        val offenders = ktFiles("ui").flatMap { file -> findForbiddenLines(file, forbidden) }
         assertTrue(
             "ui 直接依赖了 Worker/WorkManager；页面只发事件，调度归 app/work：\n${offenders.joinToString("\n")}",
             offenders.isEmpty(),
@@ -161,12 +156,7 @@ class ArchitectureRulesTest {
             "androidx.glance.",
             "androidx.navigation.",
         )
-        val offenders = ktFiles("domain").flatMap { file ->
-            file.readLines().withIndex()
-                .filter { (_, line) -> line.trimStart().startsWith("import ") }
-                .filter { (_, line) -> forbidden.any(line::contains) }
-                .map { (index, line) -> "${rel(file)}:${index + 1}: ${line.trim()}" }
-        }
+        val offenders = ktFiles("domain").flatMap { file -> findForbiddenLines(file, forbidden) }
         assertTrue(
             "domain 依赖了 UI/调度框架，UseCase 将无法在纯 JVM 上验证：\n${offenders.joinToString("\n")}",
             offenders.isEmpty(),
@@ -254,10 +244,16 @@ class ArchitectureRulesTest {
         val offenders = dir.walkTopDown()
             .filter { it.isFile && it.extension == "kt" }
             .flatMap { file ->
-                file.readLines().withIndex()
-                    .filter { (_, line) -> line.trimStart().startsWith("import android") }
-                    .map { (index, line) ->
-                        "${file.relativeTo(dir).path.replace('\\', '/')}:${index + 1}: ${line.trim()}"
+                SourceCodeScanner.strip(file.readLines())
+                    .filter { line ->
+                        if (SourceCodeScanner.isDeclaration(line.raw)) {
+                            line.raw.contains("android")
+                        } else {
+                            SourceCodeScanner.matchedPrefix(line.code, listOf("android.")) != null
+                        }
+                    }
+                    .map { line ->
+                        "${file.relativeTo(dir).path.replace('\\', '/')}:${line.number}: ${line.raw.trim()}"
                     }
             }
             .toList()
@@ -276,4 +272,48 @@ class ArchitectureRulesTest {
     private fun allKtFiles(): List<File> = sourceRoot.walkTopDown().filter { it.isFile && it.extension == "kt" }.toList()
 
     private fun rel(file: File): String = file.relativeTo(sourceRoot).path.replace('\\', '/')
+
+    /**
+     * 命中禁用法则的行：import/package 行按 contains 匹配；其余代码行剥掉注释与字符串后，
+     * 再按全限定名前缀匹配内联引用。
+     */
+    private fun findForbiddenLines(file: File, forbidden: List<String>): List<String> =
+        SourceCodeScanner.strip(file.readLines())
+            .filter { line ->
+                if (SourceCodeScanner.isDeclaration(line.raw)) {
+                    forbidden.any { line.raw.contains(it) }
+                } else {
+                    SourceCodeScanner.matchedPrefix(line.code, forbidden) != null
+                }
+            }
+            .map { line -> "${rel(file)}:${line.number}: ${line.raw.trim()}" }
+
+    @Test
+    fun `scanner excludes comments strings declarations but catches inline fqn`() {
+        val forbidden = listOf("com.milan.b01.widget.")
+        val src = listOf(
+            "// com.milan.b01.widget.Foo",
+            "/** 由 [com.milan.b01.widget.Foo] 注入 */",
+            "/*",
+            " * com.milan.b01.widget.Bar",
+            " */",
+            "val x = \"com.milan.b01.widget.Foo\"",
+            "val y = \"\"\"com.milan.b01.widget.Baz\"\"\"",
+            "package com.milan.b01.widget",
+            "val z = com.milan.b01.widget.Foo()",
+        )
+        val stripped = SourceCodeScanner.strip(src)
+        assertEquals(src.size, stripped.size)
+        for (i in 0..6) {
+            assertNull("应剥掉注释/字符串：${src[i]}", SourceCodeScanner.matchedPrefix(stripped[i].code, forbidden))
+        }
+        assertTrue(SourceCodeScanner.isDeclaration(stripped[7].raw))
+        assertNotNull(SourceCodeScanner.matchedPrefix(stripped[8].code, forbidden))
+        // 跨行原始字符串里的"伪代码"同样不报。
+        val raw = SourceCodeScanner.strip(listOf("val s = \"\"\"", "com.milan.b01.widget.Qux", "\"\"\""))
+        assertNull(SourceCodeScanner.matchedPrefix(raw[1].code, forbidden))
+        // 单行便捷版与原语义一致。
+        assertNull(SourceCodeScanner.matchedPrefix(SourceCodeScanner.codeOf("// com.milan.b01.widget.Foo"), forbidden))
+        assertNotNull(SourceCodeScanner.matchedPrefix(SourceCodeScanner.codeOf("val x = com.milan.b01.widget.Foo()"), forbidden))
+    }
 }

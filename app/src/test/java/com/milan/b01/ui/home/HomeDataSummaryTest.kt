@@ -29,6 +29,17 @@ class HomeDataSummaryTest {
         capturedAtMs = capturedAtMs,
     )
 
+    /** 车端没给综合能耗、只能按累计能耗÷总里程推算的报表。 */
+    private val derivedReport = EnergyReport(
+        averageConsumption = null,
+        cumulativeEnergyKwh = 122.5,
+        totalMileageKm = 980.0,
+        recentMileageKm = 46.0,
+        todayMileageKm = 12.0,
+        mileageTrend = report.mileageTrend,
+        capturedAtMs = capturedAtMs,
+    )
+
     private fun state(
         reportStale: Boolean = false,
         error: String? = null,
@@ -71,5 +82,18 @@ class HomeDataSummaryTest {
     @Test
     fun `还没有数据时提示点开刷新`() {
         assertEquals("点开刷新", dataSubtitle(DataUiState()))
+    }
+
+    @Test
+    fun `推算能耗在副标题里写明累计能耗÷总里程口径`() {
+        val derivedState = DataUiState(
+            report = derivedReport,
+            nowMs = nowMs,
+            loadedAtMs = capturedAtMs,
+        )
+        assertEquals(
+            "12.5 kWh/100km（累计能耗÷总里程） · 近 7 天里程 46 km · 累计 980 km",
+            dataSubtitle(derivedState),
+        )
     }
 }

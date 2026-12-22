@@ -71,11 +71,12 @@ object ControlPreStateSource {
  * 裁决窗口必须从后者算：入队后可能被 Doze 压了半小时才执行，用 createdAt 起算会让一条刚被取消
  * 的指令立刻"超时判失败"。
  *
- * `(status, createdAt)` 索引服务于唯一的读路径——"取所有 PENDING 按时间升序"。
+ * `(vehicleId, status, createdAt)` 复合索引服务于全部读路径：按车架号过滤后再按状态/时间
+ * 取活动行；单列 `(status, createdAt)` 索引服务不了按车隔离的查询，已由 10→11 迁移替换。
  */
 @Entity(
     tableName = "pending_control",
-    indices = [Index(value = ["status", "createdAt"])],
+    indices = [Index(value = ["vehicleId", "status", "createdAt"])],
 )
 data class PendingControlCommand(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

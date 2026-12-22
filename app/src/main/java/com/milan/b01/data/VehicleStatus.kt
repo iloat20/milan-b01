@@ -1,5 +1,6 @@
 package com.milan.b01.data
 
+import androidx.compose.runtime.Immutable
 import com.milan.b01.protocol.CommandKey
 import kotlin.LazyThreadSafetyMode
 import kotlin.math.abs
@@ -51,7 +52,13 @@ enum class CapturedAtSource {
     RECEIVE_TIME_FALLBACK,
 }
 
-/** 一次车况快照。字段缺失保持 null，界面按缺失渲染。 */
+/**
+ * 一次车况快照。字段缺失保持 null，界面按缺失渲染。
+ *
+ * [signals] / [tyrePressures] 构造后不再被写（生产链路见 `SignalTable.decode`、
+ * `StatusSnapshotStore`），整份快照对 Compose 稳定：父重组时子卡片可以 skip。
+ */
+@Immutable
 data class VehicleStatus(
     val vin: String,
     val capturedAtMs: Long,

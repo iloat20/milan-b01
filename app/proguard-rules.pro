@@ -18,9 +18,12 @@
     <init>();
 }
 
-# release 不留 debug/verbose：logcat 对同机应用可读，车况与指令细节不该跟着出门。
+# release 不留 debug/verbose/warn/error：logcat 对同机应用可读，车况与指令细节不该跟着出门。
+# 这些调用都是 fire-and-forget（没有把返回值用于判断），整段移除不改变业务行为；debug 包不跑 ProGuard，行为不变。
 -assumenosideeffects class android.util.Log {
     public static *** d(...);
     public static *** v(...);
+    public static *** e(...);
+    public static *** w(...);
     public static *** isLoggable(...);
 }

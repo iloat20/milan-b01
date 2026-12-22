@@ -142,7 +142,11 @@ internal fun dataSubtitle(state: DataUiState): String {
         else -> ""
     }
     val parts = buildList {
-        report.derivedAverageConsumption?.let { add("${formatNumber(it, 1)} kWh/100km") }
+        report.derivedAverageConsumption?.let { consumption ->
+            // 车端没给综合能耗、按"累计能耗÷总里程"推算时写明口径；车端字段存在时不加后缀。
+            val note = if (report.averageConsumption == null) "（累计能耗÷总里程）" else ""
+            add("${formatNumber(consumption, 1)} kWh/100km$note")
+        }
         report.recentMileageKm?.let {
             add("${mileageWindowTitle(report, state.nowMs)} ${formatKm(it)}")
         }

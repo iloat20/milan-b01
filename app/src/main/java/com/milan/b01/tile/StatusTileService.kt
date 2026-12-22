@@ -2,7 +2,6 @@ package com.milan.b01.tile
 
 import android.annotation.SuppressLint
 import android.app.PendingIntent
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
@@ -14,7 +13,6 @@ import com.milan.b01.app.MainActivity
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.ui.control.ControlFeedbackCopy
 import com.milan.b01.ui.control.controlFeedback
-import com.milan.b01.util.ignoreFailure
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -88,10 +86,6 @@ class StatusTileService : TileService() {
 
     companion object {
         /** 让系统重新回调 onStartListening，从而重画磁贴。 */
-        fun refresh(context: Context) {
-            ignoreFailure {
-                requestListeningState(context, ComponentName(context, StatusTileService::class.java))
-            }
-        }
+        fun refresh(context: Context) = requestTileListeningState(context, StatusTileService::class.java)
     }
 }

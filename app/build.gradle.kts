@@ -192,6 +192,11 @@ detekt {
 tasks.configureEach {
     if (this is dev.detekt.gradle.Detekt && name == "detektDebug") {
         dependsOn("kspDebugKotlin")
+        // BuildConfig 由 AGP javac 任务生成；detekt 分析 classpath（libraries，
+        // 映射为 --classpath）默认不含本模块 javac 产物，导致 BuildConfig 解析失败。
+        // 显式补入编译产物目录，只影响 detekt。
+        dependsOn("compileDebugJavaWithJavac")
+        libraries.from(layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes"))
     }
 }
 

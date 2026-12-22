@@ -3,10 +3,13 @@ package com.milan.b01.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.CountDownLatch
 
 /** 控车相位互斥：桌面同一时刻只能显示一种相位，不能让"执行中"盖住"已排队"。 */
 @RunWith(RobolectricTestRunner::class)
@@ -73,6 +76,36 @@ class ControlPhaseStoreTest {
         assertEquals("上锁", snapshot?.queuedLabel)
         assertNull(snapshot?.pendingLabel)
         assertEquals(20L, snapshot?.activeControlId)
+    }
+
+    @Test
+    fun `concurrent events for one vin keep the phase in a legal state`() {
+        StatusMirror.write(context, StatusSnapshot(vin = VIN, locked = true, updatedAtMs = 1_000L))
+        val batches = listOf(
+            (1..20).map { id ->
+                { ControlPhaseStore.queue(context, "上锁", VIN, ttlMs = 2 * 60_000, pendingId = id.toLong()) }
+            },
+            (1..20).map { id ->
+                { ControlPhaseStore.begin(context, "解锁", VIN, pendingId = id.toLong() + 100L) }
+            },
+        )
+        val ready = CountDownLatch(1)
+        val threads = batches.map { batch ->
+            Thread {
+                ready.await()
+                batch.forEach { it() }
+            }
+        }
+        threads.forEach { it.start() }
+        ready.countDown()
+        threads.forEach { it.join(5_000) }
+
+        val snapshot = StatusMirror.peek(context)
+        assertNotNull(snapshot)
+        assertTrue("活动 id 必须是非负", snapshot!!.activeControlId >= 0L)
+        val labels = setOf("上锁", "解锁")
+        assertTrue("在途相位要么为空，要么是两条指令之一", snapshot.pendingLabel == null || snapshot.pendingLabel in labels)
+        assertTrue("排队相位要么为空，要么是两条指令之一", snapshot.queuedLabel == null || snapshot.queuedLabel in labels)
     }
 
     private companion object {

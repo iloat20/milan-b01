@@ -417,8 +417,11 @@ class ControlWorker(
      * 8 秒那遍通常还是空值，用户看到的是"车内温度获取不到/很慢"。
      */
     private suspend fun refreshStatusOnce(climatePass: Boolean = false) {
+        // 收口前的回执/遥测轮询可能刚拉过同一台车的新鲜车况；3s 内不重复 0s 全量回拉。
+        // +2s/+6s（空调 +20s）兜底节奏不变；跨 VIN 不串，失败不记新鲜。
+        val immediateSkipped = refreshVehicle?.vin?.let { app.vehicles.hasFreshStatus(it) } == true
         // 第一遍不等待：终态后立刻换新，桌面马上能看到最新 SOC/续航/时间。
-        if (!refreshAfterDelay(0L)) return
+        if (!immediateSkipped && !refreshAfterDelay(0L)) return
         // 2 秒先抢车端刚写完指令的窗口，6 秒再兜慢遥测（总计约 8 秒）。
         if (!refreshAfterDelay(FIRST_STATUS_LAG_MS)) return
         if (!refreshAfterDelay(SECOND_STATUS_LAG_MS)) return

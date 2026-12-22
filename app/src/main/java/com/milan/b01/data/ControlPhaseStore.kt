@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.milan.b01.control.ControlPhaseEvent
 import com.milan.b01.control.ControlPhaseMachine
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 控车相位：已排队 / 执行中 / 结果确认中 / 结果文案 / 乐观 effect。
@@ -16,6 +17,13 @@ import com.milan.b01.control.ControlPhaseMachine
  * 读出的旧状态喂给内核并把差异写回一次 `edit {}`。
  */
 internal object ControlPhaseStore {
+
+    /**
+     * 按 VIN 分片的读写锁：同一台车的相位 RMW（读 facts → 内核 reduce → 写回）必须串行，
+     * 避免并发两帧各自读同一旧状态、后写覆盖先写；不同 VIN 不互斥，仍可并行。
+     * 锁内不再回调本对象的公共写方法（after 只改 Editor），不存在重入死锁。
+     */
+    private val phaseLocks = ConcurrentHashMap<String, Any>()
 
     /**
      * 收到指令、已落库并入队，但 Worker 还没开始执行。
@@ -331,11 +339,14 @@ internal object ControlPhaseStore {
         event: ControlPhaseEvent,
         after: SharedPreferences.Editor.() -> Unit = {},
     ) {
-        val facts = ControlPhasePersistence.read(prefs, vin, pendingId)
-        val transition = ControlPhaseMachine.reduce(facts, event)
-        if (ControlPhasePersistence.isNoOp(facts, transition)) return
-        ControlPhasePersistence.apply(prefs, facts, transition, after)
-        ControlStateStore.commit(context, event.commitCause())
+        val lock = phaseLocks.computeIfAbsent(vin) { Any() }
+        synchronized(lock) {
+            val facts = ControlPhasePersistence.read(prefs, vin, pendingId)
+            val transition = ControlPhaseMachine.reduce(facts, event)
+            if (ControlPhasePersistence.isNoOp(facts, transition)) return
+            ControlPhasePersistence.apply(prefs, facts, transition, after)
+            ControlStateStore.commit(context, event.commitCause())
+        }
     }
 
     /** 提交归因：日志里能分辨这次重画是排队、预览还是终态，不用再靠调用点各发事件。 */

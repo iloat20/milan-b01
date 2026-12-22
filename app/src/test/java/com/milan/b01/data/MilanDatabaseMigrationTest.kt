@@ -123,6 +123,28 @@ class MilanDatabaseMigrationTest {
         }
     }
 
+    /**
+     * v10 → v11：`pending_control` 旧的 `(status, createdAt)` 索引换成 `(vehicleId, status, createdAt)`。
+     *
+     * 只换索引不动数据：老排队指令必须还在；新索引建好、旧索引撤掉，schema 才能与 v11 实体对齐。
+     */
+    @Test
+    fun `v10 database swaps pending_control index for vehicleId composite`() = runBlocking {
+        createLegacyV10()
+
+        val database = Room.databaseBuilder(context, MilanDatabase::class.java, V10_NAME)
+            .addMigrations(*MilanDatabase.MIGRATIONS)
+            .build()
+        try {
+            assertEquals(1, database.pendingCommands().all().size)
+            assertTrue(hasIndex(database, "index_pending_control_vehicleId_status_createdAt"))
+            assertTrue(hasIndex(database, "index_pending_control_status_createdAt").not())
+        } finally {
+            database.close()
+            context.deleteDatabase(V10_NAME)
+        }
+    }
+
     /** 与 Room v2 生成的 schema 逐字一致（列类型、NOT NULL、索引名）。 */
     private fun createLegacyV2() {
         context.deleteDatabase(name)
@@ -189,6 +211,66 @@ class MilanDatabaseMigrationTest {
         legacy.close()
     }
 
+    /** 与 Room v10 生成的 schema 逐字一致：三张表、全部列与当时的索引。 */
+    private fun createLegacyV10() {
+        context.deleteDatabase(V10_NAME)
+        val legacy = context.openOrCreateDatabase(V10_NAME, Context.MODE_PRIVATE, null)
+        legacy.execSQL(
+            "CREATE TABLE IF NOT EXISTS `status_samples` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`vin` TEXT NOT NULL, " +
+                "`atMs` INTEGER NOT NULL, " +
+                "`soc` REAL NOT NULL, " +
+                "`charging` INTEGER NOT NULL, " +
+                "`rangeKm` REAL, " +
+                "`odometerKm` REAL)",
+        )
+        legacy.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_status_samples_vin_atMs " +
+                "ON status_samples (vin, atMs)",
+        )
+        legacy.execSQL(
+            "CREATE TABLE IF NOT EXISTS `pending_control` (" +
+                "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                "`commandType` TEXT NOT NULL, " +
+                "`vehicleId` TEXT NOT NULL, " +
+                "`createdAt` INTEGER NOT NULL, " +
+                "`status` TEXT NOT NULL, " +
+                "`retryCount` INTEGER NOT NULL, " +
+                "`startedAtMs` INTEGER, " +
+                "`preState` TEXT, " +
+                "`preStateSource` TEXT NOT NULL DEFAULT 'UNKNOWN', " +
+                "`expiresAtMs` INTEGER NOT NULL DEFAULT 0)",
+        )
+        legacy.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_pending_control_status_createdAt " +
+                "ON pending_control (status, createdAt)",
+        )
+        legacy.execSQL(
+            "INSERT INTO pending_control (commandType, vehicleId, createdAt, status, retryCount, expiresAtMs) " +
+                "VALUES ('上锁', 'VIN-V10', 2000, 'PENDING', 0, 600000)",
+        )
+        legacy.execSQL(
+            "CREATE TABLE IF NOT EXISTS `control_events` (" +
+                "`pendingId` INTEGER PRIMARY KEY NOT NULL, " +
+                "`vehicleId` TEXT NOT NULL, " +
+                "`commandType` TEXT NOT NULL, " +
+                "`energyKind` TEXT NOT NULL, " +
+                "`outcome` TEXT NOT NULL, " +
+                "`atMs` INTEGER NOT NULL)",
+        )
+        legacy.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_control_events_vehicleId_atMs " +
+                "ON control_events (vehicleId, atMs)",
+        )
+        legacy.execSQL(
+            "CREATE INDEX IF NOT EXISTS index_control_events_energyKind_atMs " +
+                "ON control_events (energyKind, atMs)",
+        )
+        legacy.version = 10
+        legacy.close()
+    }
+
     private fun hasColumn(database: MilanDatabase, table: String, column: String): Boolean {
         database.openHelper.readableDatabase.query("PRAGMA table_info(`$table`)").use { cursor ->
             val nameIndex = cursor.getColumnIndexOrThrow("name")
@@ -208,7 +290,17 @@ class MilanDatabaseMigrationTest {
         }
     }
 
+    private fun hasIndex(database: MilanDatabase, name: String): Boolean {
+        database.openHelper.readableDatabase.query(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?",
+            arrayOf(name),
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
     private companion object {
         const val V3_NAME = "migration-v3-to-v4.db"
+        const val V10_NAME = "migration-v10-to-v11.db"
     }
 }

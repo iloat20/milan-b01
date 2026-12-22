@@ -100,7 +100,7 @@ interface ControlEventDao {
 
 @Database(
     entities = [StatusSample::class, PendingControlCommand::class, ControlEvent::class],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class MilanDatabase : RoomDatabase() {
@@ -309,6 +309,22 @@ abstract class MilanDatabase : RoomDatabase() {
         }
 
         /**
+         * 10 → 11：`pending_control` 索引换成 `(vehicleId, status, createdAt)` 复合索引。
+         *
+         * 既有读路径全部先按车架号过滤（待裁决/重放/活动计数），旧的 `(status, createdAt)`
+         * 单列前缀索引走不了按车隔离的查询；这里 DROP 旧索引、CREATE 新索引，不动任何数据行。
+         */
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_pending_control_status_createdAt`")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pending_control_vehicleId_status_createdAt` " +
+                        "ON `pending_control` (`vehicleId`, `status`, `createdAt`)",
+                )
+            }
+        }
+
+        /**
          * 全部迁移。抽成数组是为了让单测能用**真的** v2/v3 数据库文件验证升级路径：
          * 迁移一旦与实体定义对不上，Room 打开数据库时会直接抛
          * `Migration didn't properly handle`，而不是等用户升级后崩在启动。
@@ -324,6 +340,7 @@ abstract class MilanDatabase : RoomDatabase() {
                 MIGRATION_7_8,
                 MIGRATION_8_9,
                 MIGRATION_9_10,
+                MIGRATION_10_11,
             )
 
         fun get(context: Context): MilanDatabase = instance ?: synchronized(this) {

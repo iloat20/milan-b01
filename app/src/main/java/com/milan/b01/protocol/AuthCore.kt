@@ -33,35 +33,29 @@ internal class AuthCore(
     ): Map<String, String> {
         val nonce = Crypto.randomNonce()
         val timestamp = System.currentTimeMillis().toString()
-        val headers = linkedMapOf<String, String>(
-            "source" to "leapmotor",
-            "channel" to "1",
-            "acceptLanguage" to "zh-CN",
-            "x-region" to "CN",
-            "x-api-signature-version" to "2.0",
-            "X-P12_ENC_ALG" to "1",
-            "digest" to "",
-            "version" to appVersion,
-            "deviceType" to "android",
-            "nonce" to nonce,
-            "timestamp" to timestamp,
-            "deviceId" to deviceId,
-            "userId" to userId,
-            "carvin" to vin,
-            "cartype" to carType,
-            "x-subversion" to subVersion,
+        val headers = linkedMapOf<String, String>()
+        headers.putAll(STATIC_GATEWAY_HEADERS)
+        headers["version"] = appVersion
+        headers["nonce"] = nonce
+        headers["timestamp"] = timestamp
+        headers["deviceId"] = deviceId
+        headers["userId"] = userId
+        headers["carvin"] = vin
+        headers["cartype"] = carType
+        headers["x-subversion"] = subVersion
+        val signBase = sortAndConcat(
+            fixed = mapOf(
+                "acceptLanguage" to "zh-CN",
+                "channel" to "1",
+                "deviceId" to deviceId,
+                "deviceType" to "android",
+                "nonce" to nonce,
+                "source" to "leapmotor",
+                "timestamp" to timestamp,
+                "version" to appVersion,
+            ),
+            params = params,
         )
-        val signHeaders = mapOf(
-            "acceptLanguage" to "zh-CN",
-            "channel" to "1",
-            "deviceId" to deviceId,
-            "deviceType" to "android",
-            "nonce" to nonce,
-            "source" to "leapmotor",
-            "timestamp" to timestamp,
-            "version" to appVersion,
-        )
-        val signBase = sortAndConcat(signHeaders, params)
         if (accessToken != null) {
             headers["token"] = accessToken
             val key = signKey ?: throw ApiException("缺少网关签名密钥", stage = "gateway_sign")
@@ -72,10 +66,10 @@ internal class AuthCore(
         return headers
     }
 
-    private fun sortAndConcat(vararg maps: Map<String, String?>): String {
-        val merged = LinkedHashMap<String, String>()
-        for (map in maps) for ((k, v) in map) if (v != null) merged[k] = v
-        return merged.keys.sorted().joinToString("") { merged[it]!! }
+    private fun sortAndConcat(fixed: Map<String, String>, params: Map<String, String?>): String {
+        // 固定签名字段集合预排序；并入业务参数键后整体排序一次，避免每次合并两张 map 再 sorted()。
+        val keys = SIGN_FIXED_KEYS + params.keys
+        return keys.sorted().joinToString("") { key -> fixed[key] ?: params[key] ?: "" }
     }
 
     fun controlHeaders(
@@ -225,6 +219,32 @@ internal class AuthCore(
             else -> message.filterNot { it.isISOControl() }.take(80).trim()
                 .ifBlank { "服务端拒绝请求，请稍后重试" }
         }
+    }
+
+    private companion object {
+        /** 与单次请求无关的固定网关请求头；每次只补 nonce/timestamp/deviceId/userId/carvin/cartype 等变化字段。 */
+        val STATIC_GATEWAY_HEADERS: Map<String, String> = linkedMapOf(
+            "source" to "leapmotor",
+            "channel" to "1",
+            "acceptLanguage" to "zh-CN",
+            "x-region" to "CN",
+            "x-api-signature-version" to "2.0",
+            "X-P12_ENC_ALG" to "1",
+            "digest" to "",
+            "deviceType" to "android",
+        )
+
+        /** 网关签名固定参与字段（键集合不变，预排序，避免每次合并两张 map 再 sorted()）。 */
+        val SIGN_FIXED_KEYS: List<String> = listOf(
+            "acceptLanguage",
+            "channel",
+            "deviceId",
+            "deviceType",
+            "nonce",
+            "source",
+            "timestamp",
+            "version",
+        ).sorted()
     }
 }
 

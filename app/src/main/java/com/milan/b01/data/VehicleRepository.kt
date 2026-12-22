@@ -39,6 +39,9 @@ class VehicleRepository(
     /** appRegion 按 VIN 复用：多车时 A 车的区域不能直接拿去请求 B 车。 */
     private val cachedRegions = ConcurrentHashMap<String, String>()
 
+    /** 最近一次成功车况拉取时刻，按 VIN 记；进程内、重启归零。失败不写，跨 VIN 不串。 */
+    private val lastStatusAtMs = ConcurrentHashMap<String, Long>()
+
     /** 并发刷新网关令牌会触发 refreshToken 轮换，必须串行化，否则先刷的那份会被作废。 */
     private val refreshMutex = Mutex()
     private val regionMutex = Mutex()
@@ -70,7 +73,7 @@ class VehicleRepository(
         // 以前这里永远用 System.currentTimeMillis()，请求完成在指令之后就把旧缓存当成新遥测。
         val serverTime = signals.capturedAtMs
         val capturedAt = serverTime ?: System.currentTimeMillis()
-        return StatusMapper.map(
+        val status = StatusMapper.map(
             vin = vin,
             capturedAtMs = capturedAt,
             signals = SignalTable.decode(signals.signals),
@@ -80,6 +83,24 @@ class VehicleRepository(
                 CapturedAtSource.RECEIVE_TIME_FALLBACK
             },
         )
+        lastStatusAtMs[vin] = System.currentTimeMillis()
+        return status
+    }
+
+    /** 该 VIN 最近一次成功车况拉取时刻；没有记录返回 0。 */
+    fun lastStatusAtMs(vin: String): Long = lastStatusAtMs[vin] ?: 0L
+
+    /**
+     * 距最近一次成功车况拉取是否在 [windowMs] 内。
+     * 失败不写时刻、跨 VIN 不串、进程重启为 0（不跳过）；供收口后跳过与遥测重叠的 0s 全量回拉。
+     */
+    fun hasFreshStatus(
+        vin: String,
+        nowMs: Long = System.currentTimeMillis(),
+        windowMs: Long = STATUS_FRESH_WINDOW_MS,
+    ): Boolean {
+        val at = lastStatusAtMs[vin] ?: return false
+        return nowMs - at <= windowMs
     }
 
     /**
@@ -255,13 +276,11 @@ class VehicleRepository(
         }
         return coroutineScope {
             val proof = if (command.momentary) null else async { telemetry() }
+            var pollCreds = creds
             repeat(CONTROL_POLL_ATTEMPTS) { index ->
                 delay(if (index == 0) CONTROL_FIRST_DELAY_MS else CONTROL_POLL_INTERVAL_MS)
                 proof?.takeIf { it.isCompleted }?.await()?.let { return@coroutineScope it }
-                val result = runCatchingCancellable {
-                    // 并行遥测也可能触发续期并轮换 token；每轮重读会话，避免拿旧 token
-                    // 连吃 401，把已经受理的指令误判成“未确认”。
-                    val pollCreds = refreshIfNeeded(credentials())
+                val outcome = runCatchingCancellable {
                     api.queryControlResult(
                         old = pollCreds.old,
                         gateway = pollCreds.gateway,
@@ -271,7 +290,8 @@ class VehicleRepository(
                         appRegion = region,
                         msgId = msgId,
                     )
-                }.getOrNull()
+                }
+                val result = outcome.getOrNull()
                 if (result?.confirmed == true) {
                     proof?.cancel()
                     return@coroutineScope ControlReceipt.Confirmed(
@@ -279,6 +299,11 @@ class VehicleRepository(
                         state = result.state,
                         source = ConfirmationSource.GATEWAY,
                     )
+                }
+                // 只有鉴权失败才重读会话：并行遥测可能已续期轮换 token，拿旧 token 连吃
+                // 401 会把已受理的指令误判成"未确认"；普通轮询失败不每轮重读，避免一轮 8 次解码。
+                if (outcome.exceptionOrNull()?.let { isAuthFailure(it) } == true) {
+                    pollCreds = refreshIfNeeded(credentials())
                 }
             }
             proof?.await()
@@ -388,6 +413,12 @@ class VehicleRepository(
 
         /** 能耗报表是页面级读取：超时就交给 UI 展示可重试错误，不能无限串行。 */
         const val ENERGY_TOTAL_TIMEOUT_MS = 90_000L
+
+        /**
+         * 收口后跳过 0s 全量回拉的新鲜窗口：与回执/遥测轮询刚拉过的车况重叠才跳过。
+         * 取 3 秒：覆盖轮询并行窗口，又短于 +2s 兜底首帧的间隔，不会漏掉真滞后。
+         */
+        const val STATUS_FRESH_WINDOW_MS = 3_000L
 
         val HARD_AUTH_MESSAGE_REGEX = Regex("code=(401|403)")
         val AUTH_FAILURE_MESSAGE_REGEX = Regex(

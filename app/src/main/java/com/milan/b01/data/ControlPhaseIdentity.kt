@@ -57,12 +57,6 @@ internal object ControlPhaseIdentity {
         return effectId == 0L || effectId == pendingId
     }
 
-    fun markEffect(editor: SharedPreferences.Editor, pendingId: Long?) {
-        if (pendingId != null && pendingId > 0L) {
-            editor.putLong(StatusMirrorKeys.KEY_EFFECT_ID, pendingId)
-        }
-    }
-
     fun clearEffectId(editor: SharedPreferences.Editor) {
         editor.remove(StatusMirrorKeys.KEY_EFFECT_ID)
     }

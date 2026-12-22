@@ -308,7 +308,7 @@ class HomeViewModel(
         }
         val done = checkNotNull(outcome)
         if (signedOut || epoch != sessionEpoch) return
-        val mirrorSnapshot = if (done is ControlOutcome.Unconfirmed) mirror.peek() else null
+        val mirrorSnapshot = if (done is ControlOutcome.Unconfirmed) mirror.peekOnIo() else null
         if (done is ControlOutcome.Failed && done.failure.needsPassword) {
             useCases.executeControl.forgetPassword()
         }
@@ -340,21 +340,21 @@ class HomeViewModel(
     /** 用户看过"未生效/无法确认"的终态：撤掉提示卡，下次操作不再重复出现。 */
     private fun dismissVerification() {
         val label = _state.value.verification?.label
-        when {
-            label == null -> _state.update { it.copy(verification = null) }
-
-            else -> {
-                // 只清当前这条：若还有另一条 WAITING 藏在附加集合里，StatusMirror 会把它顶上来。
-                // 以前无参 clear 会把整组待确认标记一起清掉，后台第二指令的结论就再也画不出来。
-                val vin = _state.value.vehicle?.vin ?: _state.value.status?.vin.orEmpty()
-                mirror.clearVerification(label, vin)
-                val snapshot = mirror.peek()
-                _state.update {
-                    it.copy(
-                        verification = snapshot?.verification,
-                        verificationExtraCount = snapshot?.verificationExtraCount ?: 0,
-                    )
-                }
+        if (label == null) {
+            _state.update { it.copy(verification = null) }
+            return
+        }
+        // 只清当前这条：若还有另一条 WAITING 藏在附加集合里，StatusMirror 会把它顶上来。
+        // 以前无参 clear 会把整组待确认标记一起清掉，后台第二指令的结论就再也画不出来。
+        val vin = _state.value.vehicle?.vin ?: _state.value.status?.vin.orEmpty()
+        viewModelScope.launch {
+            mirror.clearVerification(label, vin)
+            val snapshot = mirror.peekOnIo()
+            _state.update {
+                it.copy(
+                    verification = snapshot?.verification,
+                    verificationExtraCount = snapshot?.verificationExtraCount ?: 0,
+                )
             }
         }
     }
@@ -442,7 +442,7 @@ class HomeViewModel(
         // 同一会话内 loadToken 还能挡住“下拉刷新比轮询晚返回”的覆盖。
         if (signedOut || epoch != sessionEpoch || token != loadToken) return
         // 同一次结果里的控车相位必须来自同一份镜像快照；分 5 次 peek 可能被后台写入插队。
-        val mirrorSnapshot = mirror.peek()
+        val mirrorSnapshot = mirror.peekOnIo()
         when (result) {
             is VehicleStatusResult.Loaded -> consecutiveFailures = 0
 

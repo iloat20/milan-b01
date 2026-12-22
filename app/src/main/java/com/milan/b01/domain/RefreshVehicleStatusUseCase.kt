@@ -48,9 +48,12 @@ sealed interface VehicleStatusResult {
  * 收敛到一个类之后，[throttle] 成了唯一的节流开关：
  * 首页持有 60 秒窗口（30 秒一轮，没变化就不重建 RemoteViews），后台与小组件每次推（窗口 0）。
  */
-class RefreshVehicleStatusUseCase(
+class RefreshVehicleStatusUseCase internal constructor(
     private val mirror: ControlMirror,
-    private val session: SessionRepository,
+    /** 会话快照端口；生产由 [SessionRepository.snapshot] 提供，测试可注入计数 fake。 */
+    private val sessionSnapshot: suspend () -> StoredSession?,
+    /** 切车端口；生产由 [SessionRepository.selectVehicle] 提供。 */
+    private val sessionSelectVehicle: suspend (String, String, String) -> Unit,
     private val vehicles: VehicleRepository,
     private val cache: StatusCache,
     private val history: HistoryRepository,
@@ -88,6 +91,43 @@ class RefreshVehicleStatusUseCase(
 ) {
 
     /**
+     * 生产构造：会话读写走 [SessionRepository]。主构造把这两件事收窄成函数端口，
+     * 只为了让单测能数清一轮刷新读了几次会话快照；生产装配与既有调用点零改动。
+     */
+    constructor(
+        mirror: ControlMirror,
+        session: SessionRepository,
+        vehicles: VehicleRepository,
+        cache: StatusCache,
+        history: HistoryRepository,
+        adjudicate: AdjudicateUncertainCommandsUseCase,
+        surfaceNotifier: SurfaceNotifier,
+        throttle: SurfacePushThrottle,
+        reconcile: ReconcileControlPhasesUseCase? = null,
+        alerts: VehicleAlertSink? = null,
+        capabilities: VehicleCapabilityStore? = null,
+        nowMs: () -> Long = System::currentTimeMillis,
+        dedupe: RefreshDedupe = RefreshDedupe(windowMs = DEDUPE_WINDOW_MS, nowMs = nowMs),
+    ) : this(
+        mirror = mirror,
+        sessionSnapshot = { session.snapshot() },
+        sessionSelectVehicle = { vin, carType, nickname ->
+            session.selectVehicle(vin, carType, nickname)
+        },
+        vehicles = vehicles,
+        cache = cache,
+        history = history,
+        adjudicate = adjudicate,
+        surfaceNotifier = surfaceNotifier,
+        throttle = throttle,
+        reconcile = reconcile,
+        alerts = alerts,
+        capabilities = capabilities,
+        nowMs = nowMs,
+        dedupe = dedupe,
+    )
+
+    /**
      * 车况刷新入口，带**同车窗口去重**。
      *
      * 首页 30 秒轮询、控车收尾、`StatusRefreshWorker`、小组件生命周期广播经常在同一个瞬间
@@ -115,8 +155,10 @@ class RefreshVehicleStatusUseCase(
         var expectedVin: String? = null
         var expectedEpoch: Long? = null
         var fence: SessionFence? = null
+        var stored: StoredSession? = null
+        var live: StoredSession? = null
         return try {
-            val stored = session.snapshot() ?: return VehicleStatusResult.NotLoggedIn
+            stored = sessionSnapshot() ?: return VehicleStatusResult.NotLoggedIn
             expectedAccount = stored.accountId
             expectedEpoch = stored.sessionEpoch
             val accountFence = stored.fenceFor(stored.selectedVin)
@@ -129,7 +171,7 @@ class RefreshVehicleStatusUseCase(
             expectedVin = target.vin
             // 会话里没记当前车（或记的车不在这台账号下）时顺手纠正，避免每个入口都要各判一次。
             if (target.vin != stored.selectedVin) {
-                session.selectVehicle(target.vin, target.carType, target.nickname)
+                sessionSelectVehicle(target.vin, target.carType, target.nickname)
             }
             // 发送前钉住账号 + 目标车 + 登录代次；取数、裁决、写快照之间任何一次切号/重登都失效。
             fence = stored.fenceFor(target.vin)
@@ -138,8 +180,8 @@ class RefreshVehicleStatusUseCase(
             ignoreFailure { reconcile?.execute() }
             val observed = withContext(Dispatchers.IO) { vehicles.loadStatus(target.vin, target.carType) }
             // 取数期间可能已经退出登录/换号/切车。旧请求的副作用（写镜像、落历史、刷小组件）
-            // 绝不能回灌到新会话；先核对当前会话再进入裁决与写路径。
-            val live = liveSession()
+            // 绝不能回灌到新会话；一轮内只在这里重读一次会话，裁决与写快照前的核对复用这一版。
+            live = liveSession()
             if (live == null || live.accountId != stored.accountId || live.sessionEpoch != stored.sessionEpoch) {
                 return VehicleStatusResult.NotLoggedIn
             }
@@ -182,12 +224,20 @@ class RefreshVehicleStatusUseCase(
                 adjudication = adjudicate.execute(observed, sessionEpoch = fence.epoch)
             }
             // 裁决可能也走了 IO；写快照/刷新桌面前再确认一次，别让旧会话的裁决推动新账号的展示。
-            if (!fence.matches(liveSession())) return VehicleStatusResult.NotLoggedIn
+            // 这一版 live 同时交给 pushIfDue 当写侧栅栏，一轮总共最多读三次会话（原 4~6 次）。
+            live = liveSession()
+            if (!fence.matches(live)) return VehicleStatusResult.NotLoggedIn
             // 落库只写原始遥测：effect 是给当前这一帧的展示推断，写完就过期。如果把
             // effective 写进镜像，60 秒后 effect 已失效、镜子里却还留着"已上锁/充电中"，
             // 小组件会一直显示车端从未回报过的状态，下一次控车的 preState 也会把推断
             // 当成下发前的真值。需要翻面的那一帧由 ControlPhaseStore 的 effect + 重绘负责。
-            val pushed = pushIfDue(observed, name, fence = fence, force = forceSurfacePush)
+            val pushed = pushIfDue(
+                observed,
+                name,
+                fence = fence,
+                sessionSnapshot = live,
+                force = forceSurfacePush,
+            )
             // 裁决撤掉了"结果确认中"但本轮没达到推送阈值时，界面不会自己变——补一条事件。
             if (adjudication.changed && !pushed) {
                 surfaceNotifier.publish(SurfaceEvent.Telemetry(target.vin, "adjudication"))
@@ -210,19 +260,20 @@ class RefreshVehicleStatusUseCase(
             throw e
         } catch (e: Exception) {
             // 失败文案也是写进共享镜像的副作用；账号/车辆已切换时不能把旧请求的错误
-            // 盖到新账号的小组件与首页上。
-            val live = liveSession()
+            // 盖到新账号的小组件与首页上。核对复用本轮已读到的会话（取数后读到的 live；
+            // 取数前就失败则用顶部 stored），不再额外重读。
+            val check = live ?: stored
             if (expectedAccount != null &&
                 (
-                    live == null ||
-                        live.accountId != expectedAccount ||
-                        (expectedEpoch != null && live.sessionEpoch != expectedEpoch)
+                    check == null ||
+                        check.accountId != expectedAccount ||
+                        (expectedEpoch != null && check.sessionEpoch != expectedEpoch)
                     )
             ) {
                 return VehicleStatusResult.NotLoggedIn
             }
-            if (expectedVin != null && live?.selectedVin?.isNotBlank() == true &&
-                live.selectedVin != expectedVin
+            if (expectedVin != null && check?.selectedVin?.isNotBlank() == true &&
+                check.selectedVin != expectedVin
             ) {
                 return VehicleStatusResult.NoVehicle("车辆已切换，这次刷新已取消")
             }
@@ -233,6 +284,7 @@ class RefreshVehicleStatusUseCase(
                     name = null,
                     error = message,
                     fence = fence,
+                    sessionSnapshot = check,
                     vin = expectedVin,
                     force = forceSurfacePush,
                 )
@@ -242,7 +294,7 @@ class RefreshVehicleStatusUseCase(
     }
 
     private suspend fun liveSession(): StoredSession? = try {
-        session.snapshot()
+        sessionSnapshot()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Exception) {
@@ -250,7 +302,8 @@ class RefreshVehicleStatusUseCase(
     }
 
     private suspend fun noVehicle(fence: SessionFence?, force: Boolean): VehicleStatusResult {
-        if (fence?.matches(liveSession()) != true) return VehicleStatusResult.NotLoggedIn
+        val live = liveSession()
+        if (fence?.matches(live) != true) return VehicleStatusResult.NotLoggedIn
         val message = "账号下没有可用的车辆"
         ignoreFailure {
             pushIfDue(
@@ -258,6 +311,7 @@ class RefreshVehicleStatusUseCase(
                 name = null,
                 error = message,
                 fence = fence,
+                sessionSnapshot = live,
                 vin = fence.vin.takeIf { it.isNotBlank() },
                 force = force,
             )
@@ -283,10 +337,11 @@ class RefreshVehicleStatusUseCase(
         error: String? = null,
         fence: SessionFence? = null,
         vin: String? = null,
+        sessionSnapshot: StoredSession? = null,
         force: Boolean = false,
     ): Boolean {
         // 快照写盘/桌面广播也是副作用；会话已经换了就整段跳过。
-        if (fence != null && !fence.matches(liveSession())) return false
+        if (fence != null && !fence.matches(sessionSnapshot)) return false
         val snapshot = mirror.peek()
         // 车况没变但控车相位变了（执行中→成功/失败、已排队→执行中、待确认出现/结案），
         // 桌面也得重画：否则收口那次主动刷新一旦漏掉，小组件会一直停在"执行中"。

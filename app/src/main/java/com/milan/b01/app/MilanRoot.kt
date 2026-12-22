@@ -23,7 +23,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.milan.b01.data.SessionRepository
+import com.milan.b01.app.di.AppUseCases
 import com.milan.b01.ui.login.LoginScreen
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanSecondary
@@ -40,7 +40,7 @@ private const val TAG = "MilanRoot"
 fun MilanRoot() {
     val context = LocalContext.current
     val gate by produceState(SessionGate.Loading, context) {
-        val repository = SessionRepository(context)
+        val repository = AppUseCases.of(context).session
         // DataStore 的 collect 一旦抛出就结束；如果这里只把 value 降级到 SignedOut 就退出，
         // 用户在登录页成功 save 会话后也没有任何协程再把根导航切回 SignedIn，
         // 只能杀进程重来。因此异常后按指数退避重新订阅，最长 60 秒一次。
