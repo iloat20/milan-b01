@@ -2,15 +2,14 @@ package com.milan.b01.data
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 能耗解析：字段全部来自三个已验证接口的固定路径。
+ * 能耗解析：字段全部来自两个已验证接口的固定路径。
  *
- * 以前这里断言的是"哪个数组更像趋势"；现在三个接口各管一段数据，
+ * 以前这里断言的是"哪个数组更像趋势"；现在两个接口各管一段数据，
  * 一旦有人又把 `detail` 当成趋势、或把 `totalMileage` 换个写法，这些断言会立刻失败。
  */
 class EnergyParserTest {
@@ -51,16 +50,11 @@ class EnergyParserTest {
         """.trimIndent(),
     )
 
-    private fun compositionResponse() = JSONObject(
-        """{"code":0,"data":{"driverEC":"52.6","acEC":"8.1","otherEC":"3.3"}}""",
-    )
-
     @Test
-    fun `三份响应合并后每个数字都落到确定字段`() {
+    fun `两份响应合并后每个数字都落到确定字段`() {
         val report = EnergyParser.parse(
             recentMileage = mileageResponse(),
             weekly = weeklyResponse(),
-            composition = compositionResponse(),
             nowMs = 1_700_000_000_000L,
         )
 
@@ -95,33 +89,6 @@ class EnergyParserTest {
     }
 
     @Test
-    fun `构成拆成驱动空调停车等待机`() {
-        val report = EnergyParser.parse(composition = compositionResponse())
-
-        assertEquals(
-            listOf("驱动", "空调", "停车/哨兵"),
-            report.composition.map { it.label },
-        )
-        assertEquals(64.0, report.compositionTotal, 1e-6)
-        assertEquals(52.6, report.driveEnergyKwh!!, 1e-6)
-        assertEquals(64.0, report.wholeVehicleEnergyKwh!!, 1e-6)
-        assertEquals(11.4, report.accessoryEnergyKwh!!, 1e-6)
-        assertEquals(3.3, report.parkingAndStandbyKwh!!, 1e-6)
-    }
-
-    @Test
-    fun `只有驱动字段时不拿部分和冒充整车`() {
-        val report = EnergyParser.parse(
-            composition = JSONObject("""{"data":{"driverEC":"52.6"}}"""),
-        )
-
-        assertEquals(52.6, report.driveEnergyKwh!!, 1e-6)
-        assertNull(report.wholeVehicleEnergyKwh)
-        assertNull(report.accessoryEnergyKwh)
-        assertFalse(report.breakdown.hasAccessoryBreakdown)
-    }
-
-    @Test
     fun `derives average from cumulative energy and mileage`() {
         val report = EnergyParser.parse(
             recentMileage = JSONObject("""{"data":{"totalmileage":1000,"totalEnergy":150}}"""),
@@ -136,12 +103,10 @@ class EnergyParserTest {
         val report = EnergyParser.parse(
             recentMileage = null,
             weekly = weeklyResponse(),
-            composition = null,
         )
 
         assertEquals(12.4, report.averageConsumption!!, 1e-6)
         assertNull(report.totalMileageKm)
-        assertTrue(report.composition.isEmpty())
     }
 
     @Test
@@ -149,11 +114,9 @@ class EnergyParserTest {
         val report = EnergyParser.parse(
             recentMileage = JSONObject("""{"code":0,"data":{"detail":[],"totalmileage":"--","totalEnergy":"--"}}"""),
             weekly = JSONObject("""{"code":0,"data":{"rankResult":{},"weeklyEC":[]}}"""),
-            composition = JSONObject("""{"code":0,"data":{}}"""),
         )
 
         assertTrue(report.isEmpty)
-        assertTrue(report.rawFields.isNotEmpty())
     }
 
     /** 2026-11-17 12:00 Asia/Shanghai。 */

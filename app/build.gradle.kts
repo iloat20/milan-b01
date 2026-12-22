@@ -33,7 +33,7 @@ val bpAutoGenerationEnabled: Boolean = providers.gradleProperty("bpAuto")
 android {
     namespace = "com.milan.b01"
     compileSdk = 37
-    // Compose 1.13（BOM 2026.11.01）要求 compileSdk ≥ 37.1；平台 37.2 已装，
+    // Compose 1.13（BOM 2026.12.00）要求 compileSdk ≥ 37.1；平台 37.2 已装，
     // 这里只抬"编译期可用 API"，targetSdk 仍是 37，不改变运行时行为。
     compileSdkMinor = 2
 
@@ -41,8 +41,8 @@ android {
         applicationId = "com.milan.b01"
         minSdk = 26
         targetSdk = 37
-        versionCode = 174
-        versionName = "0.4.71"
+        versionCode = 175
+        versionName = "0.4.72"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 只出 64 位包：这辆车机的账号体系只跑 arm64（smsdk 也只提供 arm64），
         // 32 位和 x86 的 .so 是依赖自带的，留着只会白白增大体积、还会让模拟器误判可装。

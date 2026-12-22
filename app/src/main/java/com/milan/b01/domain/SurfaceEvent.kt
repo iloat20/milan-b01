@@ -18,7 +18,4 @@ sealed interface SurfaceEvent {
 
     /** 明确的“重画一次”请求（登出、清缓存、静默结案等）。 */
     data class Refresh(val reason: String) : SurfaceEvent
-
-    /** 清空/换会话后的全量重画；语义上等同 Refresh，单独留着便于日志区分。 */
-    data class Reset(val reason: String) : SurfaceEvent
 }

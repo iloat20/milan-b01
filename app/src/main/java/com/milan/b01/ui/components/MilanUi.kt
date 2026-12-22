@@ -319,18 +319,6 @@ fun Metric(label: String, value: String, modifier: Modifier = Modifier, align: T
     }
 }
 
-/** 未就绪的占位条。 */
-@Composable
-fun SkeletonLine(height: Dp, modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(MilanRadius.tile))
-            .background(MilanSurface),
-    )
-}
-
 /** 空状态/错误状态卡片。 */
 @Composable
 fun MilanNoticeCard(

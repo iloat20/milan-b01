@@ -6,10 +6,10 @@
 
 ## 下载
 
-- [MILAN-B01-0.4.71-release.apk](dist/MILAN-B01-0.4.71-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
-- 本版事实见 [0.4.71 发布清单](docs/releases/0.4.71.md)。
+- [MILAN-B01-0.4.72-release.apk](dist/MILAN-B01-0.4.72-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
+- 本版事实见 [0.4.72 发布清单](docs/releases/0.4.72.md)。
 
-0.4.71 是工程收口版：push / PR 现在会跑 ktlint、detekt 死代码、单测、Android Lint 与文档契约，push 同时并行跑 `:core` 变异测试；全仓做了一次 ktlint 格式化并清掉无用的 import / 局部变量，APK 行为与 0.4.70 一致。控车链路的改动见 [0.4.70 发布清单](docs/releases/0.4.70.md)。
+0.4.72 是第一性原理审查后的依赖升级与热路径清理版：Gradle 9.9.4 / Kotlin 2.5.0 / KSP 2.3.16 / Compose BOM 2026.12.00 / core-ktx 1.20.0；删掉首页从未消费的“上周构成”请求与 rawFields 扫描链，修复旧会话迟到回执占住控车单飞闸门的问题。审查结论与实测见 [2026-12-22 第一性原理审查](docs/review/2026-12-22-第一性原理审查与升级.md)。控车链路的改动见 [0.4.71 发布清单](docs/releases/0.4.71.md)。
 
 ## 现在是什么
 

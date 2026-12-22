@@ -16,11 +16,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.milan.b01.data.EnergyBreakdown
 import com.milan.b01.data.EnergyPoint
 import com.milan.b01.data.EnergyReport
-import com.milan.b01.data.EnergySlice
-import com.milan.b01.data.EnergySliceKind
 import com.milan.b01.ui.data.DataUiState
 import com.milan.b01.ui.theme.MilanBackground
 import com.milan.b01.ui.theme.MilanTheme
@@ -70,12 +67,6 @@ class HomeMoreSectionsScreenshotTest {
                 EnergyPoint("2026-11-16", 13.4),
                 EnergyPoint("2026-11-23", 13.2),
             ),
-            composition = listOf(
-                EnergySlice("驱动", 52.6, EnergySliceKind.DRIVE),
-                EnergySlice("空调", 8.1, EnergySliceKind.AC),
-                EnergySlice("停车/哨兵", 2.4, EnergySliceKind.OTHER),
-            ),
-            breakdown = EnergyBreakdown(52.6, 8.1, 2.4),
             rankLabel = "31%",
             capturedAtMs = nowMs - 600_000L,
         )

@@ -8,9 +8,11 @@ $root = Split-Path -Parent $PSScriptRoot
 $classes = Join-Path $root 'app\build\intermediates\built_in_kotlinc\debug\compileDebugKotlin\classes'
 $out = Join-Path $root 'build\bench-overlay'
 $gradleHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE '.gradle' }
-$stdlib = Get-ChildItem (Join-Path $gradleHome 'caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib\2.5.0-RC') -Recurse -Filter 'kotlin-stdlib-*.jar' -ErrorAction SilentlyContinue |
+$stdlib = Get-ChildItem (Join-Path $gradleHome 'caches\modules-2\files-2.1\org.jetbrains.kotlin\kotlin-stdlib') -Recurse -Filter 'kotlin-stdlib-*.jar' -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -notmatch 'sources|javadoc' } |
+    Sort-Object FullName -Descending |
     Select-Object -First 1 -ExpandProperty FullName
-if (-not $stdlib) { throw "kotlin-stdlib-2.5.0-RC jar not found under $gradleHome; run '.\gradlew.bat :app:compileDebugKotlin' once first" }
+if (-not $stdlib) { throw "kotlin-stdlib jar not found under $gradleHome; run '.\gradlew.bat :app:compileDebugKotlin' once first" }
 
 if (-not (Test-Path (Join-Path $classes 'com\milan\b01\data\SignalOverlay.class'))) {
     Push-Location $root

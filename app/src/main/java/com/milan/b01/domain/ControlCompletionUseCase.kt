@@ -194,11 +194,15 @@ class ControlCompletionUseCase(
         if (command.momentary) {
             return sentWithoutProof(pendingId, vehicleId, label, issuedAtMs, allowed)
         }
-        val moved = queue.markSentUnconfirmed(pendingId)
+        // 旧会话（登出/换号/同账号重登）的迟到受理回执：先判守卫，不迁入
+        // SENT_UNCONFIRMED 活动态——否则这条行会在 15 分钟未裁决窗口内占住单飞闸门、
+        // 挡住新指令。按 failure() 路径条件收口为 CANCELLED；已被别的路径关闭的行不覆盖。
         if (!allowed) {
+            queue.markFinished(pendingId, ControlQueueStatus.CANCELLED)
             abandonMirror(vehicleId, pendingId)
             return ControlCompletionResult.Unconfirmed(reason)
         }
+        val moved = queue.markSentUnconfirmed(pendingId)
         if (moved) {
             events?.recordBestEffort(
                 pendingId,

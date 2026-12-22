@@ -27,7 +27,4 @@ class SurfaceEventBus {
     suspend fun publish(event: SurfaceEvent) {
         buffer.emit(event)
     }
-
-    /** 非挂起入口，给不能 suspend 的旧回调兜底。 */
-    fun tryPublish(event: SurfaceEvent): Boolean = buffer.tryEmit(event)
 }

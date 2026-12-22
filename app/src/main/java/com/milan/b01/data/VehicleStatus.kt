@@ -1,6 +1,7 @@
 package com.milan.b01.data
 
 import com.milan.b01.protocol.CommandKey
+import kotlin.LazyThreadSafetyMode
 import kotlin.math.abs
 
 /**
@@ -84,13 +85,13 @@ data class VehicleStatus(
     val isCharging: Boolean get() = chargeState == ChargeState.CHARGING
 
     /** 车窗开合；状态键或百分比信号任一为准，未上报时为 null。 */
-    val windowOpen: Boolean? get() = StatusMapper.windowOpen(signals)
+    val windowOpen: Boolean? by lazy(LazyThreadSafetyMode.PUBLICATION) { StatusMapper.windowOpen(signals) }
 
     /** 四扇车窗逐个读数：左前/右前/左后/右后。 */
-    val windows: List<CarWindow> get() = StatusMapper.windowStates(signals)
+    val windows: List<CarWindow> by lazy(LazyThreadSafetyMode.PUBLICATION) { StatusMapper.windowStates(signals) }
 
     /** 哨兵模式三态：信号缺失时为 null。 */
-    val sentryOn: Boolean? get() = StatusMapper.sentryOn(signals)
+    val sentryOn: Boolean? by lazy(LazyThreadSafetyMode.PUBLICATION) { StatusMapper.sentryOn(signals) }
 
     /** 充电相关状态文案，界面统一走这里。 */
     val chargeLabel: String get() = ChargeState.label(chargeState)

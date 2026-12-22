@@ -83,22 +83,20 @@ class VehicleRepository(
     }
 
     /**
-     * 能耗与里程报表（对齐 leapauto 的三段式取数）。
+     * 能耗与里程报表（对齐 leapauto 的两段式取数）。
      *
      * - 近 7 天里程 + 累计能耗 + 总里程 + 提车天数：`mileage/energy/detail`（毫秒窗口）；
-     * - 综合能耗 + 周趋势 + 排名：`getLastNweeks100kmECAndRank`；
-     * - 上周构成：`getLastweekEC`（秒窗口，上周一 0 点 → 上周日 23:59:59）。
+     * - 综合能耗 + 周趋势 + 排名：`getLastNweeks100kmECAndRank`。
      *
      * 主体失败时用"提车至今"的同一接口兜底；增强项单独失败不影响其余字段。
-     * 三段都拿不到才抛错——宁可页面显示"暂无数据"，也不拿本地推算值冒充车端统计。
+     * 两段都拿不到才抛错——宁可页面显示"暂无数据"，也不拿本地推算值冒充车端统计。
      */
     suspend fun loadEnergy(vin: String, carType: String, nowMs: Long = System.currentTimeMillis()): EnergyReport {
         val creds = refreshIfNeeded(credentials())
         val recentRange = DrivingRecordRange.recentMileage(nowMs)
-        val lastWeekRange = DrivingRecordRange.previousWeek(nowMs)
         val sincePurchase = nowMs - 3L * 365 * 24 * 60 * 60 * 1000
 
-        // 三段接口互不依赖，并行发出去：以前串行跑完是"三跳之和"，网络抖动时那一段
+        // 两段接口互不依赖，并行发出去：以前串行跑完是"两跳之和"，网络抖动时那一段
         // 直接叠成十几秒的等待，还更容易被用户当成"刷新失败"。
         // 主体那段内部仍是"近 7 天 → 提车至今"的兜底，串行只发生在它自己这一支。
         return try {
@@ -146,26 +144,10 @@ class VehicleRepository(
                             }
                         }.getOrNull()
                     }
-                    val compositionTask = async {
-                        runCatchingCancellable {
-                            attempt(creds) { c ->
-                                api.lastWeekEnergy(
-                                    old = c.old,
-                                    gateway = c.gateway,
-                                    deviceId = c.stored.deviceId,
-                                    vin = vin,
-                                    carType = carType,
-                                    beginTime = lastWeekRange.beginSeconds,
-                                    endTime = lastWeekRange.endSeconds,
-                                )
-                            }
-                        }.getOrNull()
-                    }
 
                     val (mileage, recentError) = mainTask.await()
                     val weekly = weeklyTask.await()
-                    val composition = compositionTask.await()
-                    val report = EnergyParser.parse(mileage, weekly, composition, nowMs)
+                    val report = EnergyParser.parse(mileage, weekly, nowMs)
                     if (!report.hasAnyData) {
                         throw (recentError ?: ApiException("能耗数据加载失败", stage = "energy_detail"))
                     }
@@ -384,14 +366,14 @@ class VehicleRepository(
     private fun isHardAuthFailure(error: Throwable?): Boolean {
         val api = error as? ApiException ?: return false
         if (api.httpStatus == 401 || api.httpStatus == 403) return true
-        return Regex("code=(401|403)").containsMatchIn(api.message.orEmpty())
+        return HARD_AUTH_MESSAGE_REGEX.containsMatchIn(api.message.orEmpty())
     }
 
     private fun isAuthFailure(error: Throwable?): Boolean {
         val api = error as? ApiException ?: return false
         if (api.httpStatus == 401 || api.httpStatus == 403) return true
         val text = api.message.orEmpty()
-        return Regex("code=(401|403)|token|登录|鉴权|过期|失效", RegexOption.IGNORE_CASE).containsMatchIn(text)
+        return AUTH_FAILURE_MESSAGE_REGEX.containsMatchIn(text)
     }
 
     private companion object {
@@ -406,5 +388,11 @@ class VehicleRepository(
 
         /** 能耗报表是页面级读取：超时就交给 UI 展示可重试错误，不能无限串行。 */
         const val ENERGY_TOTAL_TIMEOUT_MS = 90_000L
+
+        val HARD_AUTH_MESSAGE_REGEX = Regex("code=(401|403)")
+        val AUTH_FAILURE_MESSAGE_REGEX = Regex(
+            "code=(401|403)|token|登录|鉴权|过期|失效",
+            RegexOption.IGNORE_CASE,
+        )
     }
 }

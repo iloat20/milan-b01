@@ -37,6 +37,35 @@ class HistoryConservationTest {
     }
 
     @Test
+    fun `two charging blocks separated by a stationary drop stay separate sessions`() {
+        val minMs = 60_000L
+        val base = now - 10L * dayMs
+        val samples = listOf(
+            sample(base, 30.0, null, charging = true),
+            sample(base + 10 * minMs, 40.0, null, charging = true),
+            // 静止采样，SOC 回落 5%：上一次充电已结束，不能与后面的充电合并。
+            sample(base + 60 * minMs, 35.0, null, charging = false),
+            sample(base + 120 * minMs, 45.0, null, charging = true),
+            sample(base + 130 * minMs, 55.0, null, charging = true),
+        )
+
+        val snapshot = HistoryAggregator.aggregate(samples, days = 30, nowMs = now)
+        val sessions = snapshot.sessions.sortedBy { it.startMs }
+
+        assertEquals(2, sessions.size)
+        val first = sessions[0]
+        val second = sessions[1]
+        // 每段时长只计自己的连续充电段；中间空档不算进任何一次充电。
+        assertEquals(base, first.startMs)
+        assertEquals(base + 10 * minMs, first.endMs)
+        assertEquals(10 * minMs, first.durationMs)
+        assertEquals(base + 120 * minMs, second.startMs)
+        assertEquals(base + 130 * minMs, second.endMs)
+        assertEquals(10 * minMs, second.durationMs)
+        assertTrue("两段之间的空档不能被算进上一段时长", first.endMs <= second.startMs)
+    }
+
+    @Test
     fun `里程表差值与快照里程对账`() {
         val samples = fixture()
         val snapshot = HistoryAggregator.aggregate(samples, days = 30, nowMs = now)

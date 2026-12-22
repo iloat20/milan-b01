@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.milan.b01.app.di.StatusMirrorControlMirror
 import com.milan.b01.data.ConfirmationSource
+import com.milan.b01.data.ControlEventOutcome
+import com.milan.b01.data.ControlEventStore
 import com.milan.b01.data.ControlFailure
 import com.milan.b01.data.ControlFailureKind
 import com.milan.b01.data.ControlQueue
@@ -13,6 +15,7 @@ import com.milan.b01.data.ControlReceipt
 import com.milan.b01.data.MilanDatabase
 import com.milan.b01.data.StatusMirror
 import com.milan.b01.data.StatusSnapshot
+import com.milan.b01.data.UnconfirmedReason
 import com.milan.b01.protocol.ApiException
 import com.milan.b01.protocol.ControlCommand
 import com.milan.b01.protocol.ControlCommands
@@ -270,6 +273,42 @@ class ControlCompletionUseCaseTest {
                 StatusMirror.peek(context),
             ),
         )
+    }
+
+    @Test
+    fun `old-session accepted-unconfirmed receipt cancels the row and records no unconfirmed event`() = runBlocking {
+        val command = ControlCommands.byLabel("上锁")!!
+        val id = startInFlight(command)
+        val events = ControlEventStore(context, database)
+        val localCompletion = ControlCompletionUseCase(
+            queue = queue,
+            mirror = StatusMirrorControlMirror(context),
+            events = events,
+        )
+
+        val result = localCompletion.handleReceipt(
+            pendingId = id,
+            vehicleId = VIN,
+            label = command.label,
+            command = command,
+            receipt = ControlReceipt.AcceptedUnconfirmed(
+                msgId = null,
+                reason = UnconfirmedReason.NO_CONFIRMATION,
+            ),
+            issuedAtMs = 1L,
+            allowed = false,
+        )
+
+        assertEquals(ControlQueueStatus.CANCELLED, queue.find(id)?.status)
+        assertEquals("旧会话行不留在活动集合", 0, queue.activeCount(VIN))
+        assertEquals("旧会话行不进待裁决集合", 0, queue.awaitingAdjudicationCount(VIN))
+        assertTrue(
+            "旧会话回执不能写 UNCONFIRMED 事件",
+            events.since(VIN, 0L).none { it.outcome == ControlEventOutcome.UNCONFIRMED },
+        )
+        assertNull(StatusMirror.peek(context)?.pendingLabel)
+        assertNull(StatusMirror.activeEffect(context, VIN))
+        assertEquals(ControlCompletionResult.WorkAction.SUCCESS, result.workAction)
     }
 
     /** 写入一帧"正在执行"的展示状态，并返回队列行 id。 */

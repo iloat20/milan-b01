@@ -54,7 +54,7 @@ tasks.withType<Test>().configureEach {
 val pitest = configurations.create("pitest")
 
 dependencies {
-    pitest("org.pitest:pitest-command-line:1.30.2")
+    pitest("org.pitest:pitest-command-line:1.31.1")
 }
 
 tasks.register<JavaExec>("pitest") {

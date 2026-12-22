@@ -12,7 +12,7 @@ enum class EnergyDataQuality {
     /** 远程成功，且拿到了核心字段（综合能耗或总里程）。 */
     REMOTE_FULL,
 
-    /** 远程成功，但核心字段缺失，只剩趋势/构成/排行这类辅助信息。 */
+    /** 远程成功，但核心字段缺失，只剩趋势/排行这类辅助信息。 */
     REMOTE_PARTIAL,
 
     /** 远程失败，界面只能靠本地采样。 */
@@ -30,15 +30,6 @@ enum class EnergyDataQuality {
     /** 是否拿到了可用的服务端报表（完整或部分）。 */
     val isRemote: Boolean
         get() = this == REMOTE_FULL || this == REMOTE_PARTIAL
-
-    /** 一句话来源标签，界面直接显示。 */
-    val sourceLabel: String
-        get() = when (this) {
-            REMOTE_FULL -> "服务端"
-            REMOTE_PARTIAL -> "服务端（部分字段缺失）"
-            LOCAL_ONLY -> "本地记录"
-            EMPTY -> "无数据"
-        }
 }
 
 /** 本地快照是否真的含有可用于图表的样本。 */

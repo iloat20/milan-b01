@@ -39,9 +39,4 @@ object ControlStageConsistency {
             else -> null
         }
     }
-
-    /** 同阶段直接返回；不一致抛 [IllegalStateException]，供单测断言。 */
-    fun assertSameStage(row: PendingControlCommand?, snapshot: StatusSnapshot?) {
-        mismatch(row, snapshot)?.let { throw IllegalStateException(it) }
-    }
 }

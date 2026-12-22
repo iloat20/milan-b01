@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,6 +41,12 @@ class ControlRunService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    /** 服务被销毁时取消本作用域，避免补拉协程在服务结束后继续在 IO 上挂着。 */
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val pendingId = intent?.getLongExtra(EXTRA_PENDING_ID, 0L) ?: 0L
@@ -81,6 +88,9 @@ class ControlRunService : Service() {
                     // 时序＝立即刷新(≤6s 预算) → +2s 第一帧 → 再 +6s 慢遥测。
                     backpullInService(app)
                 }
+            } catch (e: CancellationException) {
+                // 取消不是执行结果：必须继续向上抛，不能被兜底吞成普通失败。
+                throw e
             } catch (_: Exception) {
                 // 展示链路兜底：队列里的行仍是 PENDING/RUNNING，Worker 与下一次重放都会接着处理。
             } finally {

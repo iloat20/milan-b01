@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,11 +33,18 @@ internal fun HomeSections(
         expandedSection = if (expandedSection == section) null else section
     }
 
+    // 同一帧内派生摘要只算一次；车况未变时重组不重复扫信号表。
+    val panels = remember(status) { openPanels(status) }
+    val acSummaryText = remember(status) { acSummary(status) }
+    val bodySummaryText = remember(status) { bodySummary(status, panels) }
+    val chargeSummaryText = remember(status) { chargeSummary(status) }
+    val vehicleSubtitleText = remember(status) { vehicleSubtitle(status) }
+
     Column(modifier = Modifier.fillMaxWidth()) {
         HomeSectionRow(
             icon = MilanIconKind.Snowflake,
             title = "空调",
-            subtitle = acSummary(status),
+            subtitle = acSummaryText,
             expanded = expandedSection == "climate",
             onToggle = { toggle("climate") },
         ) {
@@ -45,9 +53,9 @@ internal fun HomeSections(
         HomeSectionRow(
             icon = MilanIconKind.Car,
             title = "车门与车窗",
-            subtitle = bodySummary(status),
+            subtitle = bodySummaryText,
             expanded = expandedSection == "body",
-            warning = openPanels(status).isNotEmpty(),
+            warning = panels.isNotEmpty(),
             onToggle = { toggle("body") },
         ) {
             BodySection(
@@ -61,7 +69,7 @@ internal fun HomeSections(
         HomeSectionRow(
             icon = MilanIconKind.Bolt,
             title = "充电",
-            subtitle = chargeSummary(status),
+            subtitle = chargeSummaryText,
             expanded = expandedSection == "charge",
             warning = status.chargeState == ChargeState.FAULT,
             onToggle = { toggle("charge") },
@@ -77,7 +85,7 @@ internal fun HomeSections(
         HomeSectionRow(
             icon = MilanIconKind.Chart,
             title = "车辆状态",
-            subtitle = vehicleSubtitle(status),
+            subtitle = vehicleSubtitleText,
             expanded = expandedSection == "vehicle",
             onToggle = { toggle("vehicle") },
         ) {

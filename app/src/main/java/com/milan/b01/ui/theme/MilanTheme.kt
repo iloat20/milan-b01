@@ -62,13 +62,7 @@ val MilanWarningContainer = Color(0xFF231E10)
 val MilanWarningText = Color(0xFFEFD9A5)
 val MilanWarningAccent = Color(0xFFE8C56A)
 val MilanMuted = Color(0xFF9AA0A8)
-val MilanTextSoft = Color(0xFFD5D8DE)
-val MilanSurfaceSubtle = Color(0xFF1F2329)
-val MilanDataSurface = Color(0xFF121417)
 val MilanMapSurface = Color(0xFF0E0E10)
-val MilanChartSlice1 = Color(0xFFB9B9BE)
-val MilanChartSlice2 = Color(0xFF7C7C82)
-val MilanChartSlice3 = Color(0xFF4C4C52)
 
 /** 语义字号：页面只能从这些角色取，不在 `fontSize =` 里写裸 `sp`。 */
 object MilanTextSize {

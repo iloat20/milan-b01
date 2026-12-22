@@ -318,9 +318,10 @@ internal fun chargeDetail(status: VehicleStatus): String {
     }
 }
 
-internal fun bodySummary(status: VehicleStatus): String {
+internal fun bodySummary(status: VehicleStatus): String = bodySummary(status, openPanels(status))
+
+internal fun bodySummary(status: VehicleStatus, panels: List<String>): String {
     // 与 BodyCard 共用 openPanels：车门/前舱也是车身状态，不能只统计车窗和后备箱。
-    val panels = openPanels(status)
     val doorsKnown = listOf(
         "lbcmDriverDoorStatus",
         "rbcmDriverDoorStatus",
