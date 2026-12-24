@@ -6,10 +6,10 @@
 
 ## 下载
 
-- [MILAN-B01-0.4.73-release.apk](dist/MILAN-B01-0.4.73-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
-- 本版事实见 [0.4.73 发布清单](docs/releases/0.4.73.md)。
+- [MILAN-B01-0.4.74-release.apk](dist/MILAN-B01-0.4.74-release.apk)（release，`arm64-v8a`，minSdk 26 / targetSdk 37）
+- 本版事实见 [0.4.74 发布清单](docs/releases/0.4.74.md)。
 
-0.4.73 是遗留项全量修复版：首页镜像读取全部移出主线程（F8）、一轮车况刷新读会话从 4~6 次收到 3 次（F4）、回执轮询只在鉴权失败时重读凭证（F9）、相位读改写按 VIN 上锁（M-04）、边界门禁能抓内联全限定名（M-07）、`EnergyReport`/`DrivingRecordRange` 零消费字段全删、收口后跳过重叠的 0s 全量回拉（F6）、待下发队列换复合索引并迁移 v11（F7）、TTL/陈旧判定改用单调校准墙钟（M-03）、`AuthApi` 门面收敛为端口出口（R-05）。逐项结果与回退记录见 [2026-12-22 遗留项全量修复](docs/review/2026-12-22-遗留项全量修复.md)；上一轮见 [2026-12-22 第一性原理审查](docs/review/2026-12-22-第一性原理审查与升级.md)。
+0.4.74 是线上能耗故障修复版：恢复 0.4.73 被改坏的旧链路网关签名（`sortAndConcat` 同名 `nonce` 优先级与重复拼接），并删除 `EnergyApi` 必然 404 的 `GLOBAL_HOST` 回退、保留真实业务错误，修复首页「用车数据」显示「请求失败，HTTP 404」。根因、取证与未验证项见 [2026-12-24 能耗 404 修复](docs/review/2026-12-24-能耗404修复.md)；0.4.73 遗留项见 [2026-12-22 遗留项全量修复](docs/review/2026-12-22-遗留项全量修复.md)。
 
 ## 现在是什么
 

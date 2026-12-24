@@ -34,20 +34,12 @@ internal class EnergyApi(private val core: AuthCore) {
             "begintime" to beginTimeMs.toString(),
             "endtime" to endTimeMs.toString(),
         )
-        var last: Exception? = null
-        for (host in listOf(ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.GLOBAL_HOST).distinct()) {
-            try {
-                return core.oldGetJson(
-                    host, ProtocolConfig.ENERGY_DETAIL_PATH, params,
-                    old, gateway, deviceId, vin, carType, "energy_recent",
-                )
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                last = e
-            }
-        }
-        throw last ?: ApiException("近 7 天里程请求失败", stage = "energy_recent")
+        // 只走已验证的旧业务网关 appgateway。GLOBAL_HOST 上没有 /carownerservice 路由
+        // （实测恒返回 404 Route Not Found），回退过去只会把 appgateway 的真实业务/鉴权错误盖成 HTTP 404。
+        return core.oldGetJson(
+            ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.ENERGY_DETAIL_PATH, params,
+            old, gateway, deviceId, vin, carType, "energy_recent",
+        )
     }
 
     /**
@@ -66,7 +58,6 @@ internal class EnergyApi(private val core: AuthCore) {
         beginTime: Long? = null,
         endTime: Long? = null,
     ): JSONObject {
-        val hosts = listOf(ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.GLOBAL_HOST).distinct()
         val variants = buildList {
             if (beginTime != null && endTime != null) {
                 add(
@@ -79,28 +70,31 @@ internal class EnergyApi(private val core: AuthCore) {
             }
             add(linkedMapOf("vin" to vin))
         }
-        var last: Exception? = null
+        var firstError: Exception? = null
+        var lastError: Exception? = null
         for (params in variants) {
-            for (host in hosts) {
-                try {
-                    val json = core.oldGetJson(
-                        host, ProtocolConfig.ENERGY_DETAIL_PATH, params,
-                        old, gateway, deviceId, vin, carType, "energy_detail",
-                    )
-                    // 业务码非成功时换个组合再试，别把空壳当结果返回。
-                    if (core.businessResult(json) !in setOf(null, "0", "200")) {
-                        last = core.businessError("读取能耗明细", json, "energy_detail")
-                        continue
-                    }
-                    return json
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    last = e
+            try {
+                val json = core.oldGetJson(
+                    ProtocolConfig.DRIVING_RECORD_HOST, ProtocolConfig.ENERGY_DETAIL_PATH, params,
+                    old, gateway, deviceId, vin, carType, "energy_detail",
+                )
+                // 业务码非成功时换个组合再试，别把空壳当结果返回。
+                if (core.businessResult(json) !in setOf(null, "0", "200")) {
+                    val error = core.businessError("读取能耗明细", json, "energy_detail")
+                    if (firstError == null) firstError = error
+                    lastError = error
+                    continue
                 }
+                return json
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstError == null) firstError = e
+                lastError = e
             }
         }
-        throw last ?: ApiException("能耗接口请求失败", stage = "energy_detail")
+        // 主契约是带时间范围的第一个组合：保留它的真实错误，不被兜底组合（如仅 vin 的 404）覆盖。
+        throw firstError ?: lastError ?: ApiException("能耗接口请求失败", stage = "energy_detail")
     }
 
     /** 区间能耗构成（行车/空调/其他）。该接口的业务参数名是 `carvin`。 */

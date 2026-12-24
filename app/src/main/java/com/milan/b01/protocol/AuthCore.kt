@@ -67,9 +67,12 @@ internal class AuthCore(
     }
 
     private fun sortAndConcat(fixed: Map<String, String>, params: Map<String, String?>): String {
-        // 固定签名字段集合预排序；并入业务参数键后整体排序一次，避免每次合并两张 map 再 sorted()。
-        val keys = SIGN_FIXED_KEYS + params.keys
-        return keys.sorted().joinToString("") { key -> fixed[key] ?: params[key] ?: "" }
+        // 口径必须与旧实现一致：固定字段先铺底，同名参数由 params 覆盖，每个 key 只参与一次拼接。
+        // 旧链路 oldSignedParams 也带 `nonce`，网关请求头里也有 `nonce`；旧实现是 params 覆盖 fixed，
+        // 0.4.73 的"预排序 + fixed 优先"把两者都改坏了：既用了网关头 nonce，又把 nonce 拼了两次，
+        // 网关 sign 因而失配（服务端回 result=39），日志里只看到回退主机的 404。
+        val keys = (SIGN_FIXED_KEYS + params.keys).distinct().sorted()
+        return keys.joinToString("") { key -> params[key] ?: fixed[key] ?: "" }
     }
 
     fun controlHeaders(
